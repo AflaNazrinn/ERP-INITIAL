@@ -11315,30 +11315,31 @@ function dnAutoStockPoint(row, item, replace) {
   select.value = best;
 }
 
-/* The Sales Order line's Buying Cost when an item is picked: the price it was last bought for from a supplier
-   (api/item-purchase-price.php: the newest Purchase Entry bill, else GRN unit cost, else purchase order price), from
-   the order's supplier (one supplier) or the line's supplier (multi supplier) first, any supplier's otherwise. A
-   multi-supplier line with no supplier yet takes the supplier it was bought from. The price is in OMR, as every
-   purchase price; an item never bought keeps the Item master's buying rate. */
+/* The Sales Order line's Buying Cost when an item is picked: only the buying price given on the Item (Item page
+   sourcing lines), never a guess. The sourcing line of the order's supplier (one supplier) or the line's supplier
+   (multi supplier) with the line's brand first, then that supplier's line, then the brand's line, then the Item's
+   buying rate. An item with no buying price given leaves Buying Cost empty to type in. A multi-supplier line with no
+   supplier yet takes the supplier of the sourcing line used. The price is in the base currency, as every buying cost. */
 async function soFillBuyingCost(row, item) {
   const multi = typeof soIsMulti === 'function' && soIsMulti();
-  const supplierId = multi ? pbCell(row, 'supplierId')?.value : byId('so-supplier-id')?.value;
-  const itemId = String(item.id);
-  let bought = null;
-  try {
-    bought = await apiRequest(`api/item-purchase-price.php?itemId=${encodeURIComponent(itemId)}${supplierId ? `&supplierId=${encodeURIComponent(supplierId)}` : ''}`);
-  } catch { /* the Item master's rate below */ }
-  if (pbCell(row, 'itemId').value !== itemId || !row.isConnected) return;
+  const supplierId = String((multi ? pbCell(row, 'supplierId')?.value : byId('so-supplier-id')?.value) || '');
+  const brandId = String(pbCell(row, 'brandId')?.value || '');
+  const lines = (item.sourcing || []).filter(line => pbNum(line.cost) > 0);
+  const of = (line, supplier, brand) => (!supplier || String(line.supplierId ?? '') === supplier) && (!brand || String(line.brandId ?? '') === brand);
+  const line = (supplierId && brandId && lines.find(entry => of(entry, supplierId, brandId)))
+    || (supplierId && lines.find(entry => of(entry, supplierId, '')))
+    || (brandId && lines.find(entry => of(entry, '', brandId)))
+    || null;
+  const cost = line ? pbNum(line.cost) : pbNum(item.buyingRate);
   const buying = pbCell(row, 'buyingCost');
-  if (!bought) {
-    if (pbNum(item.buyingRate) > 0) buying.value = pbMoney(pbNum(item.buyingRate));
-    return;
+  if (!buying || pbCell(row, 'itemId').value !== String(item.id)) return;
+  buying.value = cost > 0 ? pbMoney(cost) : '';
+  const source = line || lines[0];
+  if (multi && !pbCell(row, 'supplierId').value && cost > 0 && source?.supplierId) {
+    fillLookup(pbCell(row, 'supplierName'), { id: source.supplierId, name: source.supplierName });
+    const supplier = await pbSupplier(String(source.supplierId)).catch(() => null);
+    if (supplier?.currency && pbCell(row, 'supplierId').value === String(source.supplierId)) pbCell(row, 'supplierCurrency').value = String(supplier.currency).toUpperCase();
   }
-  if (multi && !pbCell(row, 'supplierId').value) {
-    fillLookup(pbCell(row, 'supplierName'), { id: bought.supplierId, name: bought.supplierName });
-    pbCell(row, 'supplierCurrency').value = bought.currency;
-  }
-  buying.value = pbMoney(pbNum(bought.rate));                 // purchase prices are in OMR (PRICES_IN_OMR), as the buying cost
 }
 
 // Lines copied into the sales order (from a quotation, or another document opened as a sales order) come without a
