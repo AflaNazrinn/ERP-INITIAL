@@ -1346,6 +1346,9 @@ th[data-under]:not([hidden]) { display: table-cell; }
 /* ---------- Import popup (#master-import; shares the Filter popup's head and foot) ---------- */
 .si { width: min(556px, calc(100vw - 32px)); }
 .si-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+/* The sections keep their height (a short window scrolls the body); only the preview gives way, and its table
+   scrolls inside what is left, so the last row can always be scrolled into view. */
+.si-body > * { flex-shrink: 0; }
 .si-notice {
   display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 8px;
   background: var(--accent-soft); border: 1px solid var(--accent-line);
@@ -1400,8 +1403,8 @@ th[data-under]:not([hidden]) { display: table-cell; }
 .si-stat-err { border-color: #fecdd3; background: var(--danger-soft); }
 .si-stat-err span, .si-stat-err strong { color: #be123c; }
 
-.si-preview { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); overflow: hidden; }
-.si-preview-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.si-preview { flex: 1 1 300px; min-height: 220px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); overflow: hidden; }
+.si-preview-head { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .si-preview-title { margin: 0; padding-left: 10px; border-left: 3px solid #16a34a; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-900); }
 .si-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .si-tab {
@@ -1413,7 +1416,7 @@ th[data-under]:not([hidden]) { display: table-cell; }
 .si-tab:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(22, 163, 74, .25); }
 .si-tab[aria-pressed="true"] { border-color: #15803d; background: #15803d; color: #fff; }
 .si-tab[aria-pressed="true"] span { background: rgba(255, 255, 255, .25); color: #fff; }
-.si-table-wrap { max-height: 260px; overflow: auto; background: var(--surface); }
+.si-table-wrap { flex: 1 1 auto; min-height: 0; max-height: 360px; overflow: auto; background: var(--surface); }
 .si-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .si-table th {
   position: sticky; top: 0; z-index: 1; padding: 9px 12px; text-align: left; white-space: nowrap; background: var(--surface-muted);

@@ -9242,6 +9242,9 @@ function masterRowsFromSheet(list, sheet) {
     if (partyLike) for (const at of looseAt) if (cells[at] && /[a-z0-9]/i.test(cells[at])) mixed.push(cells[at]);
     const note = sortContacts(columns, raw, cells, sheetColumns, headers, sources, contactAt, rest, partyLike ? looseSet : new Set());
     tidyImportRow(columns, raw, rest, mixed);
+    // A list's own sorting (items: the unit and quantity out of the name, the Unit / Quantity cells and the columns
+    // no heading explains), before the fields are read.
+    list.config.sortImportRow?.(raw, looseAt.map(at => cells[at]).filter(Boolean));
     if (!raw[required]) { errors.push({ line, raw, message: `${requiredLabel} is missing` }); continue; }
     if (looksLike.email(raw[required]) || looksLike.phone(raw[required]) || !/[a-z0-9]/i.test(raw[required])) {
       errors.push({ line, raw, message: `${requiredLabel} "${raw[required]}" is not a name` });
@@ -9264,7 +9267,7 @@ function masterRowsFromSheet(list, sheet) {
   for (const at of sources) {
     if (!mapping.some(entry => entry.at === at)) mapping.push({ at, header: headers[at] || `Column ${at + 1}`, labels: [...new Set(contactLabels)], how: 'content' });
   }
-  if (partyLike) for (const at of looseAt) {
+  if (partyLike || list.config.sortImportRow) for (const at of looseAt) {
     if (!mapping.some(entry => entry.at === at)) mapping.push({ at, header: headers[at] || `Column ${at + 1}`, labels: ['sorted into fields'], how: 'content' });
   }
   const ignored = [];
@@ -9472,7 +9475,9 @@ async function loadMasterImportFile(file) {
   if (!file) return;
   try {
     const { list } = masterImport;
-    const sheet = masterRowsFromSheet(list, await readSpreadsheet(file));
+    const cells = await readSpreadsheet(file);
+    await list.config.beforeImport?.();               // what sortImportRow needs (items: the units)
+    const sheet = masterRowsFromSheet(list, cells);
     miEl('summary').textContent = 'Checking rows…';
     const entries = masterImportEntries(list, sheet);
     await checkImportEntries(list, entries);
@@ -10620,15 +10625,18 @@ const LOOKUP_SHORT_FORMS = {
   mtr: 'meter', mtrs: 'meter', m: 'meter', metre: 'meter', metres: 'meter', dz: 'dozen', doz: 'dozen', bx: 'box', ctn: 'carton', ctns: 'carton',
   rl: 'roll', rls: 'roll', pkt: 'packet', pkts: 'packet', pk: 'pack', prs: 'pair', pr: 'pair', sqm: 'squaremeter', ft: 'feet', wh: 'warehouse',
 };
+// The lookup row named (or coded) `name`: exact name or code first; then ignoring spaces and punctuation, a plural,
+// or a common short form ("pcs"). Undefined when none is.
+const lookupForms = text => { const key = squash(text); return [key, key.replace(/s$/, ''), key.replace(/es$/, ''), LOOKUP_SHORT_FORMS[key]].filter(Boolean); };
+function lookupRowNamed(rows, name) {
+  const wanted = lookupForms(name);
+  return rows.find(other => sameText(other.name, name) || sameText(other.code, name))
+    || rows.find(other => [other.name, other.code].some(text => lookupForms(text).some(form => wanted.includes(form))));
+}
 // The id of the lookup row named (or coded) `name`, for import; null when blank. rows narrows the search (sub-categories).
 async function importLookupId(kind, name, narrow = rows => rows) {
   if (!name) return null;
-  const rows = narrow(await loadLookup(kind));
-  // Exact name or code first; then ignoring spaces and punctuation, a plural, or a common short form ("pcs").
-  const forms = text => { const key = squash(text); return [key, key.replace(/s$/, ''), key.replace(/es$/, ''), LOOKUP_SHORT_FORMS[key]].filter(Boolean); };
-  const wanted = forms(name);
-  const row = rows.find(other => sameText(other.name, name) || sameText(other.code, name))
-    || rows.find(other => [other.name, other.code].some(text => forms(text).some(form => wanted.includes(form))));
+  const row = lookupRowNamed(narrow(await loadLookup(kind)), name);
   if (!row) throw new Error(`there is no ${LOOKUPS[kind].plural.replace(/ies$/, 'y').replace(/s$/, '')} "${name}"`);
   return row.id;
 }
@@ -10744,6 +10752,150 @@ function itemViewSections(record, note) {
   return { general: [], tabs: [suppliers, documents] };
 }
 
+/* ---------- Item import: the unit, the quantity and the selling price taken apart ----------
+   Sheets often hold these together, or at the end of the name. sortItemImportRow() sorts them into Item Name, Unit,
+   Quantity and Selling Price before the row is read; a field the sheet already fills is never overwritten.
+     Quantity cell       "120 Nos", "40Pkt", "1,250", "10 Pcs @ 2.500"      → the number (and the unit, the price)
+     Unit cell           "Box 18", "PAIR - 60", "Pcs @ 0.750"               → the unit (and the number, the price)
+     Selling Price cell  "OMR 2.500", "2.500 RO", "3.250/Pcs", "4.5 per Box" → the price (and the unit)
+     the name            its last parts set off by " - ", ", ", " | ", ";" or brackets, while each is a unit
+                         ("THINNER - LTR"), a quantity with a unit ("- 350 MTR"), a price ("- OMR 3.500"), both
+                         ("- 5 NOS @ 12.500") or a bare quantity beside a unit part ("| SET | 1")
+     Comments, and columns no heading explains   "5 Nos", "Rate: 3.750 OMR", "SP 1.200" come out; the rest stays in /
+                         goes to Comments; a bare number in a column no heading explains (a serial number) is left out
+   A price is a number marked as one: the company's currency (OMR, RO, R.O., rial), "@", or Price / Rate / SP / MRP
+   before it; only in the Selling Price cell is a bare number a price.
+   A size that is part of the name stays: "WHITE CEMENT 25KG", "TAPE MEASURE 5M" and "PAINT 1 LTR TIN" have no
+   separator before it, and one-letter units (M, L, G) never come out of a name. A unit is one of the company's UOMs,
+   by name, code, plural or common short form (lookupRowNamed). In the Quantity, Unit and Selling Price cells an
+   unknown word next to a number still counts as the unit ("4 XYZ"), so the preview says there is no such unit. */
+const IMPORT_NUMBER = String.raw`(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)`;
+const IMPORT_UNIT_WORD = String.raw`([a-z][a-z.]*)`;
+const IMPORT_PRICE_LABEL = String.raw`(?:@|(?:selling|sale|sales|unit)\s*(?:price|rate)|price|rate|s\.?\s?p\.?|mrp)`;
+const itemImport = { units: [], currency: 'OMR' };
+const importNumber = digits => digits.replace(/,/g, '');
+// The company's currency as written in a sheet: its code, and for the Omani rial also RO, R.O. and rial(s).
+function importCurrencyPattern() {
+  const words = [itemImport.currency, ...(itemImport.currency === 'OMR' ? ['r\\.?\\s?o\\.?', 'rials?'] : [])];
+  return `(?:${words.join('|')})`;
+}
+// "120 Nos" / "Box 18" / "PAIR - 60" / "12" / "Pcs" → { qty, unit } (unit: the UOM's name, or the word as written
+// when unknown and loose); null when the text is something else.
+function readQtyUnit(text, { loose = false, oneLetter = true } = {}) {
+  const value = String(text ?? '').trim();
+  if (!value) return null;
+  const known = word => {
+    const bare = word.replace(/\.$/, '');
+    if (!oneLetter && squash(bare).length < 2) return null;
+    return lookupRowNamed(itemImport.units, bare)?.name || null;
+  };
+  let match = value.match(new RegExp(`^${IMPORT_NUMBER}$`));
+  if (match) return { qty: importNumber(match[1]), unit: '' };
+  const unitOnly = known(value);
+  if (unitOnly) return { qty: '', unit: unitOnly };
+  match = value.match(new RegExp(`^${IMPORT_NUMBER}\\s*${IMPORT_UNIT_WORD}$`, 'i'))
+    || value.match(new RegExp(`^${IMPORT_UNIT_WORD}\\s*[-:x×]?\\s*${IMPORT_NUMBER}$`, 'i'));
+  if (!match) return null;
+  const [qty, word] = /^[\d.,]/.test(match[1]) ? [match[1], match[2]] : [match[2], match[1]];
+  if (new RegExp(`^${importCurrencyPattern()}$`, 'i').test(word)) return null;      // "OMR 2.5" is a price
+  const unit = known(word) || (loose ? word.replace(/\.$/, '') : null);
+  return unit ? { qty: importNumber(qty), unit } : null;
+}
+// "OMR 2.500" / "2.5 RO" / "Rate: 3.750" / "@ 1.2" / "3.250/Pcs" / "4.5 per Box" → { price, unit }; a bare number only
+// when bare (the Selling Price cell). Null when the text is something else.
+function readPrice(text, { bare = false, loose = false } = {}) {
+  const currency = importCurrencyPattern();
+  const pattern = new RegExp(`^(${IMPORT_PRICE_LABEL}\\s*[:=\\-]?\\s*)?(${currency}\\.?\\s*)?${IMPORT_NUMBER}(\\s*${currency}\\.?)?`
+    + `(?:\\s*(?:/|per)\\s*${IMPORT_UNIT_WORD})?$`, 'i');
+  const match = String(text ?? '').trim().match(pattern);
+  if (!match || !(bare || match[1] || match[2] || match[4])) return null;
+  let unit = '';
+  if (match[5]) {
+    unit = lookupRowNamed(itemImport.units, match[5].replace(/\.$/, ''))?.name || (loose ? match[5] : '');
+    if (!unit) return null;
+  }
+  return { price: importNumber(match[3]), unit };
+}
+// One piece of text → { qty, unit, price } ('' for what it does not give), or null: "10 Pcs @ 2.500", a price,
+// or a quantity / unit.
+function readItemPart(text, { loose = false, oneLetter = true, bare = false } = {}) {
+  const value = String(text ?? '').trim();
+  const at = value.indexOf('@');
+  if (at > 0) {
+    const left = readQtyUnit(value.slice(0, at), { loose, oneLetter });
+    const right = readPrice(value.slice(at + 1), { bare: true, loose });
+    return left && right ? { qty: left.qty, unit: left.unit || right.unit, price: right.price } : null;
+  }
+  const price = readPrice(value, { bare, loose });
+  if (price) return { qty: '', unit: price.unit, price: price.price };
+  const qtyUnit = readQtyUnit(value, { loose, oneLetter });
+  return qtyUnit ? { ...qtyUnit, price: '' } : null;
+}
+const ITEM_PART_FIELDS = { qty: 'quantity', unit: 'unit', price: 'sellingPrice' };
+// The name's last parts that are a unit / quantity / price: { name, qty, unit, price } with what was taken off.
+// have: the fields the row already has (a part giving one of them stops the taking).
+function splitItemName(name, have) {
+  // Parts and the separators between them; a closing "(…)" is a part of its own.
+  const parts = String(name).split(/(\s*[|;]\s*|\s*,\s+|\s+[-–—]\s+)/);
+  const last = parts[parts.length - 1].match(/^(.*\S)\s*\(([^()]+)\)\s*$/);
+  if (last) parts.splice(parts.length - 1, 1, last[1], ' (', last[2]);
+  const read = part => readItemPart(part, { oneLetter: false });
+  const taken = { qty: '', unit: '', price: '' };
+  while (parts.length >= 3) {
+    const found = read(parts[parts.length - 1]);
+    if (!found || Object.keys(taken).some(key => found[key] && (taken[key] || have[key]))) break;
+    // A bare number only beside a unit part ("| SET | 1"), never on its own ("PIPE - 25" keeps its 25).
+    if (found.qty && !found.unit && !taken.unit) {
+      const before = parts.length >= 5 ? read(parts[parts.length - 3]) : null;
+      if (!before || !before.unit || before.qty || before.price) break;
+    }
+    for (const key of Object.keys(taken)) taken[key] ||= found[key];
+    parts.splice(parts.length - 2, 2);
+  }
+  return { name: parts.join('').trim(), ...taken };
+}
+function sortItemImportRow(raw, looseCells) {
+  const fill = found => { for (const [key, field] of Object.entries(ITEM_PART_FIELDS)) if (found[key] && !raw[field]) raw[field] = found[key]; };
+  // The Quantity, Unit and Selling Price cells: each keeps its own part, then fills the others that are empty.
+  const cells = Object.fromEntries(Object.values(ITEM_PART_FIELDS).map(field => [field, raw[field] || '']));
+  const read = {};
+  for (const [key, field] of Object.entries(ITEM_PART_FIELDS)) {
+    if (!cells[field]) continue;
+    read[field] = readItemPart(cells[field], { loose: true, bare: field === 'sellingPrice' });
+    if (read[field]) raw[field] = read[field][key];
+  }
+  for (const found of Object.values(read)) if (found) fill(found);
+  // The Comments cell and the columns no heading explains: a quantity with its unit, or a price, comes out; the rest
+  // is the comment (from a column no heading explains: its words only, not a bare serial number).
+  const notes = [];
+  const texts = [{ text: raw.description || '', comments: true }, ...looseCells.map(text => ({ text, comments: false }))];
+  for (const { text, comments } of texts) {
+    for (const part of text.split(/\s*[,;|]\s*/).filter(Boolean)) {
+      const found = readItemPart(part);
+      const useful = found && (found.price || (found.qty && found.unit));
+      if (useful && Object.entries(ITEM_PART_FIELDS).every(([key, field]) => !found[key] || !raw[field])) { fill(found); continue; }
+      if (comments || /[a-z]/i.test(part)) notes.push(part);
+    }
+  }
+  raw.description = notes.join(', ');
+  // The end of the name, while the row still misses a unit, a quantity or a price.
+  if (raw.name && Object.values(ITEM_PART_FIELDS).some(field => !raw[field])) {
+    const have = Object.fromEntries(Object.entries(ITEM_PART_FIELDS).map(([key, field]) => [key, Boolean(raw[field])]));
+    const split = splitItemName(raw.name, have);
+    if (split.name && (split.unit || split.qty || split.price) && split.name !== raw.name) {
+      raw.name = split.name;
+      fill(split);
+    }
+  }
+}
+// Quantity and Selling Price: a number (commas as thousands); '' when blank.
+const readImportNumber = what => value => {
+  const text = String(value ?? '').replace(/,/g, '').trim();
+  if (!text) return '';
+  if (!/^\d*\.?\d+$/.test(text)) throw new Error(`${what} "${value}" is not a number`);
+  return text;
+};
+
 const itemList = createMasterList({
   key: 'item', route: 'masters/item', newRoute: `#/${ITEM_ROUTE}`, noun: 'Item', nouns: 'Items',
   api: 'api/items.php', lookups: ['item'], formPage: 'item', edit: id => editItem(id), related: itemViewSections,
@@ -10770,9 +10922,25 @@ const itemList = createMasterList({
       subCategoryId: await importLookupId('subcategory', row.subCategory, rows => (categoryId ? rows.filter(sub => sub.categoryId === categoryId) : rows)),
       uomId: await importLookupId('uom', row.unit),
       warehouseId: await importLookupId('warehouse', row.stockPoint),
+      openingStock: row.quantity ?? '', sellingPrice: row.sellingPrice ?? '',
     };
   },
-  sample: { name: 'GATE VALVE 2" CAST IRON', category: 'Pneumatics & Hydraulics', subCategory: 'Ball Valves', unit: 'Pieces', stockPoint: 'Central WH North', status: 'ACTIVE / RELEASED' },
+  sample: { name: 'GATE VALVE 2" CAST IRON', category: 'Pneumatics & Hydraulics', subCategory: 'Ball Valves', unit: 'Pieces', quantity: '25', sellingPrice: '12.500', stockPoint: 'Central WH North', status: 'ACTIVE / RELEASED' },
+  // Import: Quantity (the opening stock) in place of Available Stock; the unit and quantity taken apart first.
+  importColumns: null,
+  beforeImport: async () => { itemImport.units = await loadLookup('uom'); itemImport.currency = BASE_CURRENCY; },
+  sortImportRow: sortItemImportRow,
+});
+itemList.config.importColumns = itemList.config.columns.flatMap(column => {
+  if (column.key === 'availableStock') {
+    return [{ key: 'quantity', label: 'Quantity', type: 'qty', group: 'Storage', inTable: false, read: readImportNumber('quantity'),
+      headers: ['qty', 'quantity', 'opening stock', 'opening qty', 'stock qty', 'closing stock', 'balance qty', 'on hand', 'available stock'] }];
+  }
+  if (column.key === 'sellingPrice') {
+    return [{ ...column, read: readImportNumber('selling price'),
+      headers: ['selling price', 'sale price', 'sales price', 'selling rate', 'sale rate', 'unit price', 'price', 'rate', 'mrp', 'sp'] }];
+  }
+  return [column];
 });
 
 const uomList = createMasterList({
