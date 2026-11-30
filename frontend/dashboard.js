@@ -8578,7 +8578,8 @@ const IMPORT_HEADERS = {
   telephone: ['landline', 'work phone', 'office phone', 'office no', 'alternate phone', 'alternative phone', 'other phone', 'secondary phone', 'phone 2', 'tel no',
     'tel', 'tel fax', 'telephone no', 'fax', 'fax no', 'office tel', 'land line'],
   address: ['addr', 'street address', 'full address', 'address 1', 'address line 1', 'billing address', 'postal address', 'office address',
-    'buyer address', 'seller address', 'mailing address', 'party address'],
+    'buyer address', 'seller address', 'mailing address', 'party address', 'supplier address', 'vendor address', 'customer address',
+    'client address', 'company address', 'business address', 'registered address', 'location address'],
   city: ['town', 'city name', 'city town', 'municipality', 'place', 'emirate', 'governorate', 'wilayat', 'state city'],
   country: ['nation', 'country name', 'country code', 'country region', 'nationality', 'country of origin', 'origin'],
   zipCode: ['zip', 'zip code', 'postcode', 'post code', 'postal code', 'pincode', 'pin'],
@@ -8645,7 +8646,7 @@ function headerMatcher(columns, noun = '') {
 
 /* Countries and currencies, by name, code, symbol or common short form. */
 const COUNTRY_ALIASES = {
-  uae: 'United Arab Emirates', emirates: 'United Arab Emirates', unitedarabemirate: 'United Arab Emirates', are: 'United Arab Emirates', dubai: 'United Arab Emirates',
+  uae: 'United Arab Emirates', emirates: 'United Arab Emirates', unitedarabemirate: 'United Arab Emirates', are: 'United Arab Emirates',
   ksa: 'Saudi Arabia', saudi: 'Saudi Arabia', kingdomofsaudiarabia: 'Saudi Arabia', sau: 'Saudi Arabia',
   sultanateofoman: 'Oman', omn: 'Oman', qat: 'Qatar', stateofqatar: 'Qatar', kwt: 'Kuwait', bhr: 'Bahrain', kingdomofbahrain: 'Bahrain',
   ind: 'India', bharat: 'India', pak: 'Pakistan', egy: 'Egypt', jor: 'Jordan', turkey: 'Türkiye', turkiye: 'Türkiye', tur: 'Türkiye',
@@ -8886,11 +8887,12 @@ const PLACE_CITIES = (() => {
   const places = {
     Oman: {
       Muscat: ['muscat', 'ruwi', 'ghala', 'azaiba', 'alazaiba', 'aziaba', 'southazaiba', 'alkhuwair', 'khuwair', 'qurum', 'alqurum', 'madinatsultanqaboos', 'msq',
-        'minaalfahal', 'wattayah', 'alwattayah', 'darsait', 'wadikabir', 'alkhoudh', 'ghubrah', 'alghubrah', 'cbd', 'hamriya', 'muttrah', 'mutrah', 'udhaybah', 'aludhaybah', 'northaludhaybah'],
+        'minaalfahal', 'wattayah', 'alwattayah', 'darsait', 'wadikabir', 'alkhoudh', 'ghubrah', 'alghubrah', 'cbd', 'hamriya', 'muttrah', 'mutrah', 'udhaybah', 'aludhaybah', 'northaludhaybah',
+        'wadialkabir', 'misfa', 'almisfa', 'hondaroad'],
       Seeb: ['seeb', 'alseeb', 'alhail', 'hail', 'mawaleh', 'almawaleh', 'alkhoud', 'khoud', 'mabellah', 'mabela', 'mabelah', 'mabilah', 'southmabilah', 'mabellahindarea',
         'mabelahsanaiya', 'seebnaseemgarden', 'naseemgarden', 'rusayl'],
       Bousher: ['bousher', 'bausher', 'ansab', 'alansab', 'bousherheights', 'ghala heights'],
-      Amerat: ['amerat', 'alamerat', 'amerath', 'ameraith', 'alamerait', 'amerait', 'alamrat'],
+      Amerat: ['amerat', 'alamerat', 'amerath', 'ameraith', 'alamerait', 'amerait', 'alamrat', 'amirath', 'alamirath', 'amirat', 'alamirat'],
       Quriyat: ['quriyat', 'qurayyat', 'mizan'],
       Barka: ['barka', 'barkasanayya', 'jehailah', 'manooma', 'mainooma'],
       Musannah: ['musannah', 'almusannah'],
@@ -8904,7 +8906,7 @@ const PLACE_CITIES = (() => {
       Salalah: ['salalah'], Taqah: ['taqah'], Mirbat: ['mirbat'], Thumrait: ['thumrait'], Duqm: ['duqm'], Khasab: ['khasab'],
     },
     'United Arab Emirates': {
-      Dubai: ['dubai', 'deira', 'burdubai', 'jebelali', 'alquoz', 'karama'], 'Abu Dhabi': ['abudhabi', 'mussafah', 'musaffah'], Sharjah: ['sharjah'],
+      Dubai: ['dubai', 'deira', 'deria', 'burdubai', 'jebelali', 'alquoz', 'quoz', 'alquos', 'quos', 'karama', 'sabkha', 'alsabkha'], 'Abu Dhabi': ['abudhabi', 'mussafah', 'musaffah'], Sharjah: ['sharjah'],
       Ajman: ['ajman'], Fujairah: ['fujairah'], 'Ras Al Khaimah': ['rasalkhaimah', 'rak'], 'Al Ain': ['alain'], 'Umm Al Quwain': ['ummalquwain'],
     },
     'Saudi Arabia': { Riyadh: ['riyadh'], Jeddah: ['jeddah'], Dammam: ['dammam'], 'Al Khobar': ['khobar'] },
@@ -8928,7 +8930,7 @@ function placeIn(text) {
     const pieces = [words.join(' '), ...words.slice(0, -1).map((word, i) => `${word} ${words[i + 1]}`), ...words];
     for (const piece of pieces) {
       const place = PLACE_CITIES.get(squash(piece.replace(/\d+/g, '')));   // "RAJ KOT-360002" → Rajkot
-      if (place && (!found || place.own || !found.own)) { found = place; break; }
+      if (place && (!found || place.own || !found.own)) { found = { ...place, written: piece.replace(/[\s-]*\d+$/, '').trim() }; break; }
     }
   }
   return found;
@@ -8937,10 +8939,11 @@ function placeIn(text) {
 /* An address cell from an accounts export holds much more than the address, often with its line breaks lost:
    "CR NO: 1023610P.O BOX: 631, P.C: 13099706544AL AZAIBA, SULTANATE OF OMANOM1100293895". Taken apart into
    C.R No 1023610, P.O Box 631, postal code 130, phone 99706544, VAT OM1100293895 and the address "AL AZAIBA" (Oman). */
-const ADDRESS_LABEL = String.raw`(?<![A-Za-z])(?:C\.?\s?R\.?(?:\s*NO\.?)?|P\.?\s?O\.?\s*BOX(?:\s*NO\.?)?|P\.?\s?B\.?|POSTAL\s*CODE|PIN\s*CODE|P\.?\s?C\.?|MOB(?:ILE)?|TEL(?:EPHONE)?|PH(?:ONE)?|FAX|GSM|E-?MAIL)\s*[:.\-]`;
+const ADDRESS_LABEL = String.raw`(?<![A-Za-z])(?:C\.?\s?[RN]\.?(?:\s*NO\.?)?|P\.?\s?O\.?\s*BOX(?:\s*NO\.?)?|P\.?\s?B\.?|POSTAL\s*CODE|PIN\s*CODE|P\.?\s?CODE|P\.?\s?C\.?|MOB(?:ILE)?|TEL(?:EPHONE)?|PH(?:ONE)?|FAX|GSM|E-?MAIL?)\s*[:.\-]`;
 function splitAddressBlob(text) {
-  const out = { cr: '', poBox: '', postalCode: '', phones: [], emails: [], vat: '', address: '' };
+  const out = { cr: '', poBox: '', postalCode: '', phones: [], emails: [], vat: '', address: '', websites: [], currency: '', contacts: [] };
   let t = ` ${String(text ?? '')} `;
+  t = t.replace(/(?:https?:\/\/|www\.)[^\s,;]+/gi, match => { out.websites.push(match.toLowerCase()); return ', '; });
   const phoneTail = digits => {            // a code glued to a phone number: "13099706544" → 130 + 99706544
     if (digits.length >= 13 || (digits.length >= 10 && digits.length <= 12)) { out.phones.push(digits.slice(-8)); return digits.slice(0, -8); }
     return digits;
@@ -8949,16 +8952,29 @@ function splitAddressBlob(text) {
   out.broken = [];
   t = t.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+/gi, match => { out.broken.push(match); return ', '; });   // "INFO@EDM-ENGINEER": cut short
   t = t.replace(/(?:VAT|TRN)?\s*(?:NO\.?|REG\.?\s*NO\.?)?\s*[:.\-]?\s*OM\s?(\d{8,10}X?)(?![0-9A-Z])/gi, (match, digits) => { out.vat ||= `OM${digits.toUpperCase()}`; return ', '; });
+  // Other tax numbers by their label: "TRN: 100234567800003", "GSTIN: 24ABCDE1234F1Z5", "VAT NO: 300123456700003".
+  t = t.replace(/(?<![A-Za-z])(?:VAT|TRN|GSTIN|GST|TIN|TAX)\s*(?:REG(?:ISTRATION)?\.?\s*)?(?:NO|NUMBER|ID)?\.?\s*[:.#\-]\s*([A-Z0-9][A-Z0-9\-]{6,19})/gi,
+    (match, value) => { out.vat ||= value.toUpperCase(); return ', '; });
+  // The currency by its label ("Currency: AED", "CCY - USD").
+  t = t.replace(/(?<![A-Za-z])(?:CURRENCY|CURR|CCY)\s*[:.\-]?\s*([A-Za-z]{3})(?![A-Za-z])/gi, (match, code) => {
+    const found = findCurrency(code);
+    if (!found) return match;
+    out.currency ||= found;
+    return ', ';
+  });
+  // A contact person by their label ("ATTN: Mr. Ali", "Contact Person - Rahul").
+  t = t.replace(/(?<![A-Za-z])(?:ATTN|ATTENTION|CONTACT\s*PERSON|CONTACT\s*NAME|CONTACT)\.?\s*[:.\-]\s*([A-Za-z][A-Za-z .']{1,40}?)(?=\s*(?:[,;\n|]|$|\+|\d))/gi,
+    (match, name) => { out.contacts.push(name.trim()); return ', '; });
   // Put back the breaks the export lost: before a label, between a long number and a word.
   t = t.replace(new RegExp(`(?=${ADDRESS_LABEL})`, 'gi'), ', ')
     .replace(/(\d{3,})(?=[A-Za-z]{2})/g, '$1, ').replace(/([A-Za-z]{2})(?=\d{5,})/g, '$1, ');
-  t = t.replace(/(?<![A-Za-z])C\.?\s?R\.?(?:\s*NO\.?)?\s*[:.\-]\s*([\d/]+)/gi, (match, value) => {
+  t = t.replace(/(?<![A-Za-z])C\.?\s?[RN]\.?(?:\s*NO\.?)?\s*[:.\-]\s*([\d/]+)/gi, (match, value) => {   // "CN: 1522974" too
     out.cr ||= /^\d+$/.test(value) ? phoneTail(value) : value;
     return ', ';
   });
   t = t.replace(/(?<![A-Za-z])(?:P\.?\s?O\.?\s*BOX(?:\s*NO\.?)?|P\.?\s?B\.?)\s*[:.\-]?\s*(\d+)/gi, (match, value) => { out.poBox ||= phoneTail(value); return ', '; });
-  t = t.replace(/(?<![A-Za-z])(?:POSTAL\s*CODE|PIN\s*CODE|P\.?\s?C\.?)\s*[:.\-]?\s*(\d+)/gi, (match, value) => { out.postalCode ||= phoneTail(value); return ', '; });
-  t = t.replace(/(?<![A-Za-z])(?:MOB(?:ILE)?|TEL(?:EPHONE)?|PH(?:ONE)?|FAX|GSM|E-?MAIL)\s*[:.\-]/gi, ', ');
+  t = t.replace(/(?<![A-Za-z])(?:POSTAL\s*CODE|PIN\s*CODE|P\.?\s?CODE|P\.?\s?C\.?)\s*[:.\-]?\s*(\d+)/gi, (match, value) => { out.postalCode ||= phoneTail(value); return ', '; });
+  t = t.replace(/(?<![A-Za-z])(?:MOB(?:ILE)?|TEL(?:EPHONE)?|PH(?:ONE)?|FAX|GSM|E-?MAIL?)(?:\s*[:.\-]|\s+(?=[+\d]))/gi, ', ');   // "Tel +971 …" too
   t = t.replace(/(?:\+|00)?\d[\d\s\-()]{5,}\d/g, match => {
     if (!isPhoneToken(match)) return match;
     let phone = match.replace(/[\s\-()]/g, '').replace(/^00/, '+');
@@ -8966,24 +8982,40 @@ function splitAddressBlob(text) {
     out.phones.push(phone);
     return ', ';
   });
+  out.phones = [...new Set(out.phones.map(phone => phone.replace(/^\+968/, '')))]
+    .map(phone => (/^\d{8}$/.test(phone) && out.phones.includes(`+968${phone}`) ? `+968${phone}` : phone));
+  // A part that is only a currency code ("…, AED, …").
+  t = t.split(/\s*[,;]\s*/).filter(part => {
+    const code = part.trim().toUpperCase();
+    if (/^[A-Z]{3}$/.test(code) && PO_CURRENCIES.some(currency => currency.code === code)) { out.currency ||= code; return false; }
+    return true;
+  }).join(', ');
   out.address = [...new Set(t.split(/\s*[,;]\s*/).map(part => part.replace(/^[\s\-:.]+|[\s\-:.]+$/g, '').trim())
     .filter(part => part && /[a-z]/i.test(part)))].join(', ');
   return out;
 }
 
 // rest: text left in contact cells once their emails and phone numbers are out ("Sohar, Oman", "Country: Oman").
-// sheetCountry: the country most of the sheet's numbers dial, for numbers written without a code.
-function tidyImportRow(columns, raw, rest = [], sheetCountry = null) {
+// Only values the sheet holds are filled, each into its own field: nothing is worked out from something else (no
+// country from a city or a calling code, no city from an area, no currency from a country). The calling code a
+// number is written with is kept; a number written without one gets the code of the country the row itself names.
+function tidyImportRow(columns, raw, rest = [], mixed = []) {
   const has = key => columns.some(column => column.key === key);
   const kinds = kind => columns.filter(column => column.kind === kind);
-  // The mailing name, kept only when it says something the name does not.
-  if (raw.organizationName && squash(raw.organizationName) === squash(raw.name)) raw.organizationName = '';
+  // The organization (Buyer / mailing name) is kept as the sheet gives it, even when it is the same as the name.
   // An address cell holding C.R No, P.O Box, postal code, phones, emails and VAT: each to its own field.
   const extraPhones = new Set();
-  if (raw.address) {
-    const blob = splitAddressBlob(raw.address);
+  // The address cell and every mixed text (a name cell's details, columns no heading explains): one text, taken apart.
+  const source = [raw.address, ...mixed].filter(text => String(text ?? '').trim()).join(', ');
+  let leftover = '';
+  if (source) {
+    const written = raw.address || '';
+    const blob = splitAddressBlob(source);
     const notes = [];
     if (blob.cr) notes.push(`C.R No: ${blob.cr}`);
+    for (const name of blob.contacts) notes.push(`Contact person: ${name}`);
+    if (blob.currency && has('currency') && !raw.currency) raw.currency = blob.currency;
+    for (const site of blob.websites) notes.push(`Website: ${site}`);
     for (const text of blob.broken) notes.push(`Email (incomplete): ${text.toLowerCase()}`);
     if (blob.vat) { if (has('taxRegNo') && !raw.taxRegNo) raw.taxRegNo = blob.vat; else if (squash(raw.taxRegNo) !== squash(blob.vat)) notes.push(`VAT: ${blob.vat}`); }
     if (blob.postalCode && has('zipCode') && !raw.zipCode) raw.zipCode = blob.postalCode;
@@ -8995,36 +9027,27 @@ function tidyImportRow(columns, raw, rest = [], sheetCountry = null) {
       const column = kinds('phone').find(other => !raw[other.key]);
       if (column) { raw[column.key] = phone; extraPhones.add(column.key); } else notes.push(phone);
     }
-    // What is left is the address: the P.O Box first, without the country (it has its own field).
-    // A part that is only a country ("SULTANATE OF OMAN"), not a town that also names it ("Dubai").
+    // What is left is the address: the P.O Box first, without the country written in it (it has its own field).
     const parts = blob.address.split(', ').filter(part => !(findCountry(part) && !PLACE_CITIES.has(squash(part))));
-    const where = countryIn(blob.address) || (/sultanate\s*of\s*oman/i.test(raw.address) ? { country: findCountry('Oman'), city: '' } : null);
+    const where = countryIn(blob.address) || (/sultanate\s*of\s*oman/i.test(source) ? { country: findCountry('Oman'), city: '' } : null);
     if (where && has('country') && !raw.country) raw.country = where.country.name;
-    // No country written: the one the phone numbers dial ("+968 …").
-    const dialled = blob.phones.find(phone => phone.startsWith('+'));
-    if (has('country') && !raw.country && dialled) raw.country = findCountry(normalPhone(dialled).split(' ')[0])?.name || '';
-    raw.address = [blob.poBox && `P.O. Box ${blob.poBox}`, ...parts].filter(Boolean).join(', ');
+    leftover = [blob.poBox && `P.O. Box ${blob.poBox}`, ...parts].filter(Boolean).join(', ');
+    // The address field gets what is left; a list without one keeps it in its notes.
+    if (has('address')) raw.address = leftover;
+    else if (leftover && leftover !== written) notes.push(`Details: ${leftover}`);
     // A postcode at the end of a part ("RAJ KOT-360002").
     const pin = /[a-z][\s-]+(\d{5,6})$/i.exec(parts.find(part => /[a-z][\s-]+\d{5,6}$/i.test(part)) || '');
     if (pin && has('zipCode') && !raw.zipCode) raw.zipCode = pin[1];
-    if (notes.length && has('accountDetails')) raw.accountDetails = [raw.accountDetails, notes.filter(note => /:/.test(note)).join(', '),
+    const notesKey = ['accountDetails', 'remarks', 'comments', 'description'].find(has);
+    if (notes.length && notesKey) raw[notesKey] = [raw[notesKey], notes.filter(note => /:/.test(note)).join(', '),
       notes.some(note => !/:/.test(note)) ? `Other numbers: ${notes.filter(note => !/:/.test(note)).join(', ')}` : ''].filter(Boolean).join('\n');
   }
-  // "(INDIA)" in the name: the country.
+  // "(INDIA)" in the name: the country, as written.
   if (has('country') && !raw.country) {
     const named = /\(([^)]+)\)/.exec(raw.name || '');
     if (named && findCountry(named[1])) raw.country = findCountry(named[1]).name;
   }
-  // City: the town the address names (an area gives its city), else the one in the name ("…- SUR SOUQ").
-  if (has('city') && !raw.city) {
-    const fits = place => place && (!raw.country || findCountry(raw.country)?.name === place.country);
-    const place = [placeIn(raw.address), placeIn(raw.name)].find(fits);
-    if (place) {
-      raw.city = place.city;
-      if (has('country') && !raw.country) raw.country = place.country;
-    }
-  }
-  // Country: a country name, code, calling code or nationality; "Salalah - Oman" gives the city too.
+  // Country: a country name or code written in its column, the address or a contact cell.
   let country = null;
   if (raw.country) {
     const found = countryIn(raw.country);
@@ -9034,34 +9057,32 @@ function tidyImportRow(columns, raw, rest = [], sheetCountry = null) {
       if (has('city') && !raw.city && found.city) raw.city = found.city;
     }
   }
-  // The address's last parts: "PO Box 123, Ruwi, Muscat, Oman" → country Oman, city Muscat;
-  // "Andheri East, Mumbai 400069, India" → city Mumbai, zip 400069.
-  const parts = (raw.address || '').split(/\s*[,;\n]\s*|\s+-\s+/).map(part => part.trim()).filter(Boolean);
+  const place = has('address') ? raw.address || '' : leftover;
+  const parts = place.split(/\s*[,;\n]\s*|\s+-\s+/).map(part => part.trim()).filter(Boolean);
   const addressCountry = parts.length > 1 ? findCountry(parts[parts.length - 1]) : null;
   const fromRest = rest.map(text => countryIn(text)).find(Boolean) || null;
   if (has('country') && !raw.country) {
-    const dialled = kinds('phone').map(column => raw[column.key]).find(value => /^(\+|00)/.test(value || ''));
-    country = addressCountry || fromRest?.country || (dialled ? findCountry(normalPhone(dialled).split(' ')[0]) : null);
+    country = addressCountry || fromRest?.country || null;
     if (country) raw.country = country.name;
   }
+  // City: the town the address names, as written there ("AL AZAIBA", "SHARJAH", "RUWI"); else the place written beside
+  // the country ("Mumbai 400069, India"), else in a contact cell ("Sohar, Oman").
   if (has('city') && !raw.city) {
-    if (addressCountry && parts.length > 1) raw.city = placeName(parts[parts.length - 2]);
+    const named = placeIn(place);
+    if (named) raw.city = named.written;
+    else if (addressCountry && parts.length > 1) raw.city = placeName(parts[parts.length - 2]);
     if (!raw.city && fromRest?.city) raw.city = fromRest.city;
   }
   if (has('zipCode') && !raw.zipCode && addressCountry && parts.length > 1) {
     const zip = /\b\d{3,10}\b/.exec(parts[parts.length - 2]);
     if (zip) raw.zipCode = zip[0];
   }
-  // Numbers without a code, in a row with no country: the sheet's country when they fit it ("79448617" → +968).
-  if (!country && sheetCountry) {
-    const numbers = kinds('phone').map(column => raw[column.key]).filter(Boolean);
-    if (numbers.length && numbers.every(value => normalPhone(value, sheetCountry).startsWith(sheetCountry.dial))) {
-      country = sheetCountry;
-      if (has('country') && !raw.country) raw.country = country.name;
-      if (has('currency') && !raw.currency) raw.currency = country.currency;
-    }
+  // Phone numbers tidied, never given a calling code the row does not show: "+968-92221356" → "+968 92221356";
+  // "92221356" stays as written unless the row names its country.
+  for (const column of kinds('phone')) {
+    const value = raw[column.key];
+    if (value) raw[column.key] = /^\s*(\+|00)/.test(value) || country ? normalPhone(value, country) : value.replace(/[^\d]/g, '');
   }
-  for (const column of kinds('phone')) if (raw[column.key]) raw[column.key] = normalPhone(raw[column.key], country);
   // A number taken out of the address that is not a valid phone number ("+968-997507"): kept in Other Details.
   for (const key of extraPhones) {
     if (!raw[key] || !phoneProblem(raw[key], '')) continue;
@@ -9069,7 +9090,6 @@ function tidyImportRow(columns, raw, rest = [], sheetCountry = null) {
     raw[key] = '';
   }
   for (const column of kinds('email')) if (raw[column.key]) raw[column.key] = raw[column.key].replace(/^mailto:/i, '').toLowerCase();
-  if (has('currency') && !raw.currency && country) raw.currency = country.currency;
 }
 
 /* Contact sorting. A sheet from elsewhere may not have our Email / Mobile columns: one "User Detail" or
@@ -9106,7 +9126,7 @@ function takeContacts(text, { phones: wantPhones = true } = {}) {
 // the preview naming the sheet columns contacts were taken from, or ''.
 // contactAt: sheet columns no heading explains whose cells mostly hold emails / phone numbers. rest collects what
 // such cells hold besides (a place, "Country: Oman") for tidyImportRow.
-function sortContacts(columns, raw, cells, sheetColumns, headers, sources = new Set(), contactAt = new Set(), rest = []) {
+function sortContacts(columns, raw, cells, sheetColumns, headers, sources = new Set(), contactAt = new Set(), rest = [], skip = new Set()) {
   const emailColumns = columns.filter(column => column.kind === 'email');
   const phoneColumns = columns.filter(column => column.kind === 'phone');
   if (!emailColumns.length && !phoneColumns.length) return '';
@@ -9120,7 +9140,7 @@ function sortContacts(columns, raw, cells, sheetColumns, headers, sources = new 
   for (const at of order) {
     const column = sheetColumns[at];
     const text = String(cells[at] ?? '').trim();
-    if (!text) continue;
+    if (!text || skip.has(at)) continue;                       // a mixed column: taken apart in tidyImportRow
     const contactHeading = CONTACT_HEADER.test(normalHeader(headers[at] ?? '')) || contactAt.has(at);
     const own = column && readFrom[column.key] === at;             // this cell is the value of one of our columns
     if (column && !column.kind && (!contactHeading || !own)) continue;   // a known column that is not about contacts
@@ -9167,8 +9187,15 @@ function masterRowsFromSheet(list, sheet) {
   const headingScore = row => {
     const filled = row.cells.filter(Boolean);
     if (filled.length < 2 || filled.some(cell => looksLike.email(cell))) return -1;
-    const known = filled.filter(cell => matchHeader(cell)[0]).length;
-    return known * 2 + (row.cells.some(cell => matchHeader(cell)[0]?.key === required) ? 1 : 0);
+    // A heading is short ("Supplier Address", not "Sharjah Industrial Area 5, U.A.E, currency AED"): an exact or
+    // contained match counts 2, a near spelling 1, and a cell with a comma, an @ or more than four words none.
+    const words = cell => cell.trim().split(/\s+/).length;
+    const known = filled.reduce((sum, cell) => {
+      if (/[,@;]/.test(cell) || words(cell) > 4 || cell.length > 40) return sum;
+      const [column, quality] = matchHeader(cell);
+      return sum + (!column ? 0 : quality >= 2 ? 2 : words(cell) <= 3 ? 1 : 0);
+    }, 0);
+    return known + (row.cells.some(cell => matchHeader(cell)[0]?.key === required && cell.length <= 40) ? 1 : 0);
   };
   let headerAt = -1, best = 0;
   lines.slice(0, 10).forEach((row, index) => { const score = headingScore(row); if (score > best) { best = score; headerAt = index; } });
@@ -9198,10 +9225,28 @@ function masterRowsFromSheet(list, sheet) {
     const better = matches.some(([other, q], index) => other === column && (q > quality || (q === quality && index < at)));
     return better ? undefined : column;
   });
+  // A second column naming the party ("Particulars" and "SUPPLIER", "Particulars" and "Buyer") when the name is
+  // already taken: the Organization Name, unless a column already gives that.
+  const organization = columns.find(column => column.key === 'organizationName');
+  if (organization && !sheetColumns.includes(organization)) {
+    const at = matches.findIndex(([column, quality], index) => column?.key === required && required === 'name' && quality >= 2 && !sheetColumns[index]);
+    if (at >= 0) sheetColumns[at] = organization;
+  }
   const mapping = matchColumnsByContent(columns, sheetColumns, headers, body, required);
+  // A list with contact / address fields: a column taken for emails / phones by its look alone may hold much more
+  // ("CR: 1234567, P.O Box 55, Oman, 9988 7766, x@y.om"); it is read as mixed text instead, sorted below.
+  if (columns.some(column => column.kind === 'phone' || column.kind === 'email' || column.key === 'address')) {
+    for (let i = mapping.length - 1; i >= 0; i--) {
+      const entry = mapping[i];
+      const column = sheetColumns[entry.at];
+      if (entry.how === 'content' && (column?.kind === 'phone' || column?.kind === 'email')) { sheetColumns[entry.at] = undefined; mapping.splice(i, 1); }
+    }
+  }
   if (!sheetColumns.some(column => column?.key === required)) {
     throw new Error(`No "${requiredLabel}" column was found. Download the template to see the expected columns.`);
   }
+  // Lists with contact or address fields (suppliers, customers, stock points): mixed text is taken apart into them.
+  const partyLike = columns.some(column => column.kind === 'phone' || column.kind === 'email' || column.key === 'address');
   // Columns no heading explains that mostly hold emails / phone numbers ("Ahmed 9123 4567, ahmed@x.com").
   const contactAt = new Set();
   for (let at = 0; at < width; at++) {
@@ -9210,13 +9255,13 @@ function masterRowsFromSheet(list, sheet) {
     const email = new RegExp(CONTACT_EMAIL.source, 'i');
     if (share(cells, value => email.test(value) || (value.match(CONTACT_PHONE) || []).some(isPhoneToken)) >= 0.6) contactAt.add(at);
   }
-  // The calling code most of the sheet's numbers start with (+968 …), for numbers written without one.
-  const dials = new Map();
-  for (const { cells } of body) for (const cell of cells) for (const match of String(cell).matchAll(/(?:\+|\b00)(\d{2,3})[\s-]?\d/g)) {
-    const place = COUNTRIES.find(other => other.dial === `+${match[1]}`);
-    if (place) dials.set(place, (dials.get(place) || 0) + 1);
-  }
-  const sheetCountry = [...dials].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  // The other columns no heading explains, with something in them: sorted into fields row by row.
+  // On a list with contact / address fields, the contact-looking ones too: one parser reads every label in them
+  // ("CR: 1234567" is not a phone number).
+  const looseAt = [];
+  for (let at = 0; at < width; at++) if (!sheetColumns[at] && (partyLike || !contactAt.has(at)) && body.some(row => row.cells[at])) looseAt.push(at);
+  if (partyLike) contactAt.clear();
+  const looseSet = new Set(looseAt);
   const rows = [], errors = [], sources = new Set();
   for (const { cells, line } of body) {
     const raw = {}, rest = [];
@@ -9232,23 +9277,23 @@ function masterRowsFromSheet(list, sheet) {
       }
       if (!raw[column.key]) raw[column.key] = value;
     });
-    // Everything in the name cell ("Omicron Trading, omicron@x.om, 9123 4567, Muscat, Oman"): the name is its first
-    // part; the email and phone numbers go to their columns, the place to country / city.
-    // (Split at " - " only when the cell has an email: "CREDIT CUSTOMERS - COUNTER - 79448617" is a name.)
-    const hasEmail = new RegExp(CONTACT_EMAIL.source, 'i').test(raw[required] || '');
-    if (raw[required] && (hasEmail || (raw[required].match(CONTACT_PHONE) || []).some(isPhoneToken)) && (hasEmail || /[,;|\n]/.test(raw[required]))) {
-      const [first, ...others] = raw[required].split(hasEmail ? /\s*[,;|\n]\s*|\s+[-–—]\s+/ : /\s*[,;|\n]\s*/).map(part => part.trim()).filter(Boolean);
-      raw[required] = first || '';
-      const extra = takeContacts(others.join(', '));
-      for (const [kind, found] of [['email', extra.emails], ['phone', extra.phones]]) {
-        for (const column of columns.filter(other => other.kind === kind)) if (!raw[column.key] && found.length) raw[column.key] = found.shift();
-      }
-      const left = others.join(', ').replace(new RegExp(CONTACT_EMAIL.source, 'gi'), ',')
-        .replace(CONTACT_PHONE, match => (isPhoneToken(match) ? ',' : match)).replace(CONTACT_LABELS, ' ');
-      if (/[a-z]{2}/i.test(left)) rest.push(left);
+    // Everything in the name cell ("Omicron Trading, P.O Box 12, Ruwi, Oman, +968 9123 4567, omicron@x.om"): the name
+    // is its first part, the rest is sorted into the fields below. (Split at " - " only when the cell has an email:
+    // "CREDIT CUSTOMERS - COUNTER - 79448617" is a name.)
+    const mixed = [];
+    const nameCell = raw[required] || '';
+    const hasEmail = new RegExp(CONTACT_EMAIL.source, 'i').test(nameCell);
+    if (partyLike && nameCell && (hasEmail || /[,;|\n]/.test(nameCell))) {
+      const [first, ...others] = nameCell.split(hasEmail ? /\s*[,;|\n]\s*|\s+[-–—]\s+/ : /\s*[,;|\n]\s*/).map(part => part.trim()).filter(Boolean);
+      const details = others.join(', ');
+      const detail = hasEmail || (details.match(CONTACT_PHONE) || []).some(isPhoneToken) || new RegExp(ADDRESS_LABEL, 'i').test(details)
+        || /OM\s?\d{8,10}/i.test(details) || others.some(part => findCountry(part) || PLACE_CITIES.has(squash(part)));
+      if (detail) { raw[required] = first || ''; mixed.push(details); }
     }
-    const note = sortContacts(columns, raw, cells, sheetColumns, headers, sources, contactAt, rest);
-    tidyImportRow(columns, raw, rest, sheetCountry);
+    // Columns no heading explains (and not read as contact columns): their text is sorted too, nothing is dropped.
+    if (partyLike) for (const at of looseAt) if (cells[at] && /[a-z0-9]/i.test(cells[at])) mixed.push(cells[at]);
+    const note = sortContacts(columns, raw, cells, sheetColumns, headers, sources, contactAt, rest, partyLike ? looseSet : new Set());
+    tidyImportRow(columns, raw, rest, mixed);
     if (!raw[required]) { errors.push({ line, raw, message: `${requiredLabel} is missing` }); continue; }
     if (looksLike.email(raw[required]) || looksLike.phone(raw[required]) || !/[a-z0-9]/i.test(raw[required])) {
       errors.push({ line, raw, message: `${requiredLabel} "${raw[required]}" is not a name` });
@@ -9270,6 +9315,9 @@ function masterRowsFromSheet(list, sheet) {
   const contactLabels = ['email', 'phone'].map(kind => columns.find(column => column.kind === kind)?.label).filter(Boolean);
   for (const at of sources) {
     if (!mapping.some(entry => entry.at === at)) mapping.push({ at, header: headers[at] || `Column ${at + 1}`, labels: [...new Set(contactLabels)], how: 'content' });
+  }
+  if (partyLike) for (const at of looseAt) {
+    if (!mapping.some(entry => entry.at === at)) mapping.push({ at, header: headers[at] || `Column ${at + 1}`, labels: ['sorted into fields'], how: 'content' });
   }
   const ignored = [];
   for (let at = 0; at < width; at++) {
@@ -9355,13 +9403,12 @@ function masterImportEntries(list, { rows, errors }) {
 }
 
 const SI_STATUS = { new: 'New', error: 'Error' };
-const SI_MAX_COLUMNS = 7;
 
 function renderMasterImportPreview(file, sheet, entries) {
   Object.assign(masterImport, { entries, filter: 'all', rows: sheet.rows });
-  // The sheet's columns that hold something, the list's code / document number first.
-  const filled = sheet.columns.filter(column => entries.some(entry => entry.raw[column.key]));
-  masterImport.columns = filled.slice(0, SI_MAX_COLUMNS);
+  // Every column that holds something, the list's code / document number first: each value read from the file is
+  // shown (the table scrolls sideways), so nothing taken out of a mixed cell is hidden.
+  masterImport.columns = sheet.columns.filter(column => entries.some(entry => entry.raw[column.key]));
   miEl('drop').hidden = true;
   miEl('file').hidden = false;
   miEl('stats').hidden = false;
