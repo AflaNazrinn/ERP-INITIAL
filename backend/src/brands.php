@@ -53,9 +53,26 @@ function brand_find(int $id): array
 }
 
 /*
+ * A document line (l, its item i) of a brand: the line's own brand (its brand_id, or the brand's name on a line saved
+ * without one); a line with no brand at all (an item with more than one brand is saved so) goes by the brands its
+ * item carries. brand_line_params() has its values.
+ */
+const BRAND_LINE_MATCH = "(l.brand_id = ? OR (l.brand_id IS NULL AND (UPPER(TRIM(l.brand_name)) = UPPER(TRIM(?))
+        OR (TRIM(COALESCE(l.brand_name, '')) = '' AND l.item_id IS NOT NULL AND (i.brand_id = ?
+            OR (i.brand_id IS NULL AND UPPER(TRIM(i.brand_name)) = UPPER(TRIM(?)))
+            OR EXISTS (SELECT 1 FROM item_brands ib WHERE ib.item_id = l.item_id
+                       AND (ib.brand_id = ? OR (ib.brand_id IS NULL AND UPPER(TRIM(ib.brand_name)) = UPPER(TRIM(?))))))))))";
+function brand_line_params(int $id, string $name): array
+{
+    $name = trim($name) !== '' ? $name : null;             // a blank name matches nothing
+    return [$id, $name, $id, $name, $id, $name];
+}
+
+/*
  * Every item that carries the brand, for the brand's View: its sourcing lines (item_brands), the item's own brand,
  * and the purchase / stock document lines that name the brand for the item (purchase request, RFQ, quotation,
- * purchase order, GRN, purchase entry, stock transfer / adjustment / reservation, returns and replacements).
+ * purchase order, GRN, purchase entry, stock transfer / adjustment / reservation, returns and replacements) and the
+ * sales ones (sales order, delivery note, proforma / tax / POS / souq invoice, sales entry).
  * "linkedOn" says where: "Item record" and / or the document codes. $own: the item_brands rows brand_find() read.
  */
 function brand_carrying_items(int $id, string $name, array $own): array
@@ -91,6 +108,13 @@ function brand_carrying_items(int $id, string $name, array $own): array
         ['stock_reservation_items', 'stock_reservation_id', 'stock_reservations', 'sr_code'],
         ['sales_return_items', 'sales_return_id', 'sales_returns', 'sr_code'],
         ['sales_replacement_items', 'sales_replacement_id', 'sales_replacements', 'srp_code'],
+        ['sales_order_items', 'sales_order_id', 'sales_orders', 'so_code'],
+        ['delivery_note_items', 'delivery_note_id', 'delivery_notes', 'dn_code'],
+        ['proforma_invoice_items', 'proforma_invoice_id', 'proforma_invoices', 'pi_code'],
+        ['tax_invoice_items', 'tax_invoice_id', 'tax_invoices', 'ti_code'],
+        ['pos_invoice_items', 'pos_invoice_id', 'pos_invoices', 'pos_code'],
+        ['souq_invoice_items', 'souq_invoice_id', 'souq_invoices', 'souq_code'],
+        ['sales_entry_items', 'sales_entry_id', 'sales_entries', 'se_code'],
     ];
     foreach ($sources as [$lines, $fk, $docs, $code]) {
         try {
@@ -99,8 +123,8 @@ function brand_carrying_items(int $id, string $name, array $own): array
                         i.category, COALESCE(u.uom_name, '') AS uom_name, i.status, d.$code AS doc_code
                  FROM $lines l JOIN $docs d ON d.id = l.$fk
                  LEFT JOIN items i ON i.id = l.item_id LEFT JOIN uoms u ON u.id = i.uom_id
-                 WHERE l.brand_id = ? OR (l.brand_id IS NULL AND UPPER(TRIM(l.brand_name)) = UPPER(TRIM(?)) AND TRIM(?) <> '')",
-                [$id, $name, $name]
+                 WHERE " . BRAND_LINE_MATCH,
+                brand_line_params($id, $name)
             )->fetchAll();
         } catch (PDOException) {
             continue;                                   // a company database without that table yet
@@ -116,14 +140,13 @@ function brand_carrying_items(int $id, string $name, array $own): array
 }
 
 /*
- * The items sold under the brand: every Sales Order, Delivery Note, Tax Invoice and Sales Entry line with this brand
- * (its brand_id, or the brand's name on a line saved without one), one row per item with the documents, the
- * customers and the last date it was sold. Shown on the brand's View only; never saved back as the brand's items.
+ * The items sold under the brand: every Delivery Note, Tax Invoice, POS / Souq Invoice and Sales Entry line of this
+ * brand (BRAND_LINE_MATCH), one row per item with the documents, the customers and the last date it was sold. An item
+ * is sold once it is delivered or billed: a sales order is not a sale yet (it is under Linked On). Shown on the brand's View only; never saved back as the brand's items.
  */
 function brand_sold_items(int $id, string $name): array
 {
     $sources = [
-        ['sales_order_items', 'sales_order_id', 'sales_orders', 'so_code', 'so_date'],
         ['delivery_note_items', 'delivery_note_id', 'delivery_notes', 'dn_code', 'dn_date'],
         ['tax_invoice_items', 'tax_invoice_id', 'tax_invoices', 'ti_code', 'ti_date'],
         ['pos_invoice_items', 'pos_invoice_id', 'pos_invoices', 'pos_code', 'pos_date'],
@@ -138,8 +161,8 @@ function brand_sold_items(int $id, string $name): array
                         l.unit, l.quantity, d.$code AS doc_code, d.$date AS doc_date, c.customer_name
                  FROM $lines l JOIN $docs d ON d.id = l.$fk
                  LEFT JOIN items i ON i.id = l.item_id LEFT JOIN customers c ON c.id = d.customer_id
-                 WHERE l.brand_id = ? OR (l.brand_id IS NULL AND UPPER(TRIM(l.brand_name)) = UPPER(TRIM(?)) AND TRIM(?) <> '')",
-                [$id, $name, $name]
+                 WHERE " . BRAND_LINE_MATCH,
+                brand_line_params($id, $name)
             )->fetchAll();
         } catch (PDOException) {
             continue;                                   // a company database without that table yet

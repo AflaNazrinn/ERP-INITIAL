@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/purchase_book.php';
+require_once __DIR__ . '/stock_report.php';      // stock_safe_transaction(): stock never below zero
 require_once __DIR__ . '/returns_common.php';     // the lists' Filter: who made it (Employee)
 
 /*
@@ -14,8 +15,8 @@ require_once __DIR__ . '/returns_common.php';     // the lists' Filter: who made
  *
  * Return Reason "Sales Return": goods a customer returned (a sales return, Sales Return ID) go back to the supplier.
  * The lines come from that sales return, not from a PO or GRN, so the return has no PO / GRN Ref. Those goods were
- * never put back into stock, so such a return must take nothing out of stock. (Stock on hand, sm_stock_on_hand() in
- * supply.php, does not count purchase returns at all yet; when it does, it must leave these out.)
+ * never put back into stock, so such a return takes nothing out of stock. Every other return takes its goods out of
+ * the stock point they leave from when it is saved, but for goods the GRN rejected (stock_supplier_returns()).
  */
 
 const PRT_REASONS = ['Damaged on Receipt', 'Defective / Faulty', 'Wrong Item Supplied', 'Excess Quantity', 'Quality Not as Expected',
@@ -163,7 +164,7 @@ function purchase_return_save(array $data, ?int $id = null): array
     $deduction = min($deduction, max(0.0, (float) $totals['grandTotal']));      // the deduction never makes the amount negative
     $v += ['subtotal' => $totals['subtotal'], 'vat_amount' => $totals['vatAmount'], 'discount_amount' => $totals['discountAmount'],
         'supplier_deduction' => pb_money($deduction), 'grand_total' => pb_money((float) $totals['grandTotal'] - $deduction)];
-    $id = transaction(static function () use ($id, $v, $lines): int {
+    $id = stock_safe_transaction(static function () use ($id, $v, $lines): int {
         $new = $id === null;
         $id = pb_write_header('purchase_returns', 'prt_code', $id, $v, 'purchase_return_next_code');
         if ($new) {
@@ -181,5 +182,6 @@ function purchase_return_save(array $data, ?int $id = null): array
 
 function purchase_return_delete(int $id): void
 {
-    delete_row('purchase_returns', $id, 'Purchase return not found.');
+    // Deleting it puts its goods back in stock (they must fit in the stock point).
+    stock_safe_transaction(static fn () => delete_row('purchase_returns', $id, 'Purchase return not found.'));
 }

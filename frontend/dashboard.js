@@ -1831,7 +1831,7 @@ async function apiRequest(url, { method = 'GET', json, body } = {}, retried = fa
   if (method !== 'GET' && STOCK_MOVING_API.test(url)) forgetLookups('item', 'itemcode');
   return result.data;
 }
-const STOCK_MOVING_API = /api\/(grns|purchase-entries|delivery-notes|tax-invoices|pos-invoices|souq-invoices|stock-transfers|stock-adjustments|stock-reservations|sales-replacements|purchase-replacements|damage-restock)\.php/;
+const STOCK_MOVING_API = /api\/(grns|purchase-entries|purchase-returns|delivery-notes|tax-invoices|pos-invoices|souq-invoices|stock-transfers|stock-adjustments|stock-reservations|sales-replacements|purchase-replacements|damage-restock)\.php/;
 
 /* =====================================================================
    Lookup popups ("Select UOM", "Select Warehouse" …), one per foreign key
@@ -3811,7 +3811,7 @@ function createFormPage(config) {
     clearFormErrors(el('form'));
     const { payload, errors } = config.read();
     errors.push(...fieldCheckErrors(el('form')));      // email and phone fields (data-check)
-    if (!errors.length) errors.push(...await stockOutErrors(config.key, { fresh: true }));   // not more than is in stock
+    if (!errors.length) errors.push(...await stockOutErrors(config.key, { fresh: true, saving: true }));   // not more than is in stock
     if (errors.length) {
       showFormErrors(errors, config.reveal);
       return;
@@ -11002,8 +11002,8 @@ const uomList = createMasterList({
 const brandList = createMasterList({
   key: 'brand', route: 'masters/brand', newRoute: '#/masters/brand/new', noun: 'Brand', nouns: 'Brands',
   api: 'api/brands.php', lookups: ['brand'], formPage: 'brand', edit: id => brandForm.edit(id),
-  // The View's Items tab: the items actually sold under the brand (sales order, delivery note, tax invoice and sales
-  // entry lines with it), then the items that carry the brand on their own record (Item page sourcing lines).
+  // The View's Items tab: the items actually sold under the brand (delivery note, tax / POS / souq invoice and sales
+  // entry lines of it), then every item that carries it (its own record, or a document naming the brand).
   related: (record, note) => {
     if (!record) return { general: [], tabs: [{ label: 'Items', sections: [viewCard({ title: 'Items', wide: true }, viewNote(note))] }] };
     const items = record.carryingItems ?? record.items ?? [];
@@ -14232,33 +14232,37 @@ const saForm = createPurchaseForm({
 
 /* Stock Transfer (ST-0001): stock sent From one stock point To another; Total = Quantity × Unit Cost. A quantity
    more than the source holds is marked (the transfer still saves). */
-/* ---------- Not more than is in stock: Delivery Note, POS Invoice, Souq Invoice, Stock Transfer ----------
+/* ---------- Not more than is in stock: Delivery Note, POS Invoice, Souq Invoice, Stock Transfer, Purchase Return ----------
    A line's quantity (the lines of one item at one stock point together) may not be more than is in stock there: the
    Qty turns red with "Only 10 NOS available at …" as it is typed, a toast says so when it is left, and Save stops on it.
    The stock point is the line's (Delivery Note), the invoice's (POS, Souq), From (Stock Transfer), else the item's own, as the stock ledger takes
    it. The figures leave out the document being edited (api/stock-levels.php?forDoc=). The server refuses it too
-   (stock_safe_transaction). */
+   (stock_safe_transaction). On a Purchase Return the Qty only turns red and the server decides: goods the GRN rejected,
+   or that a replacement has already taken out, go back without leaving stock. */
 const STOCK_OUT = {
   dn: { form: () => dnForm, point: row => pbCell(row, 'warehouseId')?.value || '' },
   pos: { form: () => posForm, point: () => byId('pos-warehouse-id').value },         // none: the item's own
   souq: { form: () => souqForm, point: () => byId('souq-warehouse-id').value },     // none: the item's own
   // No Tax Invoice or Sales Entry here: they are the billing only and never move or check stock (the Delivery Note does).
   st: { form: () => stForm, point: () => byId('st-from-id').value, skip: () => !byId('st-from-id').value },
+  prt: { form: () => prtForm, point: () => byId('prt-warehouse').value, skip: () => prtFromSalesReturn(), warnOnly: true,
+    query: () => { const { kind, id } = prtRef(); return id ? `&${kind === 'grn' ? 'grnId' : 'orderId'}=${id}` : ''; } },
 };
 const stockOutLevels = {};
 function stockOutLoad(key, fresh) {
   const id = STOCK_OUT[key].form().page.editingId();
-  const want = `${key}:${id ?? ''}`;
+  const query = STOCK_OUT[key].query?.() || '';
+  const want = `${key}:${id ?? ''}${query}`;
   const kept = stockOutLevels[key];
   if (!fresh && kept?.want === want && Date.now() - kept.at < 30000) return kept.promise;
-  const promise = apiRequest(`api/stock-levels.php?forDoc=${key}${id ? `&id=${id}` : ''}`).catch(() => null);
+  const promise = apiRequest(`api/stock-levels.php?forDoc=${key}${id ? `&id=${id}` : ''}${query}`).catch(() => null);
   stockOutLevels[key] = { want, at: Date.now(), promise };
   return promise;
 }
 // [{ node: the Qty cell, message }] for each line asking more than is in stock.
-async function stockOutErrors(key, { fresh = false } = {}) {
+async function stockOutErrors(key, { fresh = false, saving = false } = {}) {
   const config = STOCK_OUT[key];
-  if (!config || config.skip?.()) return [];
+  if (!config || config.skip?.() || (saving && config.warnOnly)) return [];
   const levels = await stockOutLoad(key, fresh);
   if (!levels) return [];
   const lines = [];
@@ -14275,7 +14279,7 @@ async function stockOutErrors(key, { fresh = false } = {}) {
   const errors = [];
   for (const { row, itemId, point, at } of lines) {
     const have = Math.max(0, pbNum(levels.onHand?.[point]?.[itemId]));
-    if (need.get(at) <= have + 0.0005) continue;
+    if (need.get(at) <= have + pbNum(levels.free?.[itemId]) + 0.0005) continue;
     const unit = pbCell(row, 'unit')?.value.trim() || '';
     const where = levels.points?.[point] ? ` at ${levels.points[point]}` : '';
     const name = pbCell(row, 'itemName')?.value.trim() || 'this item';
@@ -14305,7 +14309,7 @@ function stockOutMarkSoon(key) {
   clearTimeout(stockOutTimers[key]);
   stockOutTimers[key] = setTimeout(() => stockOutMark(key), 250);
 }
-for (const [key, formId] of [['dn', 'dn-form'], ['pos', 'pos-form'], ['souq', 'souq-form'], ['st', 'st-form']]) {
+for (const [key, formId] of [['dn', 'dn-form'], ['pos', 'pos-form'], ['souq', 'souq-form'], ['st', 'st-form'], ['prt', 'prt-form']]) {
   document.addEventListener('input', event => { if (event.target.closest?.(`#${formId}`)) stockOutMarkSoon(key); });
   document.addEventListener('change', event => {
     if (event.target.closest?.(`#${formId}`) && ['quantity', 'warehouseId'].includes(event.target.dataset.field)) stockOutMark(key, { toast: true });
@@ -14503,7 +14507,7 @@ const rsvForm = createPurchaseForm({
      stock points: a Tax Invoice has none. A Proforma Invoice is not a sale. History shows the same for all months.
      Low Stock: at or under the item's minimum stock level (none set: a tenth of what was purchased).
    - Stock Movement Ledger: every movement, newest first.
-   - Damaged Stock: every sales return and purchase return line (returns never change the stock on hand), with a
+   - Damaged Stock: every sales return (it never changes the stock on hand) and purchase return line (it takes the stock out), with a
      replacement's returned goods; Damaged Entries, Items, Quantity and Value. On this tab the bar shows Filter
      (All / Sales Return / Purchase Return) in place of Stock Point, and the tab has its own stock point list.
    - Stock Point (in the bar on the Movement Ledger, in the Stock Levels row; one choice) and Period are for the cards
@@ -14515,7 +14519,7 @@ const STK_PURCHASE_IN = ['Stock In (GRN)', 'Stock In (Purchase)', 'Stock In (Rep
 const STK_SALES_OUT = ['Stock Out (Delivery Note)', 'Stock Out (POS)', 'Stock Out (Souq)', 'Stock Out (Invoice)', 'Stock Out (Replacement)'];
 const STK_TYPE_TONE = {
   'Opening Stock': 'grey', 'Stock In (GRN)': 'green', 'Stock In (Purchase)': 'green', 'Stock In (Replacement)': 'green', 'Stock In (Replacement Return)': 'green',
-  'Stock Out (Delivery Note)': 'red', 'Stock Out (POS)': 'red', 'Stock Out (Souq)': 'red', 'Stock Out (Invoice)': 'red', 'Stock Out (Replacement)': 'red', 'Stock Out (Replacement Return)': 'red',
+  'Stock Out (Delivery Note)': 'red', 'Stock Out (POS)': 'red', 'Stock Out (Souq)': 'red', 'Stock Out (Invoice)': 'red', 'Stock Out (Replacement)': 'red', 'Stock Out (Replacement Return)': 'red', 'Stock Out (Purchase Return)': 'red',
   'Transfer In': 'blue', 'Transfer Out': 'blue', 'Adjustment (+)': 'grey', 'Adjustment (−)': 'grey', 'Damage Restock': 'green',
 };
 const stk = { data: null, tab: 'levels', page: { levels: 1, ledger: 1, damaged: 1 }, loading: null, historyItem: null };
@@ -14596,6 +14600,7 @@ const STK_MOVE_FILTER = {
   in: m => m.dir === 'in', out: m => m.dir === 'out',
   grn: m => m.type === 'Stock In (GRN)', pe: m => m.type === 'Stock In (Purchase)',
   dn: m => m.type === 'Stock Out (Delivery Note)', pos: m => m.type === 'Stock Out (POS)', souq: m => m.type === 'Stock Out (Souq)', ti: m => m.type === 'Stock Out (Invoice)',
+  prt: m => m.type === 'Stock Out (Purchase Return)',
   transfer: m => m.type === 'Transfer In' || m.type === 'Transfer Out',
 };
 
@@ -15386,8 +15391,9 @@ function stkPrint() {
   win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
     @page { size: A4 landscape; margin: 12mm; } body { font: 10px/1.4 Arial, sans-serif; color: #0f172a; }
     h1 { margin: 0 0 2px; font-size: 16px; } p { margin: 0 0 10px; color: #475569; }
-    table { width: 100%; border-collapse: collapse; } th, td { padding: 4px 6px; border: 1px solid #cbd5e1; text-align: left; vertical-align: top; }
-    th { background: #fff7ed; font-size: 9px; text-transform: uppercase; } tr { break-inside: avoid; }</style></head><body>
+    table { width: 100%; border-collapse: collapse; } th, td { padding: 4px 6px; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+    /* the PDFs' colours (.ps-uniform), printed even with background graphics off */
+    th { border-color: #dbe4ef; background: #eaf2fc; font-size: 9px; text-transform: uppercase; -webkit-print-color-adjust: exact; print-color-adjust: exact; } tr { break-inside: avoid; }</style></head><body>
     <h1>${esc(company)} · Stock Ledger · ${esc(title)}</h1><p>${esc(period)} · ${rows.length} row${rows.length === 1 ? '' : 's'} · printed ${esc(new Date().toLocaleString('en-GB'))}</p>
     <table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(row => `<tr>${row.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${head.length}">Nothing to show.</td></tr>`}</tbody></table>
@@ -16043,6 +16049,7 @@ const prtForm = createPurchaseForm({
     });
     const deduction = Math.min(pbNum(byId('prt-deduction').value), Math.max(0, totals.grand));
     byId('prt-grand').textContent = pbShow(totals.grand - deduction);
+    if (currentPage === 'prt') stockOutMarkSoon('prt');        // also when a PO's or GRN's lines are filled in
     for (const label of byId('prt-form').querySelectorAll('[data-prt-base]')) label.textContent = BASE_CURRENCY;   // PRICES_IN_OMR
   },
   fill(form, prt) {
@@ -16065,6 +16072,7 @@ const prtForm = createPurchaseForm({
     byId('prt-deduction').value = pbMoney(pbNum(prt.supplierDeduction));
   },
   onReset() {
+    delete stockOutLevels.prt;                              // the return just saved changed the stock
     byId('prt-date').value = todayInputValue();
     prtSetCurrency(BASE_CURRENCY);                          // hidden ids were cleared by the reset
     byId('prt-deduction').value = '0.000';
@@ -19375,6 +19383,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   sheet.classList.toggle('ps-grn', spec.key === 'grn');
   sheet.classList.toggle('has-seal', Boolean(pageSeal));   // each page keeps room for the seal at its foot
   sheet.classList.toggle('ps-pdoc', spec.key === 'po');   // the Purchase Order design
+  sheet.classList.toggle('ps-uniform', !['po', 'grn'].includes(spec.key));   // the others: the Purchase Order's colours (the GRN's are .ps-grn's)
   sheet.style.setProperty('--ps-top', `${((letterhead?.top ?? 0.05) * 297).toFixed(1)}mm`);
   sheet.style.setProperty('--ps-bottom', `${((letterhead?.bottom ?? 0.05) * 297).toFixed(1)}mm`);
   sheet.style.setProperty('--ps-side', `${((letterhead?.side ?? 0.06) * 210).toFixed(1)}mm`);
@@ -19386,9 +19395,84 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     sheetParts.unshift(back);
   }
   if (pageSeal) sheetParts.push(pageSeal);
+  await fitSheetAmounts(sheet, frame);
+  if (!stillWanted()) return;
   sheet.replaceChildren(...sheetParts);
   await Promise.all(loading);
   if (screen) fitPreviewPages(sheet, letterhead);
+}
+
+/* Very large amounts on a PDF. The page is laid out off screen at its real width, and only when something does not fit
+   (an amount past its cell, a table past the page, the Item Name squeezed, a total past its box) are these taken in
+   turn, until it does: the amount columns take the width they need from the Item Name (the PO and GRN, whose columns
+   are fixed), the figures get smaller (.ps-fit-1, .ps-fit-2), and last an amount may go on to a second line after a
+   comma. A total that does not fit goes under its label. A page that fits is left exactly as it is. */
+const PS_NAME_MIN = 0.22;                                    // the Item Name keeps this share of a fixed table
+async function fitSheetAmounts(sheet, frame) {
+  const room = el('div', [...sheet.classList].filter(name => !['pv-sheet', 'print-sheet'].includes(name)).join(' '));
+  room.style.cssText = 'position: fixed; left: -10000px; top: 0; width: 210mm; visibility: hidden;';
+  room.style.setProperty('--ps-side', sheet.style.getPropertyValue('--ps-side'));
+  room.append(frame);
+  document.body.append(room);
+  try {
+    frame.getBoundingClientRect();                           // starts the page's fonts, whose widths are what is measured
+    await document.fonts.ready;
+    const widthOf = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().width; };
+    const sides = node => { const c = getComputedStyle(node); return [c.paddingLeft, c.paddingRight, c.borderLeftWidth, c.borderRightWidth].reduce((sum, px) => sum + parseFloat(px), 0); };
+    const table = frame.querySelector('.ps-table');
+    if (table) {
+      const heads = [...table.tHead.rows[0].cells];
+      const name = heads.findIndex(th => th.classList.contains('ps-c-name'));
+      const rows = [...table.tBodies[0].rows];
+      const fixed = getComputedStyle(table).tableLayout === 'fixed';
+      const isAmount = cell => cell.classList.contains('ps-c-num');
+      const fits = () => {
+        if (table.getBoundingClientRect().width > table.parentElement.clientWidth - parseFloat(getComputedStyle(table.parentElement).paddingLeft) * 2 + 1) return false;
+        // An amount keeps at least a few px of its cell's padding on either side.
+        if (fixed) return rows.every(row => [...row.cells].every(cell => !isAmount(cell) || widthOf(cell) <= cell.getBoundingClientRect().width - sides(cell) + 10));
+        return name < 0 || heads[name].getBoundingClientRect().width >= 55;
+      };
+      const widen = () => {
+        if (!fixed || name < 0) return;
+        for (const th of heads) th.style.removeProperty('width');
+        const all = table.getBoundingClientRect().width;
+        const widths = heads.map((th, i) => {
+          const wanted = rows.map(row => row.cells[i]).filter(isAmount).map(cell => widthOf(cell) + sides(cell) + 1);
+          return Math.max(th.getBoundingClientRect().width, ...wanted);
+        });
+        const others = widths.reduce((sum, width, i) => sum + (i === name ? 0 : width), 0);
+        widths[name] = Math.max(all * PS_NAME_MIN, all - others);
+        const sum = widths.reduce((total, width) => total + width, 0);
+        heads.forEach((th, i) => th.style.setProperty('width', `${(widths[i] / sum * 100).toFixed(3)}%`, 'important'));
+      };
+      const breakAfterCommas = () => {
+        table.classList.add('ps-fit-wrap');
+        for (const cell of table.querySelectorAll('td.ps-c-num')) {
+          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          const texts = [];
+          while (walker.nextNode()) texts.push(walker.currentNode);
+          for (const text of texts) text.replaceWith(...text.nodeValue.split(/(?<=,)/).flatMap((part, i) => (i ? [document.createElement('wbr'), part] : [part])));
+        }
+      };
+      const steps = [widen, () => { table.classList.add('ps-fit-1'); widen(); }, () => { table.classList.add('ps-fit-2'); widen(); }, breakAfterCommas];
+      for (const step of steps) {
+        if (fits()) break;
+        step();
+      }
+    }
+    for (const row of frame.querySelectorAll('.ps-totals > div')) {
+      // Past its box, or its label squeezed: the grand total's on more than one line, another's on more than two.
+      const label = row.querySelector('dt');
+      const range = document.createRange();
+      if (label) range.selectNodeContents(label);
+      const lines = label ? new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size : 0;
+      const grand = row.matches('.ps-total-grand, .ps-grn-grand');
+      if (row.scrollWidth > row.clientWidth + 1 || lines > (grand ? 1 : 2)) row.classList.add('ps-fit-row');
+    }
+  } finally {
+    frame.remove();
+    room.remove();
+  }
 }
 
 // On screen: the page is as tall as the whole A4 pages it takes, with the letterhead on each of them.

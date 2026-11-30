@@ -14,12 +14,13 @@ require_once __DIR__ . '/purchase_book.php';
  *   Stock Out (Delivery Note)   a delivery note line, from its stock point (else the note's)
  *   Stock Out (POS)             a POS invoice line, from the counter's stock point (else the item's)
  *   Stock Out (Souq)            a souq invoice line, from the invoice's stock point (else the item's)
+ *   Stock Out (Purchase Return) goods sent back to the supplier (stock_supplier_returns() says which were in stock)
  *   Stock Out (Replacement)     a sales replacement's goods given to the buyer
  *   Stock In (Replacement)      a purchase replacement's goods received from the supplier
  *   Adjustment (+) / (−)        a stock adjustment's counted difference
  *   Damage Restock              damaged goods moved back to stock (Damaged Stock › Move to Stock)
  *
- * Sales returns and purchase returns never change the stock on hand: every returned line is listed as damaged stock
+ * Sales returns never change the stock on hand, purchase returns take it out: every returned line is also listed as damaged stock
  * (the Stock Ledger's Damaged Stock, Sales Return / Purchase Return). So are a sales replacement's returned goods
  * collected from the buyer and a purchase replacement's returned goods held at the stock point.
  * Move to Stock (damage_restocks) takes a quantity off a damaged line and adds it to the stock on hand: the damaged
@@ -135,7 +136,7 @@ function stock_ledger(array $except = []): array
             'party' => (string) $r['customer_name'], 'remarks' => 'Souq sale', 'by' => (string) $r['salesman']]);
     }
 
-    // Sales returns and purchase returns: damaged stock only (the stock on hand does not change).
+    // Sales returns: damaged stock only (the stock on hand does not change).
     foreach (stk_rows('SELECT r.id, r.sr_code, r.sr_date, r.warehouse_id, r.return_reason, c.customer_name, ri.item_id, ri.quantity, ri.price, ri.item_condition
                        FROM sales_return_items ri JOIN sales_returns r ON r.id = ri.sales_return_id LEFT JOIN customers c ON c.id = r.customer_id') as $r) {
         $damaged[] = ['date' => $r['sr_date'], 'ref' => $r['sr_code'], 'doc' => 'sr', 'docId' => (int) $r['id'], 'itemId' => $r['item_id'],
@@ -143,8 +144,14 @@ function stock_ledger(array $except = []): array
             'source' => 'Sales Return', 'side' => 'sales', 'condition' => $r['item_condition'],
             'remarks' => $r['return_reason'] ?: $r['item_condition'], 'by' => ''];
     }
-    foreach (stk_rows('SELECT r.id, r.prt_code, r.prt_date, r.warehouse_id, r.return_reason, r.created_by, s.supplier_name, ri.item_id, ri.quantity, ri.price, ri.item_condition
-                       FROM purchase_return_items ri JOIN purchase_returns r ON r.id = ri.purchase_return_id LEFT JOIN suppliers s ON s.id = r.supplier_id') as $r) {
+    // Purchase returns: out of stock (what of it was in stock), and listed as damaged stock.
+    $supplierReturns = stock_supplier_returns();
+    foreach ($supplierReturns['lines'] as $r) {
+        $add(['date' => $r['prt_date'], 'ref' => $r['prt_code'], 'doc' => 'prt', 'docId' => (int) $r['id'], 'type' => 'Stock Out (Purchase Return)',
+            'dir' => 'out', 'itemId' => $r['item_id'], 'warehouseId' => $point($r['item_id'], $r['warehouse_id']), 'qty' => $r['out'], 'rate' => $r['price'],
+            'party' => (string) $r['supplier_name'], 'by' => (string) $r['created_by'],
+            'remarks' => 'Returned to the supplier' . ($r['return_reason'] ? ' · ' . $r['return_reason'] : '')
+                . ($r['rejected'] > 0 ? ' · ' . stock_qty_text($r['rejected']) . ' more rejected on the GRN (never in stock)' : '')]);
         $damaged[] = ['date' => $r['prt_date'], 'ref' => $r['prt_code'], 'doc' => 'prt', 'docId' => (int) $r['id'], 'itemId' => $r['item_id'],
             'warehouseId' => $point($r['item_id'], $r['warehouse_id']), 'qty' => $r['quantity'], 'rate' => $r['price'], 'party' => (string) $r['supplier_name'],
             'source' => 'Purchase Return', 'side' => 'purchase', 'condition' => $r['item_condition'],
@@ -173,8 +180,9 @@ function stock_ledger(array $except = []): array
     }
 
     // Purchase replacements: the replacement comes in; the returned goods leave stock (held at the stock point:
-    // damaged stock).
-    foreach (stk_rows('SELECT r.id, r.prp_code, r.prp_date, r.warehouse_id, r.returned_goods, r.created_by, s.supplier_name, ri.item_id,
+    // damaged stock), but for those a purchase return settled by Replacement has sent back already.
+    $sentBack = $supplierReturns['toReplace'];
+    foreach (stk_rows('SELECT r.id, r.prp_code, r.prp_date, r.warehouse_id, r.returned_goods, r.created_by, r.grn_id, r.purchase_order_id, s.supplier_name, ri.item_id,
                               ri.replacement_item_id, ri.quantity, ri.price, ri.old_price, ri.item_condition
                        FROM purchase_replacement_items ri JOIN purchase_replacements r ON r.id = ri.purchase_replacement_id
                        LEFT JOIN suppliers s ON s.id = r.supplier_id') as $r) {
@@ -183,8 +191,13 @@ function stock_ledger(array $except = []): array
             'itemId' => $in, 'warehouseId' => $point($in, $r['warehouse_id']), 'qty' => $r['quantity'], 'rate' => $r['price'],
             'party' => (string) $r['supplier_name'], 'remarks' => 'Replacement received from the supplier', 'by' => (string) $r['created_by']]);
         $at = $point($r['item_id'], $r['warehouse_id']);
+        $source = stock_purchase_source($r['grn_id'], $r['purchase_order_id'], $supplierReturns['grnOrder']);
+        $already = $source === null ? 0.0 : min((float) $r['quantity'], $sentBack[$source][(int) $r['item_id']] ?? 0.0);
+        if ($already > 0) {
+            $sentBack[$source][(int) $r['item_id']] -= $already;
+        }
         $add(['date' => $r['prp_date'], 'ref' => $r['prp_code'], 'doc' => 'prp', 'docId' => (int) $r['id'], 'type' => 'Stock Out (Replacement Return)', 'dir' => 'out',
-            'itemId' => $r['item_id'], 'warehouseId' => $at, 'qty' => $r['quantity'], 'rate' => $r['old_price'], 'party' => (string) $r['supplier_name'],
+            'itemId' => $r['item_id'], 'warehouseId' => $at, 'qty' => (float) $r['quantity'] - $already, 'rate' => $r['old_price'], 'party' => (string) $r['supplier_name'],
             'remarks' => 'Returned goods · ' . $r['returned_goods'] . ' · ' . $r['item_condition'], 'by' => (string) $r['created_by']]);
         if ($r['returned_goods'] === 'Held at Stock Point') {
             $damaged[] = ['date' => $r['prp_date'], 'ref' => $r['prp_code'], 'doc' => 'prp', 'docId' => (int) $r['id'], 'itemId' => $r['item_id'],
@@ -254,6 +267,67 @@ function stock_ledger(array $except = []): array
 
     usort($moves, static fn ($a, $b) => [$a['date'], $a['dir'] === 'in' ? 0 : 1] <=> [$b['date'], $b['dir'] === 'in' ? 0 : 1]);
     return [$moves, $damaged];
+}
+
+/* The purchase goods came in on, the same for a GRN and its purchase order: "po:3", else "grn:6"; null for none. */
+function stock_purchase_source(mixed $grnId, mixed $orderId, array $grnOrder): ?string
+{
+    $orderId ??= $grnId === null ? null : ($grnOrder[(int) $grnId] ?? null);
+    return $orderId !== null ? 'po:' . (int) $orderId : ($grnId !== null ? 'grn:' . (int) $grnId : null);
+}
+
+/*
+ * The purchase returns' lines and what each takes out of stock ('out'). Not taken out, as it was never in stock:
+ *   - a return of goods a customer sent back (reason Sales Return): a sales return never puts them back in stock;
+ *   - goods rejected on the GRN it returns (or on the GRNs of its purchase order): only accepted goods come into
+ *     stock. The rejected ones go back first, whichever return is the earlier ('rejected').
+ * 'toReplace': [purchase => [itemId => quantity]] sent back on returns settled by Replacement, which a purchase
+ * replacement for the same purchase does not take out again. 'rejects': [grnId => [itemId => quantity]] rejected and
+ * not returned yet. $except leaves one return out (the one being edited).
+ */
+function stock_supplier_returns(?int $except = null): array
+{
+    $grnOrder = [];
+    $orderGrns = [];
+    foreach (stk_rows('SELECT id, purchase_order_id FROM grns ORDER BY id') as $g) {
+        $grnOrder[(int) $g['id']] = $g['purchase_order_id'] === null ? null : (int) $g['purchase_order_id'];
+        if ($g['purchase_order_id'] !== null) {
+            $orderGrns[(int) $g['purchase_order_id']][] = (int) $g['id'];
+        }
+    }
+    $rejects = [];
+    foreach (stk_rows('SELECT grn_id, item_id, SUM(rejected_qty) AS qty FROM grn_items
+                       WHERE item_id IS NOT NULL AND rejected_qty > 0 GROUP BY grn_id, item_id') as $g) {
+        $rejects[(int) $g['grn_id']][(int) $g['item_id']] = (float) $g['qty'];
+    }
+    $lines = [];
+    $toReplace = [];
+    foreach (stk_rows('SELECT r.id, r.prt_code, r.prt_date, r.warehouse_id, r.return_reason, r.settlement_mode, r.grn_id, r.purchase_order_id,
+                              r.sales_return_id, r.created_by, s.supplier_name, ri.item_id, ri.quantity, ri.price, ri.item_condition
+                       FROM purchase_return_items ri JOIN purchase_returns r ON r.id = ri.purchase_return_id
+                       LEFT JOIN suppliers s ON s.id = r.supplier_id WHERE r.id <> ? ORDER BY r.id, ri.sort_order', [$except ?? 0]) as $r) {
+        $r['out'] = 0.0;
+        $r['rejected'] = 0.0;
+        if ($r['item_id'] !== null && $r['sales_return_id'] === null && $r['return_reason'] !== 'Sales Return') {
+            $item = (int) $r['item_id'];
+            $r['out'] = (float) $r['quantity'];
+            $grns = $r['grn_id'] !== null ? [(int) $r['grn_id']] : ($orderGrns[(int) $r['purchase_order_id']] ?? []);
+            foreach ($grns as $grn) {
+                $part = min($r['out'], $rejects[$grn][$item] ?? 0.0);
+                if ($part > 0) {
+                    $rejects[$grn][$item] -= $part;
+                    $r['rejected'] += $part;
+                    $r['out'] = round($r['out'] - $part, 3);
+                }
+            }
+            $source = stock_purchase_source($r['grn_id'], $r['purchase_order_id'], $grnOrder);
+            if ($r['settlement_mode'] === 'Replacement' && $source !== null) {
+                $toReplace[$source][$item] = ($toReplace[$source][$item] ?? 0.0) + (float) $r['quantity'];
+            }
+        }
+        $lines[] = $r;
+    }
+    return ['lines' => $lines, 'toReplace' => $toReplace, 'rejects' => $rejects, 'grnOrder' => $grnOrder, 'orderGrns' => $orderGrns];
 }
 
 /* [itemId => warehouseId|null]: the stock point a line with none of its own uses (the item's first sourcing line's,

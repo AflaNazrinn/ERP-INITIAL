@@ -3003,6 +3003,57 @@ input::-webkit-contacts-auto-fill-button {
 .ps-grn .ps-grn-grand dt { font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #15803d; }
 .ps-grn .ps-grn-grand dd { font-size: 18px; font-weight: 800; color: #15803d; }
 
+/* ---------- One set of colours for the PDFs (.ps-uniform) ----------
+   Every PDF in the Purchase Order's colours: light blue table headings, soft grey lines, white boxes, dark references,
+   and the total in a green box (a loss: red). The layouts stay their own. The Purchase Order is the original (never
+   .ps-uniform); the GRN keeps its final layout, so it takes the colours alone (.ps-grn, after these). */
+.ps-uniform :is(.ps-docbox, .ps-party + .ps-party, .ps-meta, .ps-meta-item, .ps-table, .ps-remarks, .ps-totals) { border-color: #e2e8f0; }
+.ps-uniform .ps-docbox { background: rgba(255, 255, 255, .94); }
+.ps-uniform :is(.ps-party > .ps-label, .ps-meta-item dt) { color: #8a94a6; }
+.ps-uniform .ps-party-lines { color: #1e293b; }
+.ps-uniform .ps-table th { border-color: #dbe4ef; background: #eaf2fc; color: #0f172a; }
+.ps-uniform .ps-table td { border-color: #e2e8f0; color: #1e293b; }
+.ps-uniform .ps-table td:is(.ps-c-name, .ps-c-supplier, .ps-c-total) { color: #0f172a; }
+.ps-uniform .ps-table.pso-table td.pso-profit:not(.is-loss) { color: #0f7a55; }
+.ps-uniform .ps-remarks { background: rgba(255, 255, 255, .7); }
+.ps-uniform .ps-remarks .ps-label { color: #475569; }
+.ps-uniform .ps-totals { background: #fff; }
+.ps-uniform .ps-totals dt { color: #334155; }
+.ps-uniform .ps-totals .ps-total-grand { flex-wrap: wrap; gap: 2px 12px; padding: 10px 12px; border: 1px solid #a7e3c4; border-radius: 10px; background: #edf9f2; }
+.ps-uniform .ps-totals .ps-total-grand :is(dt, dd) { color: #0f7a55; }
+.ps-uniform .ps-totals .ps-total-grand dd { margin-left: auto; }          /* a long amount goes under its label */
+.ps-uniform .ps-totals .ps-total-grand.is-loss { border-color: #fecaca; background: #fef2f2; }
+.ps-uniform .ps-totals .ps-total-grand.is-loss :is(dt, dd) { color: #b91c1c; }
+
+.ps-uniform .ps-meta-item.is-ref dd { color: #0f172a; }
+/* The GRN: colours only, nothing that moves or sizes anything. */
+.ps-grn :is(.ps-docbox, .ps-table, .ps-remarks, .ps-grnbox > .ps-party, .ps-grnbox .ps-idbox, .ps-grnbox .ps-grnbox-point, .ps-idbox-item + .ps-idbox-item) { border-color: #e2e8f0; }
+.ps-grn .ps-docbox { background: rgba(255, 255, 255, .94); }
+.ps-grn :is(.ps-grnbox .ps-label, .ps-idbox-item dt) { color: #8a94a6; }
+.ps-grn .ps-party-lines { color: #1e293b; }
+.ps-grn .ps-idbox-item.is-ref dd { color: #0f172a; }
+.ps-grn .ps-table th { border-color: #dbe4ef; background: #eaf2fc; color: #0f172a; }
+.ps-grn .ps-table td { border-color: #e2e8f0; color: #1e293b; }
+.ps-grn .ps-table td:is(.ps-c-name, .ps-c-total) { color: #0f172a; }
+.ps-grn .ps-remarks { background: rgba(255, 255, 255, .7); }
+.ps-grn .ps-remarks .ps-label { color: #475569; }
+.ps-sheet.ps-grn .ps-grn-totals .ps-total-discount dt { color: #334155; }
+.ps-sheet.ps-grn .ps-grn-totals .ps-total-discount dd { color: #0f172a; }
+.ps-sheet.ps-grn .ps-grn-grand { border-color: #a7e3c4 !important; background: #edf9f2; }
+.ps-sheet.ps-grn .ps-grn-grand :is(dt, dd) { color: #0f7a55; }
+.ps-sheet.ps-grn .ps-totals-count { border-color: #e2e8f0 !important; background: #fff !important; }
+
+/* Very large amounts (fitSheetAmounts): only on a page where something does not fit. */
+.ps-sheet .ps-table.ps-fit-1 :is(th, td) { padding-left: 4px; padding-right: 4px; }
+.ps-sheet .ps-table.ps-fit-1 td:is(.ps-c-num, .ps-c-center) { font-size: 9px; }
+.ps-sheet .ps-table.ps-fit-2 :is(th, td) { padding-left: 3px; padding-right: 3px; }
+.ps-sheet .ps-table.ps-fit-2 th { font-size: 8px; letter-spacing: 0; white-space: normal; }
+.ps-sheet .ps-table.ps-fit-2 td:is(.ps-c-num, .ps-c-center) { font-size: 8px; }
+.ps-sheet .ps-table.ps-fit-wrap td.ps-c-num { white-space: normal; overflow-wrap: normal; }
+.ps-sheet .ps-totals > .ps-fit-row { flex-wrap: wrap; gap: 2px 12px; }
+.ps-sheet .ps-totals > .ps-fit-row dd { max-width: 100%; margin-left: auto; text-align: right; white-space: normal; }
+.ps-sheet:is(.ps-pdoc, .ps-grn) .ps-totals > .ps-fit-row dd { font-size: 16px; }          /* their grand totals are larger */
+
 /* ---------- Sales Order (#so-form): what Document Title and Supplier Mode show ----------
    data-mode="multi": a Supplier per line instead of the order's Supplier Name / Supplier Currency.
    data-doc="invoice" (Proforma Invoice): VAT % and the VAT / Grand Total rows; no supplier, buying cost or profit. */
@@ -4288,7 +4339,7 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .pbf-kind[hidden], #rrf-tb-kind[hidden] { display: none; }
 
 /* A line's Qty more than is in stock (Delivery Note, Tax Invoice): red, as the Supply pages' (.sm-over). */
-:is(#dn-form, #ti-form, #pos-form, #souq-form) .fp-cell.sm-over { border-color: #f87171; background: #fef2f2; color: #b91c1c; }
+:is(#dn-form, #ti-form, #pos-form, #souq-form, #prt-form) .fp-cell.sm-over { border-color: #f87171; background: #fef2f2; color: #b91c1c; }
 
 /* ---------- POS Invoice and Souq Invoice (#pos-page, #souq-page; Transaction Entry › Invoice) ---------- */
 .pos-span-2 { grid-column: span 2; }

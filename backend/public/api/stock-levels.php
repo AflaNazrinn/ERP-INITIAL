@@ -7,9 +7,10 @@ declare(strict_types=1);
  *   → { "onHand": { itemId: "12" }, "reserved": { itemId: "3" } }
  * The document being edited (adjustment / transfer / reservation id) is left out of its own figures.
  * GET ?itemId=N → { "points": [ { warehouseId, code, name, qty } ] }: the stock points holding that item.
- * GET ?forDoc=dn|ti|st|pos|souq [&id=N] → { "onHand": { warehouseId|0: { itemId: qty } }, "defaultPoint": { itemId: warehouseId },
+ * GET ?forDoc=dn|ti|st|pos|souq|prt [&id=N] → { "onHand": { warehouseId|0: { itemId: qty } }, "defaultPoint": { itemId: warehouseId },
  *   "points": { warehouseId: name } }: what a Delivery Note, Tax Invoice or Stock Transfer may take out (the one being
- *   edited, id, left out of the figures), for its "only 10 available" check on the lines.
+ *   edited, id, left out of the figures), for its "only 10 available" check on the lines. A Purchase Return (prt, with
+ *   &grnId=N or &orderId=N) also gets "free": { itemId: qty }, what the GRN rejected: returned without leaving stock.
  */
 
 require_once __DIR__ . '/../../src/api_bootstrap.php';
@@ -18,7 +19,7 @@ require_once __DIR__ . '/../../src/supply.php';
 allow_methods('GET');
 $forDoc = (string) ($_GET['forDoc'] ?? '');
 if ($forDoc !== '') {
-    if (!in_array($forDoc, ['dn', 'ti', 'st', 'pos', 'souq'], true)) {
+    if (!in_array($forDoc, ['dn', 'ti', 'st', 'pos', 'souq', 'prt'], true)) {
         throw new ValidationError(['forDoc' => 'Unknown document.']);
     }
     $docId = query_id('id');
@@ -33,7 +34,17 @@ if ($forDoc !== '') {
     foreach (query('SELECT id, warehouse_name FROM warehouses')->fetchAll() as $w) {
         $points[(string) $w['id']] = $w['warehouse_name'];
     }
-    json_out(['onHand' => (object) $onHand, 'defaultPoint' => (object) array_filter(stock_default_points(), static fn ($p) => $p !== null),
+    $free = [];
+    if ($forDoc === 'prt') {
+        $returns = stock_supplier_returns($docId);
+        $grnId = query_id('grnId');
+        foreach ($grnId !== null ? [$grnId] : ($returns['orderGrns'][query_id('orderId') ?? 0] ?? []) as $grn) {
+            foreach ($returns['rejects'][$grn] ?? [] as $item => $qty) {
+                $free[(string) $item] = round(($free[(string) $item] ?? 0.0) + $qty, 3);
+            }
+        }
+    }
+    json_out(['onHand' => (object) $onHand, 'free' => (object) $free, 'defaultPoint' => (object) array_filter(stock_default_points(), static fn ($p) => $p !== null),
         'points' => (object) $points]);
 }
 $itemId = query_id('itemId');
