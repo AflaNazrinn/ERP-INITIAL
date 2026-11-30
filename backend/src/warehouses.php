@@ -153,8 +153,11 @@ function warehouse_input(array $w): array
  */
 function warehouse_save(array $data, ?int $id = null): array
 {
+    $oldCapacity = null;
     if ($id !== null) {
-        $data = array_replace(warehouse_input(warehouse_find($id)), $data);
+        $old = warehouse_input(warehouse_find($id));
+        $oldCapacity = $old['capacity'];
+        $data = array_replace($old, $data);
     }
     $in = new Input($data);
     $row = [
@@ -172,6 +175,14 @@ function warehouse_save(array $data, ?int $id = null): array
         'remarks'        => $in->text('remarks', 'Remarks', 65535),
     ];
     $itemIds = $in->ids('itemIds', 'item', 'items');
+    // A new capacity may not be less than the stock point already holds.
+    if ($id !== null && $row['capacity'] !== null && $row['capacity'] !== $oldCapacity) {
+        require_once __DIR__ . '/stock_report.php';
+        $held = stock_point_totals(stock_on_hand_matrix())[$id] ?? 0.0;
+        if ($held > $row['capacity'] + 0.0005) {
+            $in->fail('capacity', 'This stock point already holds ' . stock_qty_text($held) . '; the total storage capacity cannot be less than that.');
+        }
+    }
     $in->done();
 
     $id = transaction(static function () use ($id, $row, $itemIds): int {

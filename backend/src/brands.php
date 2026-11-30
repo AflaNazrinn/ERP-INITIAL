@@ -48,7 +48,71 @@ function brand_find(int $id): array
     )->fetchAll();
     return brand_format($row) + ['items' => array_map(static fn ($i) => ['id' => (int) $i['id'], 'code' => $i['code'], 'name' => $i['name'],
         'category' => $i['category'] ?? '', 'unit' => $i['unit'] ?? '', 'status' => $i['status'] ?? '', 'suppliers' => $i['suppliers'] ?? ''], $items),
+        'carryingItems' => brand_carrying_items($id, (string) $row['brand_name'], $items),
         'soldItems' => brand_sold_items($id, (string) $row['brand_name'])];
+}
+
+/*
+ * Every item that carries the brand, for the brand's View: its sourcing lines (item_brands), the item's own brand,
+ * and the purchase / stock document lines that name the brand for the item (purchase request, RFQ, quotation,
+ * purchase order, GRN, purchase entry, stock transfer / adjustment / reservation, returns and replacements).
+ * "linkedOn" says where: "Item record" and / or the document codes. $own: the item_brands rows brand_find() read.
+ */
+function brand_carrying_items(int $id, string $name, array $own): array
+{
+    $byItem = [];
+    $add = static function (array $r, string $where) use (&$byItem): void {
+        $key = $r['id'] !== null ? 'id:' . $r['id'] : 'name:' . mb_strtoupper(trim((string) $r['name']));
+        $byItem[$key] ??= ['id' => $r['id'] !== null ? (int) $r['id'] : null, 'code' => (string) ($r['code'] ?? ''), 'name' => (string) ($r['name'] ?? ''),
+            'category' => (string) ($r['category'] ?? ''), 'unit' => (string) ($r['unit'] ?? ''), 'status' => (string) ($r['status'] ?? ''),
+            'suppliers' => (string) ($r['suppliers'] ?? ''), 'linkedOn' => []];
+        if ($where !== '') {
+            $byItem[$key]['linkedOn'][$where] = true;
+        }
+    };
+    foreach ($own as $i) {
+        $add($i, 'Item record');
+    }
+    $itemCols = 'i.item_code, i.item_name, i.category, u.uom_name, i.status';
+    foreach (query("SELECT i.id, $itemCols FROM items i LEFT JOIN uoms u ON u.id = i.uom_id WHERE i.brand_id = ?", [$id])->fetchAll() as $i) {
+        $add(['id' => $i['id'], 'code' => $i['item_code'], 'name' => $i['item_name'], 'category' => $i['category'], 'unit' => $i['uom_name'], 'status' => $i['status']], 'Item record');
+    }
+    $sources = [
+        ['purchase_request_items', 'purchase_request_id', 'purchase_requests', 'pr_code'],
+        ['quotation_request_items', 'quotation_request_id', 'quotation_requests', 'rfq_code'],
+        ['quotation_items', 'quotation_id', 'quotations', 'qt_code'],
+        ['purchase_order_items', 'purchase_order_id', 'purchase_orders', 'po_code'],
+        ['grn_items', 'grn_id', 'grns', 'grn_code'],
+        ['purchase_entry_items', 'purchase_entry_id', 'purchase_entries', 'pe_code'],
+        ['purchase_return_items', 'purchase_return_id', 'purchase_returns', 'prt_code'],
+        ['purchase_replacement_items', 'purchase_replacement_id', 'purchase_replacements', 'prp_code'],
+        ['stock_transfer_items', 'stock_transfer_id', 'stock_transfers', 'st_code'],
+        ['stock_adjustment_items', 'stock_adjustment_id', 'stock_adjustments', 'sa_code'],
+        ['stock_reservation_items', 'stock_reservation_id', 'stock_reservations', 'sr_code'],
+        ['sales_return_items', 'sales_return_id', 'sales_returns', 'sr_code'],
+        ['sales_replacement_items', 'sales_replacement_id', 'sales_replacements', 'srp_code'],
+    ];
+    foreach ($sources as [$lines, $fk, $docs, $code]) {
+        try {
+            $rows = query(
+                "SELECT l.item_id, COALESCE(i.item_code, l.item_code) AS item_code, COALESCE(i.item_name, l.item_name) AS item_name,
+                        i.category, COALESCE(u.uom_name, '') AS uom_name, i.status, d.$code AS doc_code
+                 FROM $lines l JOIN $docs d ON d.id = l.$fk
+                 LEFT JOIN items i ON i.id = l.item_id LEFT JOIN uoms u ON u.id = i.uom_id
+                 WHERE l.brand_id = ? OR (l.brand_id IS NULL AND UPPER(TRIM(l.brand_name)) = UPPER(TRIM(?)) AND TRIM(?) <> '')",
+                [$id, $name, $name]
+            )->fetchAll();
+        } catch (PDOException) {
+            continue;                                   // a company database without that table yet
+        }
+        foreach ($rows as $r) {
+            $add(['id' => $r['item_id'], 'code' => $r['item_code'], 'name' => $r['item_name'], 'category' => $r['category'],
+                'unit' => $r['uom_name'], 'status' => $r['status']], (string) $r['doc_code']);
+        }
+    }
+    $out = array_map(static fn ($i) => ['linkedOn' => implode(', ', array_keys($i['linkedOn']))] + $i, array_values($byItem));
+    usort($out, static fn ($a, $b) => strcmp($a['name'], $b['name']));
+    return $out;
 }
 
 /*

@@ -12,7 +12,6 @@ require_once __DIR__ . '/purchase_book.php';
  *   Transfer Out / Transfer In  a GRN line's stock transfers, and Stock Transfers (Supply Management)
  *   Stock In (Purchase)         a Purchase Entry with no GRN (goods taken in on the bill itself)
  *   Stock Out (Delivery Note)   a delivery note line, from its stock point (else the note's)
- *   Stock Out (Invoice)         a tax invoice not made from a delivery note (proforma invoices move nothing)
  *   Stock Out (Replacement)     a sales replacement's goods given to the buyer
  *   Stock In (Replacement)      a purchase replacement's goods received from the supplier
  *   Adjustment (+) / (−)        a stock adjustment's counted difference
@@ -105,7 +104,7 @@ function stock_ledger(array $except = []): array
             'party' => (string) $r['supplier_name'], 'remarks' => 'Purchased']);
     }
 
-    // Delivery notes and tax invoices (an invoice made from a delivery note moves nothing more).
+    // Delivery notes take the stock out. Tax invoices and sales entries are the billing only: they never move stock.
     foreach (stk_rows('SELECT d.id, d.dn_code, d.dn_date, d.salesman, c.customer_name, di.item_id, di.quantity, di.price,
                               COALESCE(di.warehouse_id, d.warehouse_id) AS warehouse_id
                        FROM delivery_note_items di JOIN delivery_notes d ON d.id = di.delivery_note_id
@@ -113,13 +112,6 @@ function stock_ledger(array $except = []): array
         $add(['date' => $r['dn_date'], 'ref' => $r['dn_code'], 'doc' => 'dn', 'docId' => (int) $r['id'], 'type' => 'Stock Out (Delivery Note)', 'dir' => 'out',
             'itemId' => $r['item_id'], 'warehouseId' => $point($r['item_id'], $r['warehouse_id']), 'qty' => $r['quantity'], 'rate' => $r['price'],
             'party' => (string) $r['customer_name'], 'remarks' => 'Stock out via delivery note', 'by' => (string) $r['salesman']]);
-    }
-    foreach (stk_rows("SELECT t.id, t.ti_code, t.ti_date, t.salesman, c.customer_name, ti.item_id, ti.quantity, ti.price
-                       FROM tax_invoice_items ti JOIN tax_invoices t ON t.id = ti.tax_invoice_id LEFT JOIN customers c ON c.id = t.customer_id
-                       WHERE t.delivery_note_id IS NULL AND t.document_title NOT LIKE '%Proforma%'") as $r) {
-        $add(['date' => $r['ti_date'], 'ref' => $r['ti_code'], 'doc' => 'ti', 'docId' => (int) $r['id'], 'type' => 'Stock Out (Invoice)', 'dir' => 'out',
-            'itemId' => $r['item_id'], 'warehouseId' => $point($r['item_id'], null), 'qty' => $r['quantity'], 'rate' => $r['price'],
-            'party' => (string) $r['customer_name'], 'remarks' => 'Stock out via invoice', 'by' => (string) $r['salesman']]);
     }
 
     // Sales returns and purchase returns: damaged stock only (the stock on hand does not change).
@@ -283,9 +275,56 @@ function stock_safe_transaction(callable $work): mixed
     $before = stock_on_hand_matrix();
     return transaction(static function () use ($work, $before) {
         $result = $work();
-        stock_check_not_negative($before, stock_on_hand_matrix());
+        $after = stock_on_hand_matrix();
+        stock_check_not_negative($before, $after);
+        stock_check_capacity($before, $after);
         return $result;
     });
+}
+
+/* [warehouseId => total quantity held]: every item's stock on hand at the stock point added up (an item short there
+   counts as 0, not against the others). */
+function stock_point_totals(array $matrix): array
+{
+    $out = [];
+    foreach ($matrix as $warehouseId => $items) {
+        $out[(int) $warehouseId] = array_sum(array_map(static fn ($q) => max(0.0, (float) $q), $items));
+    }
+    return $out;
+}
+
+function stock_qty_text(float $n): string
+{
+    return rtrim(rtrim(number_format($n, 3, '.', ','), '0'), '.');
+}
+
+/*
+ * A stock point never holds more than its Total Storage Capacity (all its items' quantities added up). A change that
+ * takes a stock point past it (and higher than it was, so a point already over may still send goods out) undoes the
+ * whole change, naming the stock point, its capacity and how much room is left.
+ */
+function stock_check_capacity(array $before, array $after): void
+{
+    $was = stock_point_totals($before);
+    $over = [];
+    foreach (stock_point_totals($after) as $warehouseId => $held) {
+        if ($warehouseId === 0 || $held <= ($was[$warehouseId] ?? 0.0) + 0.0005) {
+            continue;
+        }
+        $point = stk_rows('SELECT warehouse_name, capacity FROM warehouses WHERE id = ?', [$warehouseId])[0] ?? null;
+        if ($point === null || $point['capacity'] === null || $held <= (float) $point['capacity'] + 0.0005) {
+            continue;
+        }
+        $capacity = (float) $point['capacity'];
+        $room = max(0.0, $capacity - ($was[$warehouseId] ?? 0.0));
+        $over[] = "{$point['warehouse_name']} can hold " . stock_qty_text($capacity) . ' in total and has room for only '
+            . stock_qty_text($room) . ' more (this would bring it to ' . stock_qty_text($held) . ')';
+    }
+    if (!$over) {
+        return;
+    }
+    $message = 'Stock point full: ' . implode('; ', $over) . '. Lower the quantity, use another stock point, or raise its Total Storage Capacity.';
+    throw new ValidationError(['stock' => $message], $message);
 }
 
 function stock_check_not_negative(array $before, array $after): void
@@ -374,9 +413,10 @@ function damage_restock_save(array $data): array
     $line = $lines[0];
     $user = current_user();
     $by = (string) ($user['fullName'] ?? '') ?: (string) ($user['username'] ?? '');
-    query('INSERT INTO damage_restocks (restock_date, source_doc, source_id, source_ref, item_id, warehouse_id, quantity, rate, description, created_by)
+    // Goods moved back to stock still have to fit in the stock point (stock_safe_transaction).
+    stock_safe_transaction(static fn () => query('INSERT INTO damage_restocks (restock_date, source_doc, source_id, source_ref, item_id, warehouse_id, quantity, rate, description, created_by)
            VALUES (CURDATE(), ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [$line['doc'], $line['docId'], $line['ref'], $line['itemId'], $line['warehouseId'], $qty, $line['rate'], $description, $by]);
+        [$line['doc'], $line['docId'], $line['ref'], $line['itemId'], $line['warehouseId'], $qty, $line['rate'], $description, $by]));
     return ['key' => $key, 'qty' => $qty, 'left' => round($available - $qty, 3)];
 }
 

@@ -2413,25 +2413,55 @@ async function loadLookup(kind, field = null) {
   const config = LOOKUPS[kind];
   const narrow = rows => (field && config.narrow ? config.narrow(rows, field) : rows);
   if (config.rows) return narrow(await config.rows(field));
-  if (!lookupCache[kind]) {
+  let rows = lookupCache[kind];
+  if (!rows) {
     try {
-      const rows = await apiRequest(config.api);
-      lookupCache[kind] = config.prepare ? rows.map(config.prepare) : rows;   // e.g. a date shown DD-MM-YYYY
+      rows = await fetchLookupRows(kind);
     } catch (error) {
       showToast(`Could not load ${config.plural}`, error.message, true);
       return [];
     }
   }
-  return narrow(lookupCache[kind]);
+  return narrow(rows);
+}
+
+// One request at a time a lookup: a popup opened while its list is still loading (warmLineItemLookups) waits for
+// that request instead of sending another, and lookups reading the same api (Item and Item Code) share it.
+// A list forgotten meanwhile (a save) is not kept from the older request.
+const lookupPending = {};
+const lookupRequests = {};
+function fetchLookupRows(kind) {
+  const config = LOOKUPS[kind];
+  const request = lookupRequests[config.api] ||= apiRequest(config.api)
+    .finally(() => { if (lookupRequests[config.api] === request) delete lookupRequests[config.api]; });
+  const pending = lookupPending[kind] ||= request.then(rows => {
+    const prepared = config.prepare ? rows.map(config.prepare) : rows;   // e.g. a date shown DD-MM-YYYY
+    if (lookupPending[kind] === pending) lookupCache[kind] = prepared;
+    return prepared;
+  }).finally(() => { if (lookupPending[kind] === pending) delete lookupPending[kind]; });
+  return pending;
+}
+
+// A form's line item popup (Item / Item Code) starts loading its list as the form opens, so the first click on a
+// line's item shows the popup without waiting for the server. Quiet: a failure is said when the popup is opened.
+function warmLineItemLookups(root) {
+  if (!root) return;
+  const kinds = new Set([...root.querySelectorAll('tbody [data-lookup^="item"]')].map(node => node.dataset.lookup));
+  for (const kind of kinds) {
+    if (LOOKUPS[kind]?.api && !LOOKUPS[kind].rows && !lookupCache[kind]) fetchLookupRows(kind).catch(() => {});
+  }
 }
 
 function forgetLookups(...kinds) {
-  for (const kind of kinds) delete lookupCache[kind];
+  for (const kind of kinds) { delete lookupCache[kind]; delete lookupPending[kind]; if (LOOKUPS[kind]?.api) delete lookupRequests[LOOKUPS[kind].api]; }
   // An item saved, renamed or deleted anywhere (the Item page, the Items list, an import): the Purchase Book's
   // item searches and the items it keeps (the Full Item Description, brands, units) are read afresh.
   if (kinds.includes('item') || kinds.includes('itemcode')) {
     delete lookupCache.item;
     delete lookupCache.itemcode;
+    delete lookupPending.item;
+    delete lookupPending.itemcode;
+    delete lookupRequests[LOOKUPS.item.api];
     pbData.items.clear();
   }
 }
@@ -8247,13 +8277,19 @@ function handlePbFilterKeys(event) {
   if (key === 'Enter' && ctrl) { event.preventDefault(); if (!event.repeat) applyPbFilter(); return true; }
   if (ctrl || event.altKey) return false;
   const tabs = pbFilter.spec.tabs;
-  // Party › Debtors / Creditors: ← / → between them, ↑ the search, ↓ the list.
+  // Party › Debtors / Creditors: ← / → between them (← from Debtors: back to All countries, else the search),
+  // ↑ the search, ↓ the list. Reached with → from the search's end (or from All countries).
   const kinds = [...pbfEl('tb-kind').children];
+  const kindsShown = !pbfEl('tb-kind').hidden;
+  const kindFirst = () => kinds.find(button => button.getAttribute('aria-pressed') === 'true') || kinds[0];
   if (kinds.includes(target) && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) {
     event.preventDefault();
+    const at = kinds.indexOf(target);
     if (key === 'ArrowUp') pbfEl('search').focus();
     else if (key === 'ArrowDown') (pbfEl('rows').querySelector('.pbf-rb') || pbfEl('all')).focus();
-    else kinds[key === 'ArrowRight' ? 1 : 0].focus();
+    else if (key === 'ArrowRight') kinds[Math.min(at + 1, kinds.length - 1)].focus();
+    else if (at > 0) kinds[at - 1].focus();
+    else (pbfEl('country').hidden ? pbfEl('search') : pbfEl('country')).focus();
     return true;
   }
   const railReset = pbfEl('rail').querySelector('[data-pbf="reset"]');
@@ -8296,13 +8332,14 @@ function handlePbFilterKeys(event) {
   if (target === pick) {
     if (key === 'Enter') { event.preventDefault(); if (!event.repeat) openSelectMenu(pick); return true; }
     if (key === 'ArrowLeft') { event.preventDefault(); pbfEl('search').focus(); return true; }
+    if (key === 'ArrowRight' && kindsShown) { event.preventDefault(); kindFirst().focus(); return true; }
     if (key === 'ArrowDown') { event.preventDefault(); (pbfEl('rows').querySelector('.pbf-rb') || pbfEl('all')).focus(); return true; }
     if (key === 'ArrowUp') { event.preventDefault(); return true; }
     return false;
   }
-  if (target === pbfEl('search') && key === 'ArrowRight' && !pick.hidden && target.selectionStart === target.value.length) {
+  if (target === pbfEl('search') && key === 'ArrowRight' && (!pick.hidden || kindsShown) && target.selectionStart === target.value.length) {
     event.preventDefault();
-    pick.focus();
+    (pick.hidden ? kindFirst() : pick).focus();
     return true;
   }
   if (box && key === 'ArrowRight') { event.preventDefault(); foot[0]?.focus(); return true; }
@@ -10855,7 +10892,7 @@ const brandList = createMasterList({
   // entry lines with it), then the items that carry the brand on their own record (Item page sourcing lines).
   related: (record, note) => {
     if (!record) return { general: [], tabs: [{ label: 'Items', sections: [viewCard({ title: 'Items', wide: true }, viewNote(note))] }] };
-    const items = record.items ?? [];
+    const items = record.carryingItems ?? record.items ?? [];
     const sold = record.soldItems ?? [];
     const count = new Set([...items.map(item => `id:${item.id}`), ...sold.map(item => (item.id ? `id:${item.id}` : `name:${item.name}`))]).size;
     return { general: [], tabs: [{ label: 'Items', count, sections: [
@@ -10865,9 +10902,10 @@ const brandList = createMasterList({
             item.lastSold ? formatDate(new Date(`${item.lastSold}T00:00`)) : '']),
           'Nothing has been sold under this brand yet.')),
       viewCard({ title: 'Items Carrying This Brand', count: viewCount(items.length, 'item'), wide: true },
-        viewTable(['S.No', 'Item Code', 'Item Name', 'Category', 'Unit', 'Suppliers', 'Status'],
-          items.map((item, i) => [viewSerial(i), viewMono(item.code, true), el('strong', '', item.name || '—'), item.category, item.unit, item.suppliers, item.status]),
-          'No item has this brand on its sourcing lines.'))] }] };
+        viewTable(['S.No', 'Item Code', 'Item Name', 'Category', 'Unit', 'Suppliers', 'Linked On', 'Status'],
+          items.map((item, i) => [viewSerial(i), viewMono(item.code, true), el('strong', '', item.name || '—'), item.category, item.unit, item.suppliers,
+            viewMono(item.linkedOn ?? ''), item.status]),
+          'No item carries this brand yet.'))] }] };
   },
   columns: [codeColumn('brand code'), nameColumn('Brand', 'brand', 'make', 'manufacturer'), statusColumn()],
   fromApi: record => ({ ...record }),
@@ -11050,10 +11088,12 @@ function renderRoute() {
       formPage.firstField().focus();
       formPage.onShow?.();                 // e.g. the quotation opens its Buyer popup straight away
       formPage.opened?.();
+      warmLineItemLookups(byId(`${formPage.page}-page`));
       return;
     }
     formPage.firstField().focus();
     formPage.opened?.();
+    warmLineItemLookups(byId(`${formPage.page}-page`));
     return;
   }
   const wasElsewhere = currentPage !== 'dashboard';
@@ -13467,7 +13507,7 @@ const dnForm = createSalesForm({
    sales order or delivery note picked in its popup: its buyer, terms and lines are copied in), Customer PO Number,
    Purchase Category, Delivery Location, Payment Terms (a list) and, for Credit, Credit Period; lines with Delivery Term, Qty, Unit, Unit Price,
    VAT % and Total Price (VAT Enabled in OMR); the summary: Total Selling Price, Transportation Charge, VAT / Tax
-   Total, Discount, Advance Payment, Grand Total. Send For Approval saves it approved. */
+   Total, Discount, Advance Payment, Grand Total. */
 const tiBase = () => byId('ti-currency-id').value || BASE_CURRENCY;
 
 // What is entered on the invoice, as a saved document's shape (for copyFrom into the form its Document Title opens).
@@ -13505,7 +13545,7 @@ const tiForm = createSalesForm({
       documentTitle: 'Invoice', referenceNo: byId('ti-reference').value.trim(),
       quotationId: kind === 'qt' ? id : null, salesOrderId: kind === 'so' ? id : null, deliveryNoteId: kind === 'dn' ? id : null,
       customerPo: byId('ti-customer-po').value.trim(), purchaseCategory: byId('ti-category').value.trim(),
-      advancePayment: byId('ti-advance').value.trim() || '0', sendForApproval: byId('ti-approval').checked,
+      advancePayment: byId('ti-advance').value.trim() || '0',   // no Send For Approval on this screen: an edit keeps the saved status
     };
   },
   check(errors) {
@@ -13525,11 +13565,9 @@ const tiForm = createSalesForm({
     byId('ti-customer-po').value = doc.customerPo || '';
     byId('ti-category').value = doc.purchaseCategory || '';
     byId('ti-advance').value = pbMoney(pbNum(doc.advancePayment));
-    byId('ti-approval').checked = Boolean(doc.sendForApproval);
   },
   onReset() {
     byId('ti-doc-title').value = 'Invoice';
-    byId('ti-approval').checked = false;
   },
   init(form, sales) {
     // A document picked in Ref ID: its buyer, terms and lines become the invoice's.
@@ -13557,7 +13595,6 @@ const tiForm = createSalesForm({
       if (doc.customerId || doc.items.length) await SALES_HELPERS[target[0]].copyFrom(doc, target[1]);
     });
     byId('ti-advance').addEventListener('input', () => form.refresh());
-    byId('ti-approval').addEventListener('change', () => form.page.record());
   },
 });
 
@@ -13711,7 +13748,7 @@ const saForm = createPurchaseForm({
 
 /* Stock Transfer (ST-0001): stock sent From one stock point To another; Total = Quantity × Unit Cost. A quantity
    more than the source holds is marked (the transfer still saves). */
-/* ---------- Not more than is in stock: Delivery Note, Tax Invoice (not made from a delivery note), Stock Transfer ----------
+/* ---------- Not more than is in stock: Delivery Note, Stock Transfer ----------
    A line's quantity (the lines of one item at one stock point together) may not be more than is in stock there: the
    Qty turns red with "Only 10 NOS available at …" as it is typed, a toast says so when it is left, and Save stops on it.
    The stock point is the line's (Delivery Note), From (Stock Transfer), else the item's own, as the stock ledger takes
@@ -13719,7 +13756,7 @@ const saForm = createPurchaseForm({
    (stock_safe_transaction). */
 const STOCK_OUT = {
   dn: { form: () => dnForm, point: row => pbCell(row, 'warehouseId')?.value || '' },
-  ti: { form: () => tiForm, point: () => '', skip: () => byId('ti-reference-id').value.startsWith('dn:') },   // from a DN: nothing moves
+  // No Tax Invoice or Sales Entry here: they are the billing only and never move or check stock (the Delivery Note does).
   st: { form: () => stForm, point: () => byId('st-from-id').value, skip: () => !byId('st-from-id').value },
 };
 const stockOutLevels = {};
@@ -13762,7 +13799,7 @@ async function stockOutErrors(key, { fresh = false } = {}) {
   }
   return errors;
 }
-// The Qty cells over the stock turn red (Delivery Note, Tax Invoice; the Stock Transfer marks its own); toast: say so.
+// The Qty cells over the stock turn red (Delivery Note; the Stock Transfer marks its own); toast: say so.
 const stockOutTimers = {};
 async function stockOutMark(key, { toast = false } = {}) {
   const errors = await stockOutErrors(key);
@@ -13782,7 +13819,7 @@ function stockOutMarkSoon(key) {
   clearTimeout(stockOutTimers[key]);
   stockOutTimers[key] = setTimeout(() => stockOutMark(key), 250);
 }
-for (const [key, formId] of [['dn', 'dn-form'], ['ti', 'ti-form'], ['st', 'st-form']]) {
+for (const [key, formId] of [['dn', 'dn-form'], ['st', 'st-form']]) {
   document.addEventListener('input', event => { if (event.target.closest?.(`#${formId}`)) stockOutMarkSoon(key); });
   document.addEventListener('change', event => {
     if (event.target.closest?.(`#${formId}`) && ['quantity', 'warehouseId'].includes(event.target.dataset.field)) stockOutMark(key, { toast: true });
@@ -16343,7 +16380,7 @@ function purchaseList(spec) {
   return createMasterList({
     key: spec.key, route: spec.route, newRoute: `#/${spec.route}/new`, noun: spec.noun, nouns: spec.nouns,
     api: spec.api, lookups: spec.lookups || [], formPage: spec.key, edit: id => spec.form.page.edit(id),
-    dateOf: spec.dateOf, pdf: row => printPurchaseDocument(spec, row.id), related: purchaseItemsSection(spec.kind), viewTitle: () => spec.noun,
+    dateOf: spec.dateOf, pdf: row => printPurchaseDocument(spec, row.id, row), related: purchaseItemsSection(spec.kind), viewTitle: () => spec.noun,
     noView: true,      // only the Masters lists have View; documents: Edit, PDF, Delete (Enter on a row edits it)
     ...spec.listHooks,  // the Return & Replacement and Supply lists: their own Filter and the Export under the list
     docFilter: PB_DOC_FILTERS[spec.key],
@@ -16841,7 +16878,7 @@ function rrfRender() {
   if (tab === 'party') {
     rrfEl('pq').placeholder = `Search ${rrfKindNames(rrf.partyKind).one.toLowerCase()} by name or code...`;
     rrfEl('pq').setAttribute('aria-label', rrfEl('pq').placeholder.replace(/\.\.\.$/, ''));
-    for (const b of rrfEl('tb-kind').children) b.setAttribute('aria-pressed', String(b.dataset.kind === rrf.partyKind));
+    for (const b of rrfEl('tb-kind').querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === rrf.partyKind));
   }
   // All countries (Return & Replacement): beside the search on All.
   const pick = rrfEl('country');
@@ -17034,7 +17071,7 @@ function rrfTop() {
   const tab = rrf.tab;
   if (tab === 'all') return [rrfEl('q'), rrfEl('country')].filter(rrfVisible);
   if (tab === 'emp') return [rrfEl('eq')];
-  if (tab === 'party') return [rrfEl('pq'), ...(rrfCfg().debtorsOnly ? [] : rrfEl('tb-kind').children)];
+  if (tab === 'party') return [rrfEl('pq'), ...(rrfCfg().debtorsOnly ? [] : rrfEl('tb-kind').querySelectorAll('[data-kind]'))];
   if (tab === 'vat') return [rrfEl('vat-clr'), rrfEl('vat')].filter(rrfVisible);
   if (RRF_NUM[tab]) return [rrfEl('num-clr'), ...rrfEl('ops').children, rrfEl('num')].filter(rrfVisible);
   return [];
@@ -18709,7 +18746,14 @@ function fitPreviewPages(sheet, letterhead) {
 }
 
 let previewDoc = null;           // { spec, doc } on the preview page
-async function printPurchaseDocument(spec, id) {
+async function printPurchaseDocument(spec, id, row = null) {
+  // What the page needs besides the document starts loading alongside it, not after it (each is kept once fetched,
+  // so fillPurchaseSheet picks up the same requests): the company's details and letterhead, and the list row's
+  // supplier / customer, asked for on the same documents as fillPurchaseSheet asks for them.
+  companyProfile();
+  companyLetterhead();
+  if (row?.supplierId && ['grn', 'po', 'pe', 'prt', 'prp'].includes(spec.key)) pbSupplier(String(row.supplierId)).catch(() => {});
+  if (row?.customerId && SALES_KEYS.includes(spec.key)) pbCustomer(String(row.customerId)).catch(() => {});
   let doc;
   try { doc = await apiRequest(`${spec.api}?id=${id}`); } catch (error) { showToast('The document could not be opened', error.message, true); return; }
   const dialog = byId('pb-preview');

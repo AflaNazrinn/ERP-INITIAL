@@ -2306,7 +2306,6 @@ body:is([data-page="ti"], [data-page="ti-list"], [data-page="pe"], [data-page="p
 .fp-theme-entry .pb-list-table .ml-act[data-action="view"]:hover { background: #ecfeff; }
 .pb-table-ti { min-width: 1040px; }
 .fp-optional { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--accent); }
-.ti-approval { margin: 14px 0 4px; }
 .pb-table-pe, .pb-table-se { min-width: 960px; }
 .pe-new { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 700; color: var(--accent); cursor: pointer; }
 .pe-new:hover { text-decoration: underline; }
