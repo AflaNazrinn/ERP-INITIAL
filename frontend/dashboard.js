@@ -92,104 +92,15 @@ const state = {
 const ACTIVITY_PAGE_SIZE = 5;                 // the dashboard shows the latest 5; View All shows the rest
 
 /* =====================================================================
-   Header: the cards' dates (From – To)
-   The button shows the dates the cards count (Total Purchase, Purchase & Sales Return); it opens From / To, with
-   This Month, Last Month and This Year. It starts on this month, the 1st to its last day (1st – 30th).
-   Keys: Enter in From → To, Enter in To applies; Esc closes. The Monthly chart keeps its own month buttons.
+   The cards' dates: this month, the 1st to its last day (the Monthly chart keeps its own month buttons).
    ===================================================================== */
 
 const ymd = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-const monthRange = (year, month) => ({ from: ymd(new Date(year, month - 1, 1)), to: ymd(new Date(year, month, 0)) });
-const DASH_PRESETS = {
-  month: () => monthRange(today.getFullYear(), today.getMonth() + 1),
-  last: () => monthRange(today.getMonth() === 0 ? today.getFullYear() - 1 : today.getFullYear(), today.getMonth() === 0 ? 12 : today.getMonth()),
-  year: () => ({ from: `${today.getFullYear()}-01-01`, to: `${today.getFullYear()}-12-31` }),
-};
-state.range = DASH_PRESETS.month();
+state.range = { from: ymd(new Date(today.getFullYear(), today.getMonth(), 1)), to: ymd(new Date(today.getFullYear(), today.getMonth() + 1, 0)) };
 
-function renderRange() {
-  const fmt = day => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
-  byId('dashboard-range-text').textContent = `${fmt(state.range.from)} — ${fmt(state.range.to)}`;
-}
-
-function syncRangePresets() {
-  const from = byId('dash-from').value;
-  const to = byId('dash-to').value;
-  for (const button of document.querySelectorAll('[data-dash-preset]')) {
-    const range = DASH_PRESETS[button.dataset.dashPreset]();
-    button.setAttribute('aria-pressed', String(range.from === from && range.to === to));
-  }
-}
-
-function openRangePop() {
-  byId('dash-from').value = state.range.from;
-  byId('dash-to').value = state.range.to;
-  byId('dash-range-error').hidden = true;
-  syncRangePresets();
-  byId('dash-range-pop').hidden = false;
-  byId('dashboard-range-btn').setAttribute('aria-expanded', 'true');
-  byId('dash-from').focus();
-}
-
-function closeRangePop(refocus = true) {
-  if (byId('dash-range-pop').hidden) return;
-  byId('dash-range-pop').hidden = true;
-  byId('dashboard-range-btn').setAttribute('aria-expanded', 'false');
-  if (refocus) byId('dashboard-range-btn').focus();
-}
-
-function applyRange() {
-  const from = byId('dash-from').value;
-  const to = byId('dash-to').value;
-  if (!from || !to || to < from) {
-    const error = byId('dash-range-error');
-    error.textContent = !from || !to ? 'Enter both dates as DD/MM/YYYY.' : 'To must be on or after From.';
-    error.hidden = false;
-    (!from ? byId('dash-from') : byId('dash-to')).focus();
-    return;
-  }
-  state.range = { from, to };
-  renderRange();
-  closeRangePop();
-  loadDashboard();
-}
-
-function initDashRange() {
-  renderRange();
-  const pop = byId('dash-range-pop');
-  byId('dashboard-range-btn').addEventListener('click', () => { if (pop.hidden) openRangePop(); else closeRangePop(); });
-  pop.addEventListener('click', event => {
-    const preset = event.target.closest('[data-dash-preset]');
-    if (preset) {
-      const range = DASH_PRESETS[preset.dataset.dashPreset]();
-      byId('dash-from').value = range.from;
-      byId('dash-to').value = range.to;
-      byId('dash-range-error').hidden = true;
-      syncRangePresets();
-      return;
-    }
-    const action = event.target.closest('[data-dash-range]')?.dataset.dashRange;
-    if (action === 'apply') applyRange();
-    else if (action === 'cancel') closeRangePop();
-  });
-  // From: a whole date puts the same date in To when To is empty or before it (as the Filter popups).
-  byId('dash-from').addEventListener('input', event => {
-    const from = event.target.value;
-    const to = byId('dash-to');
-    if (from && (!to.value || to.value < from)) to.value = from;
-    syncRangePresets();
-  });
-  byId('dash-to').addEventListener('input', syncRangePresets);
-  pop.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeRangePop(); return; }
-    if (event.key !== 'Enter' || event.ctrlKey || event.altKey || event.shiftKey) return;
-    if (event.target === byId('dash-from')) { event.preventDefault(); event.stopPropagation(); byId('dash-to').focus(); }
-    else if (event.target === byId('dash-to')) { event.preventDefault(); event.stopPropagation(); applyRange(); }
-  });
-  // A click outside closes it (without changing the dates).
-  document.addEventListener('mousedown', event => {
-    if (!pop.hidden && !event.target.closest('.dash-range')) closeRangePop(false);
-  });
+// The header's Quick Menu button: opens the menu, or closes it when open (as Ctrl + D).
+function initHeaderQuickMenu() {
+  byId('header-quick-menu').addEventListener('click', () => { if (byId('quick-menu').open) closeQuickMenu(); else openQuickMenu('main'); });
 }
 
 /* =====================================================================
@@ -18977,7 +18888,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   applyCompanyCurrency(user);                       // before anything shows a price
   document.documentElement.classList.remove('auth-pending');
   loadDashboard(firstFigures);
-  initDashRange();
+  initHeaderQuickMenu();
   byId('header-user').textContent = user.fullName || user.username;
   useSignedInName(user);
   // The signed-in company's name in the header (also printed on Purchase Book PDFs, which read it from there).

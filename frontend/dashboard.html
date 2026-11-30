@@ -25,30 +25,11 @@
       <h1 class="brand-name">Growth Engine</h1>
     </div>
     <div class="header-actions">
-      <!-- The cards' dates: From – To (this month, the 1st to its last day, to start with). -->
-      <div class="dash-range">
-        <button type="button" id="dashboard-range-btn" class="range-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="dash-range-pop" title="Choose the dates the cards show">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>
-          <span id="dashboard-range-text" class="range-text"></span>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
-        </button>
-        <div id="dash-range-pop" class="dash-range-pop" role="dialog" aria-label="Dashboard dates" hidden>
-          <div class="dash-range-presets" role="group" aria-label="Quick dates">
-            <button type="button" data-dash-preset="month" aria-pressed="false">This Month</button>
-            <button type="button" data-dash-preset="last" aria-pressed="false">Last Month</button>
-            <button type="button" data-dash-preset="year" aria-pressed="false">This Year</button>
-          </div>
-          <div class="dash-range-dates">
-            <label><span>From</span><input type="date" id="dash-from" required></label>
-            <label><span>To</span><input type="date" id="dash-to" required></label>
-          </div>
-          <p id="dash-range-error" class="dash-range-error" role="alert" hidden></p>
-          <div class="dash-range-foot">
-            <button type="button" class="range-btn" data-dash-range="cancel">Cancel</button>
-            <button type="button" class="range-btn dash-range-apply" data-dash-range="apply">Apply</button>
-          </div>
-        </div>
-      </div>
+      <!-- Opens the Quick Menu (also Ctrl + D). -->
+      <button type="button" id="header-quick-menu" class="quick-menu-btn" aria-haspopup="dialog" aria-keyshortcuts="Control+D" title="Quick Menu (Ctrl + D)">
+        <span class="quick-menu-label">Quick Menu</span>
+        <span class="quick-menu-keys" aria-hidden="true"><kbd>Ctrl</kbd><kbd>D</kbd></span>
+      </button>
       <span id="header-user" class="header-user" title="Signed in"></span>
       <button type="button" id="sign-out" class="range-btn sign-out-btn">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="m16 17 5-5-5-5"></path><path d="M21 12H9"></path></svg>
