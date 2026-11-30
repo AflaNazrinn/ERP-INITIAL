@@ -850,7 +850,11 @@ function grn_format(array $row): array
     $lines = pb_line_totals('grn_items', 'grn_id', (int) $row['id'], 'grn');
     $supplier = $row['supplier_id'] === null ? null : query('SELECT supplier_code, supplier_name FROM suppliers WHERE id = ?', [$row['supplier_id']])->fetch();
     $warehouse = $row['warehouse_id'] === null ? null : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$row['warehouse_id']])->fetch();
+    // The list Filter's Employee: a GRN has no person of its own, so the Created By of its purchase order.
+    $createdBy = $row['purchase_order_id'] === null ? ''
+        : (string) query('SELECT salesman FROM purchase_orders WHERE id = ?', [$row['purchase_order_id']])->fetchColumn();
     return pb_common($row) + [
+        'createdBy' => $createdBy,
         'code' => $row['grn_code'], 'itemCount' => $lines[0], 'totalQty' => $lines[1], 'acceptedQty' => $lines[2], 'name' => $supplier ? $supplier['supplier_name'] : 'No supplier', 'grnDate' => $row['grn_date'],
         'supplierId' => $row['supplier_id'] === null ? null : (int) $row['supplier_id'], 'supplierName' => $supplier ? $supplier['supplier_name'] : '',
         'supplierCode' => $supplier ? $supplier['supplier_code'] : '',

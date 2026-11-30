@@ -16324,9 +16324,12 @@ const PB_DOC_FILTERS = {
     employee: { key: 'salesman', label: 'Created By' },
   },
   grn: {
-    tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty'], short: 'GRN', searchHint: 'supplier or PO', countryPick: true,
+    // Employee: the Created By of its purchase order.
+    tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'GRN', searchHint: 'supplier, PO or creator', countryPick: true,
     parties: pbfSupplierOf,
-    details: row => [row.supplierName || 'No supplier', [pbfItems(row), row.poNumber ? `PO ${row.poNumber}` : 'No PO', row.warehouseName].filter(Boolean).join(' · ')],
+    details: row => [row.supplierName || 'No supplier', [pbfItems(row), row.poNumber ? `PO ${row.poNumber}` : 'No PO', row.warehouseName,
+      row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
+    employee: { key: 'createdBy', label: 'Created By' },
   },
   // Trade Management › Quotation (sales): the Quotation Request's filter, VAT, Value and Disc %; Employee is its Created By.
   qt: {
