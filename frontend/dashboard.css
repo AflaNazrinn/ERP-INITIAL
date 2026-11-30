@@ -172,6 +172,24 @@ button, select { font-family: inherit; }
   font-size: 12px; color: var(--ink-500); cursor: pointer;
 }
 .range-text { font-weight: 700; color: var(--ink-800); }
+/* The header's Quick Menu button: drawn like the dashboard cards (white, thin border, a lift on hover); the Ctrl + D shortcut as two light keycaps. */
+.quick-menu-btn {
+  display: inline-flex; align-items: center; gap: 9px; height: var(--control-h); padding: 0 6px 0 13px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer;
+  color: var(--ink-800); font: inherit; font-size: 12.5px; font-weight: 700;
+  box-shadow: var(--shadow-xs); transition: all .2s cubic-bezier(.16, 1, .3, 1);
+}
+.quick-menu-btn:hover { transform: translateY(-1px); border-color: var(--ink-300); box-shadow: 0 6px 16px -6px rgba(15, 23, 42, .1); }
+.quick-menu-btn:active { transform: none; box-shadow: var(--shadow-xs); }
+.quick-menu-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.quick-menu-keys { display: inline-flex; gap: 3px; margin-left: 2px; }
+.quick-menu-keys kbd {
+  min-width: 20px; padding: 2px 5px; border-radius: 4px; text-align: center;
+  background: var(--surface-muted); border: 1px solid var(--line); border-bottom-width: 2px;
+  font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1.3; color: var(--ink-500);
+}
+@media (max-width: 560px) { .quick-menu-keys { display: none; } }
+@media (prefers-reduced-motion: reduce) { .quick-menu-btn, .quick-menu-btn:hover { transition: none; transform: none; } }
 
 /* ---------- Cards ---------- */
 .metric-card {
@@ -1328,6 +1346,9 @@ th[data-under]:not([hidden]) { display: table-cell; }
 /* ---------- Import popup (#master-import; shares the Filter popup's head and foot) ---------- */
 .si { width: min(556px, calc(100vw - 32px)); }
 .si-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+/* The sections keep their height (a short window scrolls the body); only the preview gives way, and its table
+   scrolls inside what is left, so the last row can always be scrolled into view. */
+.si-body > * { flex-shrink: 0; }
 .si-notice {
   display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 8px;
   background: var(--accent-soft); border: 1px solid var(--accent-line);
@@ -1382,8 +1403,8 @@ th[data-under]:not([hidden]) { display: table-cell; }
 .si-stat-err { border-color: #fecdd3; background: var(--danger-soft); }
 .si-stat-err span, .si-stat-err strong { color: #be123c; }
 
-.si-preview { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); overflow: hidden; }
-.si-preview-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.si-preview { flex: 1 1 300px; min-height: 220px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); overflow: hidden; }
+.si-preview-head { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .si-preview-title { margin: 0; padding-left: 10px; border-left: 3px solid #16a34a; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-900); }
 .si-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .si-tab {
@@ -1395,7 +1416,7 @@ th[data-under]:not([hidden]) { display: table-cell; }
 .si-tab:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(22, 163, 74, .25); }
 .si-tab[aria-pressed="true"] { border-color: #15803d; background: #15803d; color: #fff; }
 .si-tab[aria-pressed="true"] span { background: rgba(255, 255, 255, .25); color: #fff; }
-.si-table-wrap { max-height: 260px; overflow: auto; background: var(--surface); }
+.si-table-wrap { flex: 1 1 auto; min-height: 0; max-height: 360px; overflow: auto; background: var(--surface); }
 .si-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .si-table th {
   position: sticky; top: 0; z-index: 1; padding: 9px 12px; text-align: left; white-space: nowrap; background: var(--surface-muted);
@@ -3703,8 +3724,7 @@ body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"],
 .dash-locked div { display: flex; flex-direction: column; gap: 2px; }
 .dash-locked strong { font-size: 15px; color: #991b1b; }
 .dash-locked span { font-size: 13px; color: #7f1d1d; }
-.dash-no-figures :is(#dashboard-kpis, .card-row, .dash-insights, .audit, .dash-range) { display: none !important; }
-
+.dash-no-figures :is(#dashboard-kpis, .card-row, .dash-insights, .audit, 
 /* User Setting: the Dashboard row is for managers only. */
 .us-mod.is-locked { opacity: .55; }
 .us-check:disabled { cursor: not-allowed; background: var(--surface-muted, #f1f5f9); }
@@ -4267,32 +4287,14 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .pbf-kind[hidden], #rrf-tb-kind[hidden] { display: none; }
 
 /* The dashboard's dates (header): the From – To popover under the button. */
-#dashboard-view.mh-staff .dash-range { display: none; }
-.dash-range { position: relative; }
-.dash-range-pop {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; width: 320px; padding: 14px;
   display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--surface); box-shadow: 0 16px 40px rgba(15, 23, 42, .16);
 }
-.dash-range-pop[hidden] { display: none; }
-.dash-range-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.dash-range-presets button {
   height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer;
   font: inherit; font-size: 12px; font-weight: 700; color: var(--ink-700, #334155);
 }
-.dash-range-presets button:hover { background: var(--surface-sunk, #F1F5F9); }
-.dash-range-presets button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: #fff; }
-.dash-range-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.dash-range-dates label { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.dash-range-dates span { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-500, #64748B); }
-.dash-range-dates input { width: 100%; min-width: 0; height: 38px; }
-.dash-range-error { margin: 0; font-size: 12.5px; color: var(--danger, #DC2626); }
-.dash-range-foot { display: flex; justify-content: flex-end; gap: 8px; }
-.dash-range-foot .range-btn { height: 34px; padding: 0 14px; }
-.dash-range-apply { border-color: var(--accent); background: var(--accent); color: #fff; }
-.dash-range-apply:hover { filter: brightness(.95); }
-@media (max-width: 560px) { .dash-range-pop { right: auto; left: 0; width: min(320px, calc(100vw - 32px)); } }
-
+@media (max-width: 560px) { 
 /* A line's Qty more than is in stock (Delivery Note, Tax Invoice): red, as the Supply pages' (.sm-over). */
 :is(#dn-form, #ti-form, #pos-form, #souq-form) .fp-cell.sm-over { border-color: #f87171; background: #fef2f2; color: #b91c1c; }
 

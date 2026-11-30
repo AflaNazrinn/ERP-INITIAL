@@ -180,6 +180,24 @@ function item_save(array $data, ?int $id = null): array
     if ($id !== null) {
         $data = array_replace(item_input(item_find($id)), $data);
     }
+    // Import: openingStock is the item's whole quantity and sellingPrice its selling price. Both go on the first
+    // sourcing line (a new line at the item's stock point when there is none); the other lines' opening stock is
+    // cleared, so the item's stock is that quantity. The lines' brands, suppliers and costs stay as they are.
+    $quantity = $data['openingStock'] ?? null;
+    $price = $data['sellingPrice'] ?? null;
+    unset($data['openingStock'], $data['sellingPrice']);
+    if (($quantity !== null && $quantity !== '') || ($price !== null && $price !== '')) {
+        $lines = is_array($data['sourcing'] ?? null) && $data['sourcing'] ? array_values($data['sourcing']) : [['warehouseId' => $data['warehouseId'] ?? null]];
+        if ($quantity !== null && $quantity !== '') {
+            foreach ($lines as $index => $line) {
+                $lines[$index]['openingStock'] = $index === 0 ? $quantity : null;
+            }
+        }
+        if ($price !== null && $price !== '') {
+            $lines[0]['sellingPrice'] = $price;
+        }
+        $data['sourcing'] = $lines;
+    }
     $in = new Input($data);
     $name = $in->name('itemName', 'Item designation', 200);
     $uomId = $in->id('uomId', 'unit of measure', 'uoms');
