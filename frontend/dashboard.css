@@ -3724,7 +3724,8 @@ body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"],
 .dash-locked div { display: flex; flex-direction: column; gap: 2px; }
 .dash-locked strong { font-size: 15px; color: #991b1b; }
 .dash-locked span { font-size: 13px; color: #7f1d1d; }
-.dash-no-figures :is(#dashboard-kpis, .card-row, .dash-insights, .audit, 
+.dash-no-figures :is(#dashboard-kpis, .card-row, .dash-insights, .audit) { display: none !important; }
+
 /* User Setting: the Dashboard row is for managers only. */
 .us-mod.is-locked { opacity: .55; }
 .us-check:disabled { cursor: not-allowed; background: var(--surface-muted, #f1f5f9); }
@@ -4286,15 +4287,6 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .pbf-kind button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .pbf-kind[hidden], #rrf-tb-kind[hidden] { display: none; }
 
-/* The dashboard's dates (header): the From – To popover under the button. */
-  position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; width: 320px; padding: 14px;
-  display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--line); border-radius: 12px;
-  background: var(--surface); box-shadow: 0 16px 40px rgba(15, 23, 42, .16);
-}
-  height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer;
-  font: inherit; font-size: 12px; font-weight: 700; color: var(--ink-700, #334155);
-}
-@media (max-width: 560px) { 
 /* A line's Qty more than is in stock (Delivery Note, Tax Invoice): red, as the Supply pages' (.sm-over). */
 :is(#dn-form, #ti-form, #pos-form, #souq-form) .fp-cell.sm-over { border-color: #f87171; background: #fef2f2; color: #b91c1c; }
 
