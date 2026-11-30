@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /*
- * The Stock Report (Supply Management › Stock Report): GET → { generatedAt, movements, damaged, items, stockPoints }.
+ * The Stock Report (Supply Management › Stock Report): GET → { generatedAt, movements, damaged, sales, items, stockPoints }.
  * Every stock movement worked out from the documents (src/stock_report.php); the page sums it per item and stock point.
  */
 

@@ -1920,7 +1920,7 @@ async function apiRequest(url, { method = 'GET', json, body } = {}, retried = fa
   if (method !== 'GET' && STOCK_MOVING_API.test(url)) forgetLookups('item', 'itemcode');
   return result.data;
 }
-const STOCK_MOVING_API = /api\/(grns|purchase-entries|delivery-notes|tax-invoices|stock-transfers|stock-adjustments|stock-reservations|sales-replacements|purchase-replacements|damage-restock)\.php/;
+const STOCK_MOVING_API = /api\/(grns|purchase-entries|delivery-notes|tax-invoices|pos-invoices|souq-invoices|stock-transfers|stock-adjustments|stock-reservations|sales-replacements|purchase-replacements|damage-restock)\.php/;
 
 /* =====================================================================
    Lookup popups ("Select UOM", "Select Warehouse" …), one per foreign key
@@ -2122,6 +2122,12 @@ function itemLookupCard(row) {
 
 // title and list name the popup; plural counts its rows; columns are [rowKey, heading], the first shown as the code.
 const codeAndName = row => `${row.code} · ${row.name}`;
+const POS_TITLES = ['Tax Invoice', 'Simplified Tax Invoice'];                    // as SB_POS_TITLES and SB_POS_TERMS on the server
+const POS_TERMS = ['Immediate / Cash & Card', 'Cash', 'Card', 'Credit'];
+const SOUQ_TITLES = ['Souq Invoice', 'Tax Invoice'];                              // as SB_SOUQ_TITLES and SB_SOUQ_TERMS on the server
+const SOUQ_TERMS = { Cash: 0, 'Net 7 Days': 7, 'Net 15 Days': 15, 'Net 30 Days': 30, 'Net 45 Days': 45, 'Net 60 Days': 60,
+  'Net 90 Days': 90, 'Custom Due Date': null };             // the days until the due date (null: it is chosen)
+const POS_WALK_IN = { id: 'walkin', code: 'WALK-IN', name: 'Walk-in Retail Customer', country: '' };   // as SB_POS_WALK_IN on the server
 const LOOKUPS = {
   uom: { title: 'Select UOM', letter: 'U', list: 'UOM List', plural: 'units', api: 'api/uoms.php',
     columns: [['code', 'Code'], ['name', 'UOM Name']], display: row => row.name, abbreviations: true },
@@ -2162,6 +2168,13 @@ const LOOKUPS = {
     columns: [['code', 'Code'], ['name', 'Customer Name'], ['country', 'Country']], display: row => row.name,
     subtitle: 'Choose a customer from the database catalog.', search: 'Search customer by name or code...',
     cardMeta: row => [row.code, row.country].filter(Boolean).join(' • '), create: 'Create Customer', newCustomer: true, compact: true },
+  // The POS Customer / Buyer: the walk-in first, then every customer.
+  poscustomer: { title: 'Select Customer', letter: 'C', list: 'Customer List', plural: 'customers',
+    columns: [['code', 'Code'], ['name', 'Customer Name'], ['country', 'Country']], display: row => row.name,
+    rows: async () => [POS_WALK_IN, ...await loadLookup('customer')],
+    subtitle: 'Choose a customer, or the walk-in customer.', search: 'Search customer by name or code...',
+    cardMeta: row => (row.id === POS_WALK_IN.id ? 'No customer record needed' : [row.code, row.country].filter(Boolean).join(' • ')),
+    create: 'Create Customer', newCustomer: true },
   // The quotation's Buyer Name: the picked customer's contact persons (field data-lookup-customer names its customer id
   // input); + New Contact adds one to the buyer (Party › Debtors › Contact Persons) and picks it.
   buyercontact: { title: 'Select Buyer Name', letter: 'B', list: 'Contact Persons', plural: 'contact persons',
@@ -3621,7 +3634,7 @@ function handleTableArrows(event) {
     return cell && !cell.disabled ? cell : usable(r)[0];
   };
   const index = rows.indexOf(row);
-  const leave = forward => { const next = fieldOutsideTable(row, forward); if (next) focusByArrow(next); };
+  const leave = forward => { const next = saleTableExit(input, event.key) || fieldOutsideTable(row, forward); if (next) focusByArrow(next); };
 
   if (event.key === 'ArrowUp') {
     event.preventDefault();
@@ -5434,11 +5447,11 @@ let moduleCatalogCache = null;
 function moduleCatalog() {
   if (moduleCatalogCache) return moduleCatalogCache;
   const menu = byId('quick-menu');
-  // The name with its shortcut letter marked; a letter inside a word reads in small letters ("EmpLoyee" → "Employee").
+  // The name with its shortcut letter marked; a letter inside a word reads in small letters ("EmpLoyee" → "Employee"; "POS" stays).
   const nameHtml = node => {
     const name = node.querySelector('.qm-name').cloneNode(true);
     for (const letter of name.querySelectorAll('.qm-key')) {
-      if (letter.previousSibling && /\S$/.test(letter.previousSibling.textContent)) letter.textContent = letter.textContent.toLowerCase();
+      if (letter.previousSibling && /[a-z]$/.test(letter.previousSibling.textContent)) letter.textContent = letter.textContent.toLowerCase();
     }
     return name;
   };
@@ -5447,11 +5460,32 @@ function moduleCatalog() {
     desc: node.querySelector('.qm-desc')?.textContent.trim() || '', icon: node.querySelector('.qm-icon').innerHTML,
     letter: (node.dataset.key || node.querySelector('.qm-kbd')?.textContent || '').trim().toLowerCase(),
   });
+  // A view's pages, in the menu's order, with those of a view inside it (Transaction Entry › Invoice › Tax Invoice).
+  // The Create views are left out: they hold the same pages' new-record forms.
+  const pagesOf = (key, nested = false) => {
+    const view = menu.querySelector(`.qm-view[data-view="${key}"]`);
+    return view ? [...view.querySelectorAll('a.qm-item[href^="#/"], [data-qm-open]:not([data-qm-open$="-create"])')].flatMap(node =>
+      (node.dataset.qmOpen ? pagesOf(node.dataset.qmOpen, true) : [{ ...read(node), route: node.getAttribute('href').slice(2), nested }])) : [];
+  };
+  // One card per letter: the menu shows a nested view on its own, the cards show its pages beside the module's. A nested
+  // page whose letter is taken (Proforma Invoice's P: Purchase Entry) uses the next free letter of its name instead.
+  const distinct = subs => {
+    const used = new Set(subs.filter(sub => !sub.nested).map(sub => sub.letter));
+    for (const sub of subs.filter(entry => entry.nested)) {
+      if (used.has(sub.letter)) {
+        const at = [...sub.name.toLowerCase()].findIndex(letter => /[a-z]/.test(letter) && !used.has(letter) && !subs.some(other => other !== sub && other.letter === letter));
+        const name = document.createElement('span');
+        if (at < 0) name.textContent = sub.name;
+        else name.append(sub.name.slice(0, at), el('span', 'qm-key', sub.name[at]), sub.name.slice(at + 1));
+        Object.assign(sub, { letter: at < 0 ? '' : sub.name[at].toLowerCase(), nameHtml: name.innerHTML });
+      }
+      used.add(sub.letter);
+    }
+    return subs;
+  };
   moduleCatalogCache = [...menu.querySelectorAll('.qm-view[data-view="main"] [data-qm-open]')].map(button => {
     const key = button.dataset.qmOpen;
-    const view = menu.querySelector(`.qm-view[data-view="${key}"]`);
-    const subs = view ? [...view.querySelectorAll('a.qm-item[href^="#/"]')].map(link => ({ ...read(link), route: link.getAttribute('href').slice(2) })) : [];
-    return { ...read(button), key, subs };
+    return { ...read(button), key, subs: distinct(pagesOf(key)) };
   });
   return moduleCatalogCache;
 }
@@ -7099,13 +7133,14 @@ function createMasterList(config) {
   const page = `${config.key}-list`;
   const $ = suffix => byId(`${page}-${suffix}`);
   const tableColumns = config.columns.filter(column => column.inTable !== false);
-  const caps = config.noun === config.noun.toUpperCase();          // UOM stays UOM in sentences
+  const caps = config.noun === config.noun.toUpperCase();          // UOM stays UOM in sentences, and so does POS in "POS invoices"
+  const small = text => text.replace(/\S+/g, word => (/^[A-Z]{2,}$/.test(word) ? word : word.toLowerCase()));
   const list = {
     config, rows: [], applied: new Set(), range: { from: '', to: '' }, $, render, loaded: false, selected: new Set(),
     page: 1, shown: [], filterKey: '',
     facets: config.docFilter ? pbfEmpty() : null,      // the Purchase Book Filter's conditions (#pb-filter)
-    one: caps ? config.noun : config.noun.toLowerCase(),
-    many: caps ? config.nouns : config.nouns.toLowerCase(),
+    one: caps ? config.noun : small(config.noun),
+    many: caps ? config.nouns : small(config.nouns),
   };
   list.count = count => `${count} ${count === 1 ? list.one : list.many}`;
 
@@ -11053,7 +11088,8 @@ function leavePageToMenu() {
   const view = pageOriginView || byId('quick-menu').querySelector(selector)?.closest('.qm-view').dataset.view || 'main';
   // Staff: back to the cards of the page's module (no dashboard, no menu popup).
   if (isModuleLanding()) {
-    const module = view.replace(/-create$/, '');
+    let module = view;                     // up to the module: Invoice → Transaction Entry, Create Masters → Masters
+    while (quickMenuViewEl(module)?.dataset.parent) module = quickMenuViewEl(module).dataset.parent;
     location.hash = module && module !== 'main' ? `#/modules/${module}` : '#/home';
     return;
   }
@@ -11752,7 +11788,7 @@ function itemDescRows() {
 }
 
 // Whether the caret in a text box / the editor is at its start or end (so ↑ / ↓ may leave it).
-function caretAtEdge(box, end) {
+function itemDescCaretAt(box, end) {
   if (box instanceof HTMLInputElement) {
     const at = end ? box.value.length : 0;
     return box.selectionStart === at && box.selectionEnd === at;
@@ -11787,7 +11823,7 @@ function itemDescMove(event) {
   }
   if (key !== 'ArrowUp' && key !== 'ArrowDown') return false;
   const down = key === 'ArrowDown';
-  if (isBox && !caretAtEdge(target, down)) return false;   // still inside the text: the caret moves
+  if (isBox && !itemDescCaretAt(target, down)) return false;   // still inside the text: the caret moves
   const to = rows[r + (down ? 1 : -1)];
   if (!to) return true;
   // The nearest place on the next row: the main button going down to the buttons, else the same column.
@@ -11876,7 +11912,7 @@ async function loadPurchaseLines(form, lines, toRow) {
 let PB_VAT_RATE = 5;                                // the VAT % a line gets when VAT is enabled: the company's (Create a Company)
 // The documents whose line prices and totals are always in OMR; the Currency field is the party's (supplier's or
 // customer's) currency, and the summary (and the PDF) also gives the Grand Total in it at the fixed SO_RATES_TO_OMR.
-const PRICES_IN_OMR = ['po', 'pe', 'se', 'qt', 'so', 'dn', 'ti', 'sr', 'prt', 'rp', 'prp'];
+const PRICES_IN_OMR = ['po', 'pe', 'se', 'qt', 'so', 'dn', 'ti', 'pos', 'souq', 'sr', 'prt', 'rp', 'prp'];
 
 /* Line maths, the same as pb_totals() on the server. */
 function purchaseTotals(rows, kind, vatMode, discount, shipping) {
@@ -12111,7 +12147,7 @@ function createPurchaseForm(spec) {
 
   form.page = createFormPage({
     key: spec.key, route: spec.route, noun: spec.noun, api: spec.api, ctrlSave: true, lookups: spec.lookups, listRoute: spec.listRoute,
-    afterCreate: record => printPurchaseDocument(spec, record.id),   // every new purchase document opens on its PDF preview
+    afterCreate: spec.afterCreate || (record => printPurchaseDocument(spec, record.id)),   // every new purchase document opens on its PDF preview
     firstField: () => spec.firstField(),
     opened: () => spec.opened?.(form),
     onShow: spec.onShow,
@@ -12168,6 +12204,7 @@ function createPurchaseForm(spec) {
     fill: fillDocument,
     // Alt+I: Create Item (saved to the Item master and filled into the line).
     onKey(event) {
+      if (spec.onKey?.(event)) return true;
       if (!(event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyI')) return false;
       event.preventDefault();
       if (!event.repeat) openQuickItem(form);
@@ -13502,7 +13539,7 @@ const dnForm = createSalesForm({
   },
 });
 
-/* Tax Invoice (Transaction Entry): a VAT invoice to a customer, in the Transaction Entry teal. Document Title
+/* Tax Invoice (Transaction Entry; its pages are called Proforma Invoice, its PDF Tax Invoice): an invoice to a customer, in the Transaction Entry teal. Document Title
    (Invoice; Quotation / Sales Order / Delivery Note open that form with what is entered here), Ref ID (a quotation,
    sales order or delivery note picked in its popup: its buyer, terms and lines are copied in), Customer PO Number,
    Purchase Category, Delivery Location, Payment Terms (a list) and, for Credit, Credit Period; lines with Delivery Term, Qty, Unit, Unit Price,
@@ -13531,7 +13568,7 @@ function tiAsDocument() {
 }
 
 const tiForm = createSalesForm({
-  key: 'ti', route: 'entry/tax-invoice', noun: 'Tax Invoice', api: 'api/tax-invoices.php', dateKey: 'invoiceDate', lookups: [],
+  key: 'ti', route: 'entry/tax-invoice', noun: 'Proforma Invoice', api: 'api/tax-invoices.php', dateKey: 'invoiceDate', lookups: [],
   template: 'pb-line-ti', defaultLocation: false,
   onShow: () => openLookup(byId('ti-customer')),          // a new invoice starts by picking the Buyer
   // A sales order's lines carry no VAT: on the invoice they take VAT as usual (5% in OMR). A line's discount is kept
@@ -13595,6 +13632,366 @@ const tiForm = createSalesForm({
       if (doc.customerId || doc.items.length) await SALES_HELPERS[target[0]].copyFrom(doc, target[1]);
     });
     byId('ti-advance').addEventListener('input', () => form.refresh());
+  },
+});
+
+/* ---------- POS Invoice (Transaction Entry › Invoice › POS) ----------
+   A counter sale (POS-2026-0001). Saving it takes the items out of the stock (the server's stock_ledger,
+   never below zero); editing or deleting it corrects the stock. Item master items only, in the base currency.
+     Customer         its popup opens with a new sale: the walk-in (no record), or a saved customer
+     Contact Number   a customer picked fills its number; a number typed for a walk-in picks the one customer with it
+     Stock Point      optional: the items leave it, else each leaves its own
+     Amount Received  Change = received − (grand total − advance). It must cover what is due, except on Credit
+                      (a saved customer's only), where the rest is the balance due
+     Save             opens the PDF preview, as every document; the page behind it is ready for the next sale (an edit
+                      goes back to the list)
+     Import           one row an item, see posList; every imported sale takes its stock out too */
+const posEl = suffix => byId(`pos-${suffix}`);
+
+const saleLines = form => form.page.rowsOf('items').filter(row => pbCell(row, 'itemId').value || pbCell(row, 'itemName').value.trim());
+// The labels that name the base currency, "VAT / Tax Total (5% OMR)" and the number of items.
+function saleLabels(key, form) {
+  const $ = suffix => byId(`${key}-${suffix}`);
+  for (const label of $('form').querySelectorAll(`[data-${key}-base]`)) label.textContent = BASE_CURRENCY;
+  $('vat-label').textContent = $('vat-label').textContent.replace(/^VAT \((.*)\)$/, `VAT / Tax Total ($1 ${BASE_CURRENCY})`);
+  const count = saleLines(form).length;
+  $('item-count').textContent = `${count} Item${count === 1 ? '' : 's'}`;
+}
+
+/* Keys of the POS and Souq Invoice pages.
+     Enter   field by field to Save. It passes the print checkboxes by (it ticks one you are on); an empty Remarks
+             moves on too, and one with text takes a new line.
+     Up/Down     line by line, to the nearest field: the header's rows, Create / Add Item, the item rows, then down
+                 Remarks and the print box, or down the totals (whichever is below), and Save
+     Left/Right  along the line; between Remarks or the print box and the totals beside them
+   In Remarks an arrow moves the caret, and leaves once it cannot move it any further. */
+const SALE_KEYS = ['pos', 'souq'];
+const isSaleField = node => ['INPUT', 'SELECT'].includes(node.tagName);
+function nearestStop(nodes, from, axis) {
+  const middle = node => { const r = node.getBoundingClientRect(); return axis === 'x' ? r.left + r.right : r.top + r.bottom; };
+  return [...nodes].sort((a, b) => Math.abs(middle(a) - middle(from)) - Math.abs(middle(b) - middle(from)))[0];
+}
+
+// The page's stops as lines of controls: above the two columns (top), in each column, and the footer.
+function saleLayout(key) {
+  const page = byId(`${key}-page`);
+  const stops = focusableControls().filter(node => page.contains(node));
+  const lines = nodes => {
+    const out = [];
+    for (const node of nodes) {
+      const line = out.at(-1);
+      if (line && node.getBoundingClientRect().top < line[0].getBoundingClientRect().bottom) line.push(node); else out.push([node]);
+    }
+    return out;
+  };
+  const [left, right] = page.querySelectorAll('.pb-pair-summary > .fp-card');
+  const inside = box => lines(stops.filter(node => box.contains(node)));
+  const rows = [...byId(`${key}-items`).rows].map(row => stops.filter(node => row.contains(node))).filter(row => row.length);
+  const above = stops.filter(node => !node.closest('.fp-row, .pb-pair-summary, .fp-footer'));
+  const stacked = right.getBoundingClientRect().left < left.getBoundingClientRect().right;   // a narrow window
+  return {
+    top: [...lines(above), ...rows],
+    columns: stacked ? [[...inside(left), ...inside(right)]] : [inside(left), inside(right)],
+    footer: stops.filter(node => node.closest('.fp-footer')),
+  };
+}
+
+// Where an arrow key goes from a stop; null: the page's usual arrows decide.
+function saleArrowTarget(key, from, arrow) {
+  const { top, columns, footer } = saleLayout(key);
+  const has = line => line.includes(from);
+  const inRow = line => Boolean(line?.[0].closest('.fp-row'));
+  const column = columns.find(lines => lines.some(has));
+  const onto = line => (line ? nearestStop(inRow(line) ? line.filter(isSaleField) : line, from, 'x') : null);
+  if (arrow === 'ArrowUp' || arrow === 'ArrowDown') {
+    const down = arrow === 'ArrowDown';
+    if (footer.includes(from)) return down ? null : columns.at(-1).at(-1)[0];
+    if (column) return onto(column[column.findIndex(has) + (down ? 1 : -1)]) || (down ? byId(`${key}-save`) : onto(top.at(-1)));
+    const at = top.findIndex(has);
+    const next = top[at + (down ? 1 : -1)];
+    if (next && down && inRow(next) && !inRow(top[at])) return next[0];      // into the items: the first line's Item Code
+    if (next || !down) return onto(next);
+    const { left, right } = from.getBoundingClientRect();                    // below the last line: the column under it
+    const under = columns.find(lines => lines[0][0].closest('.fp-card').getBoundingClientRect().right > (left + right) / 2);
+    return (under || columns.at(-1))[0][0];
+  }
+  const forward = arrow === 'ArrowRight';
+  if (from.closest('.fp-row')) return forward ? columns[0][0][0] : top[top.findIndex(inRow) - 1].at(-1);
+  const beside = column && columns.length === 2 ? columns[forward ? 1 : 0] : column;
+  const line = column?.find(has);
+  if (beside === column || (forward ? line.at(-1) : line[0]) !== from) return null;   // along its own line first
+  return nearestStop(beside.map(stops => (forward ? stops[0] : stops.at(-1))), from, 'y');
+}
+
+// Leaving the items table by an arrow (handleTableArrows); null on every other page.
+function saleTableExit(cell, arrow) {
+  return SALE_KEYS.includes(currentPage) ? saleArrowTarget(currentPage, cell, arrow) : null;
+}
+
+function saleOnKey(key, event) {
+  const { target } = event;
+  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || document.querySelector('dialog[open]')) return false;
+  const editor = byId(`${key}-remarks-editor`);
+  if (event.key === 'Enter') {
+    if (target !== editor || editor.textContent.trim() || editor.querySelector('li')) return false;
+    event.preventDefault();
+    if (!event.repeat) focusNextField(editor);
+    return true;
+  }
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key) || target.closest('.fp-row')) return false;
+  if (target === editor) {
+    // Only the browser knows the wrapped lines: if the caret did not move, there was no more text that way.
+    const caret = () => { const at = getSelection(); return [at.anchorNode, at.anchorOffset, at.focusNode, at.focusOffset]; };
+    const before = caret();
+    setTimeout(() => {
+      if (document.activeElement !== editor || caret().some((part, i) => part !== before[i])) return;
+      const next = saleArrowTarget(key, editor, event.key);
+      if (next) focusByArrow(next); else if (event.key === 'ArrowLeft') moveFocusByTab(true);
+    }, 0);
+    return true;                                                  // the browser moves the caret
+  }
+  if (isTextEntry(target) && !arrowLeavesField(event)) return false;
+  const next = saleArrowTarget(key, target, event.key);
+  if (!next) return false;
+  event.preventDefault();
+  focusByArrow(next);
+  return true;
+}
+// Enter goes past the print box's checkboxes (Tab and the arrows reach them).
+function saleInitKeys(key) {
+  for (const id of ['signatory', 'seal']) byId(`${key}-${id}`).dataset.enterSkip = '';
+}
+
+const pos = { autoNumber: '', dial: '' };   // dial: the calling code a new sale starts on
+const posCustomerId = () => (posEl('customer-id').value === POS_WALK_IN.id ? '' : posEl('customer-id').value);
+const posIsCredit = () => posEl('payment').value === 'Credit';
+// What is still to be paid (grand total − advance) and what was received beyond it (below 0: not enough).
+function posDue() {
+  const due = pbNum(posEl('grand').textContent) - pbNum(posEl('advance').value);
+  return { due, over: Math.round((pbNum(posEl('received').value) - due) * 1000) / 1000 };
+}
+
+// A customer picked: its number, unless one was typed for this sale. Back to the walk-in: a number filled in here goes.
+async function posCustomerPicked() {
+  const id = posCustomerId();
+  const typed = phoneOf(posEl('contact-number'));
+  if (typed && typed !== pos.autoNumber) return;
+  let number = '';
+  if (id) {
+    let customer;
+    try { customer = await pbCustomer(id); } catch (error) { showToast('The customer could not be loaded', error.message, true); return; }
+    if (posCustomerId() !== id) return;                         // another was picked meanwhile
+    number = salesCustomerPhone((customer.contacts || []).find(contact => contact.number)?.number || customer.phone || customer.telephone, customer);
+  }
+  putPhone(posEl('contact-number'), number);
+  if (!number) phoneCodeOf(posEl('contact-number')).value = pos.dial;
+  pos.autoNumber = number ? phoneOf(posEl('contact-number')) : '';
+  posForm.page.absorb();
+}
+
+// A number typed for a walk-in: the one saved customer with it (Contact or Telephone on its record) is picked.
+async function posFindCustomer() {
+  const digits = text => String(text ?? '').replace(/\D/g, '');
+  const number = digits(phoneOf(posEl('contact-number')));
+  if (posCustomerId() || digits(posEl('contact-number').value).length < 7) return;
+  const same = saved => { const other = digits(saved); return other.length >= 7 && (number.endsWith(other) || other.endsWith(number)); };
+  const found = (await loadLookup('customer')).filter(row => same(row.phone) || same(row.telephone));
+  if (posCustomerId() || digits(phoneOf(posEl('contact-number'))) !== number) return;
+  if (found.length === 1) {
+    setLookupValue(posEl('customer'), found[0]);
+    showToast('Customer found', `${found[0].code} · ${found[0].name}`);
+  } else if (found.length > 1) {
+    showToast('Choose the customer', `${found.length} customers have this number.`);
+  }
+}
+
+const posForm = createPurchaseForm({
+  key: 'pos', route: 'entry/pos/new', noun: 'POS Invoice', api: 'api/pos-invoices.php', lookups: [],
+  onShow: () => openLookup(byId('pos-customer')),         // a new sale starts by picking the customer
+  // A new sale stays on the page for the next one; an edit goes back to the list.
+  listRoute: () => (posForm.page.isEditing() ? 'entry/pos' : null),
+  kind: 'po', template: 'pb-line-ti', lineExtras: ['deliveryTerm'], vatDefault: 'exclude', itemsFromMaster: true,
+  firstField: () => posEl('customer'),
+  onKey: event => saleOnKey('pos', event),
+  fieldNodes: { invoiceDate: 'pos-date', documentTitle: 'pos-doc-title', contactNumber: 'pos-contact-number', customerId: 'pos-customer',
+    warehouseId: 'pos-warehouse', referenceNo: 'pos-reference', paymentMode: 'pos-payment', remarks: 'pos-remarks-editor',
+    discountAmount: 'pos-discount', shipping: 'pos-shipping', advancePayment: 'pos-advance', amountReceived: 'pos-received' },
+  header: () => ({
+    invoiceDate: posEl('date').value, documentTitle: posEl('doc-title').value, contactNumber: phoneOf(posEl('contact-number')),
+    customerId: posCustomerId() || null, warehouseId: posEl('warehouse-id').value || null, referenceNo: posEl('reference').value.trim(),
+    paymentMode: posEl('payment').value, advancePayment: posEl('advance').value.trim() || '0', amountReceived: posEl('received').value.trim() || '0',
+  }),
+  check(form, errors) {
+    if (!posEl('date').value) errors.push({ node: posEl('date'), message: 'Enter the invoice date.' });
+    if (!posEl('customer-id').value) errors.push({ node: posEl('customer'), message: 'Select the customer, or the walk-in customer.' });
+    else if (posIsCredit() && !posCustomerId()) errors.push({ node: posEl('customer'), message: 'A walk-in customer cannot buy on credit. Select a saved customer.' });
+    const amounts = ['advance', 'received'].filter(id => {
+      const text = posEl(id).value.trim();
+      if (text === '' || /^\d{1,11}(\.\d{1,3})?$/.test(text)) return false;
+      errors.push({ node: posEl(id), message: 'Enter an amount with up to 3 decimals.' });
+      return true;
+    });
+    if (amounts.length || !saleLines(form).length) return;
+    const { due, over } = posDue();
+    if (due < -0.0005) errors.push({ node: posEl('advance'), message: 'The advance payment cannot be more than the grand total.' });
+    else if (!posIsCredit() && over < 0) errors.push({ node: posEl('received'), message: `The amount received is ${pbShow(-over)} ${BASE_CURRENCY} less than the amount due.` });
+  },
+  afterRefresh() {
+    saleLabels('pos', posForm);
+    // Nothing received yet: 0, not "still due", except on credit, where it is the customer's balance.
+    const { over } = posDue();
+    const short = over < 0 && (posIsCredit() || pbNum(posEl('received').value) > 0);
+    posEl('change-row').classList.toggle('is-short', short);
+    posEl('change-label').textContent = !short ? 'Change Due to Customer:' : posIsCredit() ? 'Balance on Credit:' : 'Still to Pay:';
+    posEl('change').textContent = pbShow(short ? -over : Math.max(0, over));
+  },
+  fill(form, doc) {
+    posEl('date').value = doc.invoiceDate;
+    setSelectValue(posEl('doc-title'), doc.documentTitle);
+    fillLookup(posEl('customer'), doc.customerId ? { id: doc.customerId, name: doc.customerName } : POS_WALK_IN);
+    putPhone(posEl('contact-number'), doc.contactNumber);
+    fillLookup(posEl('warehouse'), doc.warehouseId ? { id: doc.warehouseId, code: doc.warehouseCode, name: doc.warehouseName } : null);
+    posEl('reference').value = doc.referenceNo || '';
+    posEl('payment').value = doc.paymentMode;
+    posEl('advance').value = pbMoney(pbNum(doc.advancePayment));
+    posEl('received').value = pbMoney(pbNum(doc.amountReceived));
+  },
+  onReset(form) {
+    pos.autoNumber = '';
+    pos.dial = phoneCodeOf(posEl('contact-number')).value;
+    delete stockOutLevels.pos;                                  // the sale just saved changed the stock
+    posEl('date').value = todayInputValue();
+    fillLookup(posEl('customer'), POS_WALK_IN);
+    posEl('currency').value = LOOKUPS.currency.display(PO_CURRENCIES.find(row => row.code === BASE_CURRENCY) || { code: BASE_CURRENCY, name: BASE_CURRENCY });
+    form.setVat(vatInBase(BASE_CURRENCY));
+  },
+  afterCreate(record) {
+    const note = pbNum(record.changeDue) > 0 ? `Change: ${pbAmount(record.changeDue)} ${BASE_CURRENCY}`
+      : pbNum(record.balanceDue) > 0 ? `Balance on credit: ${pbAmount(record.balanceDue)} ${BASE_CURRENCY}` : record.name;
+    showToast('POS Invoice saved', `${record.code} · ${note}`);
+    printPurchaseDocument(posForm.spec, record.id);
+  },
+  init(form) {
+    saleInitKeys('pos');
+    posEl('customer').addEventListener('input', posCustomerPicked);
+    posEl('warehouse').addEventListener('input', () => stockOutMark('pos', { toast: true }));   // the stock there
+    posEl('contact-number').addEventListener('change', posFindCustomer);
+    posEl('payment').addEventListener('change', () => form.refresh());
+  },
+});
+
+/* ---------- Souq Invoice (Transaction Entry › Invoice › Souq Invoice) ----------
+   A sale to a saved customer, paid by its due date (SOUQ-2026-0001). As a POS invoice, saving it takes the items out of
+   the stock and editing or deleting it corrects it; Item master items only, in the base currency.
+     Stock Point     optional: the items leave it, else each leaves its own (the server's stock_ledger)
+     Customer        its popup opens with a new invoice; it fills the contact (number / e-mail, unless one was typed) and
+                     the customer's own payment terms (Payment Terms, else Credit Days, on its record)
+     Due Date        Invoice Date + the Payment Terms' days. Choosing another date changes the terms to the ones that give
+                     it, else Custom Due Date, which keeps the date as it is (the server sets and checks it the same way)
+     Import          one row an item, see souqList; every imported invoice takes its stock out too */
+const souqEl = suffix => byId(`souq-${suffix}`);
+const souq = { autoContact: '' };
+const souqDays = () => SOUQ_TERMS[souqEl('payment').value];              // null: Custom Due Date
+function souqAddDays(day, days) {
+  const date = new Date(`${day}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  return dateInputValue(date);
+}
+// The terms that give a due date, from the invoice date; Cash only when it is already chosen (the same day).
+function souqTermsFor(day, due, current = '') {
+  const days = Math.round((new Date(`${due}T00:00:00`) - new Date(`${day}T00:00:00`)) / 86400000);
+  if (days === 0 && current === 'Cash') return 'Cash';
+  return Object.keys(SOUQ_TERMS).find(terms => SOUQ_TERMS[terms] > 0 && SOUQ_TERMS[terms] === days) || 'Custom Due Date';
+}
+function souqSetDue() {
+  if (souqDays() !== null && souqEl('date').value) souqEl('due').value = souqAddDays(souqEl('date').value, souqDays());
+}
+
+async function souqCustomerPicked() {
+  const id = souqEl('customer-id').value;
+  let customer = null;
+  if (id) {
+    try { customer = await pbCustomer(id); } catch (error) { showToast('The customer could not be loaded', error.message, true); return; }
+    if (souqEl('customer-id').value !== id) return;             // another was picked meanwhile
+  }
+  const contact = souqEl('contact');
+  if (!contact.value.trim() || contact.value === souq.autoContact) {
+    const person = (customer?.contacts || []).find(entry => entry.number || entry.email) || {};
+    const number = customer ? salesCustomerPhone(customer.phone || person.number || customer.telephone, customer) : '';
+    contact.value = [number, customer?.email || person.email].filter(Boolean).join(' / ').slice(0, 200);
+    souq.autoContact = contact.value;
+  }
+  if (customer) {
+    const own = customer.paymentTerms === 'Cash' ? 'Cash' : `${customer.paymentTerms} Days`;
+    const days = Number(customer.creditDays) || 0;
+    if (Object.hasOwn(SOUQ_TERMS, own)) {
+      souqEl('payment').value = own;
+      souqSetDue();
+    } else if (days > 0 && souqEl('date').value) {
+      souqEl('due').value = souqAddDays(souqEl('date').value, days);
+      souqEl('payment').value = souqTermsFor(souqEl('date').value, souqEl('due').value);
+    }
+  }
+  souqForm.page.absorb();
+}
+
+const souqForm = createPurchaseForm({
+  key: 'souq', route: 'entry/souq/new', noun: 'Souq Invoice', api: 'api/souq-invoices.php', lookups: [], listRoute: 'entry/souq',
+  onShow: () => openLookup(byId('souq-customer')),        // a new invoice starts by picking the customer
+  kind: 'po', template: 'pb-line-ti', lineExtras: ['deliveryTerm'], vatDefault: 'exclude', itemsFromMaster: true,
+  firstField: () => souqEl('customer'),
+  onKey: event => saleOnKey('souq', event),
+  fieldNodes: { invoiceDate: 'souq-date', dueDate: 'souq-due', documentTitle: 'souq-doc-title', customerId: 'souq-customer',
+    customerContact: 'souq-contact', warehouseId: 'souq-warehouse', paymentMode: 'souq-payment', remarks: 'souq-remarks-editor',
+    discountAmount: 'souq-discount', shipping: 'souq-shipping', advancePayment: 'souq-advance' },
+  header: () => ({
+    invoiceDate: souqEl('date').value, dueDate: souqEl('due').value, documentTitle: souqEl('doc-title').value,
+    customerId: souqEl('customer-id').value || null, customerContact: souqEl('contact').value.trim(),
+    warehouseId: souqEl('warehouse-id').value || null, paymentMode: souqEl('payment').value, advancePayment: souqEl('advance').value.trim() || '0',
+  }),
+  check(form, errors) {
+    const day = souqEl('date').value;
+    const due = souqEl('due').value;
+    if (!day) errors.push({ node: souqEl('date'), message: 'Enter the invoice date.' });
+    if (!due) errors.push({ node: souqEl('due'), message: 'Enter the due date.' });
+    else if (day && due < day) errors.push({ node: souqEl('due'), message: 'The due date cannot be before the invoice date.' });
+    if (!souqEl('customer-id').value) errors.push({ node: souqEl('customer'), message: 'Select the customer.' });
+    const advance = souqEl('advance').value.trim();
+    if (advance !== '' && !/^\d{1,11}(\.\d{1,3})?$/.test(advance)) errors.push({ node: souqEl('advance'), message: 'Enter an amount with up to 3 decimals.' });
+    else if (saleLines(form).length && pbNum(advance) > pbNum(souqEl('grand').textContent) + 0.0005) {
+      errors.push({ node: souqEl('advance'), message: 'The advance payment cannot be more than the grand total.' });
+    }
+  },
+  afterRefresh() { saleLabels('souq', souqForm); },
+  fill(form, doc) {
+    souqEl('date').value = doc.invoiceDate;
+    souqEl('due').value = doc.dueDate;
+    setSelectValue(souqEl('doc-title'), doc.documentTitle);
+    fillLookup(souqEl('customer'), { id: doc.customerId, name: doc.customerName });
+    souqEl('contact').value = doc.customerContact || '';
+    fillLookup(souqEl('warehouse'), doc.warehouseId ? { id: doc.warehouseId, code: doc.warehouseCode, name: doc.warehouseName } : null);
+    souqEl('payment').value = doc.paymentMode;
+    souqEl('advance').value = pbMoney(pbNum(doc.advancePayment));
+  },
+  onReset(form) {
+    souq.autoContact = '';
+    delete stockOutLevels.souq;                                 // the invoice just saved changed the stock
+    souqEl('date').value = todayInputValue();
+    souqSetDue();
+    form.setVat(vatInBase(BASE_CURRENCY));
+  },
+  init() {
+    saleInitKeys('souq');
+    souqEl('customer').addEventListener('input', souqCustomerPicked);
+    souqEl('warehouse').addEventListener('input', () => stockOutMark('souq', { toast: true }));   // the stock there
+    // On 'input', before the form records the change: the date and the terms are one step.
+    souqEl('date').addEventListener('input', souqSetDue);
+    souqEl('payment').addEventListener('input', souqSetDue);
+    souqEl('due').addEventListener('input', () => {
+      if (souqEl('date').value && souqEl('due').value) {
+        souqEl('payment').value = souqTermsFor(souqEl('date').value, souqEl('due').value, souqEl('payment').value);
+      }
+    });
   },
 });
 
@@ -13748,14 +14145,16 @@ const saForm = createPurchaseForm({
 
 /* Stock Transfer (ST-0001): stock sent From one stock point To another; Total = Quantity × Unit Cost. A quantity
    more than the source holds is marked (the transfer still saves). */
-/* ---------- Not more than is in stock: Delivery Note, Stock Transfer ----------
+/* ---------- Not more than is in stock: Delivery Note, POS Invoice, Souq Invoice, Stock Transfer ----------
    A line's quantity (the lines of one item at one stock point together) may not be more than is in stock there: the
    Qty turns red with "Only 10 NOS available at …" as it is typed, a toast says so when it is left, and Save stops on it.
-   The stock point is the line's (Delivery Note), From (Stock Transfer), else the item's own, as the stock ledger takes
+   The stock point is the line's (Delivery Note), the invoice's (POS, Souq), From (Stock Transfer), else the item's own, as the stock ledger takes
    it. The figures leave out the document being edited (api/stock-levels.php?forDoc=). The server refuses it too
    (stock_safe_transaction). */
 const STOCK_OUT = {
   dn: { form: () => dnForm, point: row => pbCell(row, 'warehouseId')?.value || '' },
+  pos: { form: () => posForm, point: () => byId('pos-warehouse-id').value },         // none: the item's own
+  souq: { form: () => souqForm, point: () => byId('souq-warehouse-id').value },     // none: the item's own
   // No Tax Invoice or Sales Entry here: they are the billing only and never move or check stock (the Delivery Note does).
   st: { form: () => stForm, point: () => byId('st-from-id').value, skip: () => !byId('st-from-id').value },
 };
@@ -13819,7 +14218,7 @@ function stockOutMarkSoon(key) {
   clearTimeout(stockOutTimers[key]);
   stockOutTimers[key] = setTimeout(() => stockOutMark(key), 250);
 }
-for (const [key, formId] of [['dn', 'dn-form'], ['st', 'st-form']]) {
+for (const [key, formId] of [['dn', 'dn-form'], ['pos', 'pos-form'], ['souq', 'souq-form'], ['st', 'st-form']]) {
   document.addEventListener('input', event => { if (event.target.closest?.(`#${formId}`)) stockOutMarkSoon(key); });
   document.addEventListener('change', event => {
     if (event.target.closest?.(`#${formId}`) && ['quantity', 'warehouseId'].includes(event.target.dataset.field)) stockOutMark(key, { toast: true });
@@ -14006,8 +14405,15 @@ const rsvForm = createPurchaseForm({
    damaged stock; this page sums them per item and stock point.
    - Stock Levels & Valuation: one row per item at a stock point. Purchased = GRN / purchase / replacement received,
      Sold = invoice / delivery note / replacement given, Stock Available = everything in less everything out (as at
-     the end of the Period), Avg Buying Cost = the purchases' weighted rate (else the Item master's buying rate),
-     Selling Price = the sales' weighted rate (else the Item master's), Stock Value = Available × Avg Buying Cost.
+     the end of the Period), Buying Cost = the one set on the item (stkSetCosts), Avg Buying Cost = what the stock
+     really cost: the cost of all opening stock and goods received ÷ their quantity, so suppliers at 10 and 12 for
+     the same quantity are 11 (stkBuying; nothing received yet: the average of the costs set on the item). History
+     lists where it comes from.
+     Selling Price = the Item master's, Stock Value = Available × Avg Buying Cost.
+     Avg Selling Cost = what the item was really sold for in the Period, sales value ÷ quantity, kept apart for Shop
+     (POS Invoices), Souq (Souq Invoices) and Corporate (Proforma Invoices); – where it was not sold. Before VAT and
+     after discounts, free lines left out (stock_sales() on the server). It is the item's, the same at each of its
+     stock points: a Proforma Invoice has none. History shows the same for all months.
      Low Stock: at or under the item's minimum stock level (none set: a tenth of what was purchased).
    - Stock Movement Ledger: every movement, newest first.
    - Damaged Stock: every sales return and purchase return line (returns never change the stock on hand), with a
@@ -14019,10 +14425,10 @@ const rsvForm = createPurchaseForm({
      balance. */
 const STK_PAGE_SIZE = 8;
 const STK_PURCHASE_IN = ['Stock In (GRN)', 'Stock In (Purchase)', 'Stock In (Replacement)'];
-const STK_SALES_OUT = ['Stock Out (Delivery Note)', 'Stock Out (Invoice)', 'Stock Out (Replacement)'];
+const STK_SALES_OUT = ['Stock Out (Delivery Note)', 'Stock Out (POS)', 'Stock Out (Souq)', 'Stock Out (Invoice)', 'Stock Out (Replacement)'];
 const STK_TYPE_TONE = {
   'Opening Stock': 'grey', 'Stock In (GRN)': 'green', 'Stock In (Purchase)': 'green', 'Stock In (Replacement)': 'green', 'Stock In (Replacement Return)': 'green',
-  'Stock Out (Delivery Note)': 'red', 'Stock Out (Invoice)': 'red', 'Stock Out (Replacement)': 'red', 'Stock Out (Replacement Return)': 'red',
+  'Stock Out (Delivery Note)': 'red', 'Stock Out (POS)': 'red', 'Stock Out (Souq)': 'red', 'Stock Out (Invoice)': 'red', 'Stock Out (Replacement)': 'red', 'Stock Out (Replacement Return)': 'red',
   'Transfer In': 'blue', 'Transfer Out': 'blue', 'Adjustment (+)': 'grey', 'Adjustment (−)': 'grey', 'Damage Restock': 'green',
 };
 const stk = { data: null, tab: 'levels', page: { levels: 1, ledger: 1, damaged: 1 }, loading: null, historyItem: null };
@@ -14102,22 +14508,66 @@ function stkFillFilters() {
 const STK_MOVE_FILTER = {
   in: m => m.dir === 'in', out: m => m.dir === 'out',
   grn: m => m.type === 'Stock In (GRN)', pe: m => m.type === 'Stock In (Purchase)',
-  dn: m => m.type === 'Stock Out (Delivery Note)', ti: m => m.type === 'Stock Out (Invoice)',
+  dn: m => m.type === 'Stock Out (Delivery Note)', pos: m => m.type === 'Stock Out (POS)', souq: m => m.type === 'Stock Out (Souq)', ti: m => m.type === 'Stock Out (Invoice)',
   transfer: m => m.type === 'Transfer In' || m.type === 'Transfer Out',
 };
 
-// Per item: the weighted purchase and sales rates (all stock points, all dates).
-function stkRates() {
-  const acc = {};
-  for (const m of stk.data.movements) {
-    const a = acc[m.itemId] ||= { buyQty: 0, buyValue: 0, sellQty: 0, sellValue: 0 };
-    if ((STK_PURCHASE_IN.includes(m.type) || m.type === 'Opening Stock') && m.rate > 0) { a.buyQty += m.qty; a.buyValue += m.qty * m.rate; }
-    if (STK_SALES_OUT.includes(m.type) && m.rate > 0) { a.sellQty += m.qty; a.sellValue += m.qty * m.rate; }
+// What each item was sold for, by kind of invoice: { itemId: { shop: { qty, value, docs, avg }, souq … } }.
+const STK_CHANNELS = [
+  { key: 'shop', label: 'Shop', from: 'POS Invoice' },
+  { key: 'souq', label: 'Souq', from: 'Souq Invoice' },
+  { key: 'corporate', label: 'Corporate', from: 'Proforma Invoice' },
+];
+function stkSelling(inScope = () => true) {
+  const out = {};
+  for (const sale of stk.data.sales || []) {
+    if (!inScope(sale)) continue;
+    const sold = (out[sale.itemId] ||= {})[sale.channel] ||= { qty: 0, value: 0, docs: new Set() };
+    sold.qty += sale.qty;
+    sold.value += sale.value;
+    sold.docs.add(sale.docId);
+    sold.avg = sold.value / sold.qty;
   }
+  return out;
+}
+const stkSoldNote = (sold, unit) => `${stkQty(sold.qty)} ${String(unit || '').toUpperCase()}`.trim();
+const stkSoldDocs = (sold, channel) => `${sold.docs.size} ${channel.from}${sold.docs.size === 1 ? '' : 's'}`;
+
+// What each item was bought for (all stock points, all dates): { itemId: { qty, value, avg, from: [{ supplier, type,
+// rate, qty, value }] } }, one entry per supplier, kind of receipt and price. Goods with no price are left out.
+function stkBuying() {
+  const out = {};
+  for (const m of stk.data.movements) {
+    if (!(STK_PURCHASE_IN.includes(m.type) || m.type === 'Opening Stock') || !(m.rate > 0)) continue;
+    const bought = out[m.itemId] ||= { qty: 0, value: 0, avg: 0, from: [] };
+    const supplier = m.type === 'Opening Stock' ? m.supplier || '' : m.party;
+    let entry = bought.from.find(e => e.supplier === supplier && e.type === m.type && e.rate === m.rate);
+    if (!entry) bought.from.push(entry = { supplier, type: m.type, rate: m.rate, qty: 0, value: 0 });
+    entry.qty += m.qty;
+    entry.value += m.qty * m.rate;
+    bought.qty += m.qty;
+    bought.value += m.qty * m.rate;
+    bought.avg = bought.value / bought.qty;
+  }
+  return out;
+}
+
+// The buying costs set on an item, the first one first: its lines at that stock point, else all its lines.
+function stkSetCosts(item, warehouseId) {
+  const costs = item.costs?.length ? item.costs : pbNum(item.buyingRate) > 0 ? [{ cost: pbNum(item.buyingRate), supplier: '', warehouseId: null }] : [];
+  const here = warehouseId ? costs.filter(line => line.warehouseId === warehouseId) : [];
+  return here.length ? here : costs;
+}
+
+// Per item: the average buying cost, and its own selling price.
+function stkRates() {
+  const buying = stkBuying();
   const out = {};
   for (const id of Object.keys(stk.data.items)) {
-    const a = acc[id] || {}; const item = stkItem(id);
-    out[id] = { cost: a.buyQty ? a.buyValue / a.buyQty : pbNum(item.buyingRate), price: a.sellQty ? a.sellValue / a.sellQty : pbNum(item.sellingPrice) };
+    const item = stkItem(id);
+    const set = stkSetCosts(item);
+    out[id] = { bought: buying[id], price: pbNum(item.sellingPrice),
+      cost: buying[id]?.avg ?? (set.length ? set.reduce((sum, line) => sum + line.cost, 0) / set.length : 0) };
   }
   return out;
 }
@@ -14125,6 +14575,7 @@ function stkRates() {
 // One row per item and stock point, as at the end of the Period.
 function stkLevelRows() {
   const rates = stkRates();
+  const selling = stkSelling(sale => stkInPeriod(sale.date));
   const rows = new Map();
   for (const m of stk.data.movements) {
     if (!stkUpTo(m.date)) continue;
@@ -14150,7 +14601,8 @@ function stkLevelRows() {
       : (min && min > 0 ? available <= min : row.purchased > 0 && available <= row.purchased * 0.1) ? 'low' : 'in';
     const cost = rates[row.itemId]?.cost || 0;
     return { ...row, item, point: stkPoint(row.warehouseId), available, status, cost, price: rates[row.itemId]?.price || 0,
-      value: Math.max(available, 0) * cost };
+      setCosts: stkSetCosts(item, row.warehouseId), bought: rates[row.itemId]?.bought,
+      selling: selling[row.itemId] || {}, value: Math.max(available, 0) * cost };
   }).sort((a, b) => a.item.name.localeCompare(b.item.name) || a.point.code.localeCompare(b.point.code));
 }
 
@@ -14202,6 +14654,31 @@ function stkUnitQty(value, unit, tone) {
   if (unit) span.append(el('small', '', ` ${String(unit).toUpperCase()}`));
   return span;
 }
+// An average selling cost with the quantity it comes from; – where the item was not sold that way.
+function stkSellingCell(sold, channel, unit) {
+  const td = el('td', 'num stk-money');
+  if (!sold) { td.append(el('span', 'stk-dash', '–')); td.title = `Not sold by ${channel.from}`; return td; }
+  td.append(stkMoney(sold.avg), el('small', '', ` ${BASE_CURRENCY}`), el('div', 'stk-sku', stkSoldNote(sold, unit)));
+  td.title = `${stkMoney(sold.value)} ${BASE_CURRENCY} ÷ ${stkSoldNote(sold, unit)}, from ${stkSoldDocs(sold, channel)}`;
+  return td;
+}
+// The buying cost set on the item; with suppliers at other costs, "+1 more" (all of them in its tooltip).
+function stkSetCostCell(costs) {
+  const td = el('td', 'num stk-money');
+  if (!costs.length) { td.append(el('span', 'stk-dash', '–')); td.title = 'No buying cost set on the item'; return td; }
+  const more = new Set(costs.map(line => line.cost)).size - 1;
+  td.append(stkMoney(costs[0].cost), el('small', '', ` ${BASE_CURRENCY}`), ...(more ? [el('div', 'stk-sku', `+${more} more`)] : []));
+  td.title = `Set on the item\n${costs.map(line => `${line.supplier || 'No supplier'}: ${stkMoney(line.cost)} ${BASE_CURRENCY}`).join('\n')}`;
+  return td;
+}
+// Where an average buying cost comes from, for its tooltip.
+function stkBoughtTitle(bought, costs, unit) {
+  if (!bought) return costs.length ? 'Nothing received with a cost yet: the average of the costs set on the item' : 'No buying cost yet';
+  return [...bought.from.slice(0, 8).map(e => `${e.supplier ? `${e.supplier} · ` : ''}${stkBuyType(e.type)}: ${stkSoldNote(e, unit)} × ${stkMoney(e.rate)}`),
+    ...(bought.from.length > 8 ? [`+ ${bought.from.length - 8} more (see History)`] : []),
+    `${stkMoney(bought.value)} ${BASE_CURRENCY} ÷ ${stkSoldNote(bought, unit)} = ${stkMoney(bought.avg)}`].join('\n');
+}
+const stkBuyType = type => ({ 'Stock In (GRN)': 'GRN', 'Stock In (Purchase)': 'Purchase Entry', 'Stock In (Replacement)': 'Purchase Replacement' }[type] || type);
 const stkDate = value => poSlashDate(value);
 function stkPager(id, total, page, onPage) {
   const pages = Math.max(1, Math.ceil(total / STK_PAGE_SIZE));
@@ -14262,7 +14739,9 @@ function stkRender() {
       act('Edit', 'is-edit', () => stkOpenItemEdit(row.itemId, row.warehouseId)),
       act('Delete', 'is-delete', () => stkDeleteItem(row.itemId)));
     tr.append(stkItemCell(row.itemId), el('td', 'stk-brand', row.item.brand || '—'), stkPointCell(row.warehouseId),
-      el('td', 'num'), el('td', 'num'), el('td', 'center'), el('td', 'num stk-money'), el('td', 'num stk-money'), el('td', 'num stk-money stk-strong'), actions);
+      el('td', 'num'), el('td', 'num'), el('td', 'center'), stkSetCostCell(row.setCosts), el('td', 'num stk-money'), el('td', 'num stk-money'),
+      ...STK_CHANNELS.map(channel => stkSellingCell(row.selling[channel.key], channel, unit)),
+      el('td', 'num stk-money stk-strong'), actions);
     tr.children[3].append(row.purchased ? stkUnitQty(stkSigned(row.purchased), unit, 'in') : el('span', 'stk-dash', '–'));
     tr.children[4].append(row.sold ? stkUnitQty(stkSigned(-row.sold), unit, 'out') : el('span', 'stk-dash', '–'));
     tr.children[5].append(el('span', `stk-pill is-${row.status}`, statusText));
@@ -14270,9 +14749,12 @@ function stkRender() {
     for (const [qty, from] of [[row.restockedSales, 'Sales Return'], [row.restockedPurchase, 'Purchase Return']]) {
       if (qty) tr.children[5].append(el('div', 'stk-restocked', `${stkSigned(qty)} ${String(unit || '').toUpperCase()} from ${from} (Damaged)`.replace(/\s+/g, ' ')));
     }
-    tr.children[6].append(stkMoney(row.cost), el('small', '', ` ${BASE_CURRENCY}`));
-    tr.children[7].append(stkMoney(row.price), el('small', '', ` ${BASE_CURRENCY}`));
-    tr.children[8].append(stkMoney(row.value), el('small', '', ` ${BASE_CURRENCY}`));
+    if (row.cost > 0) tr.children[7].append(stkMoney(row.cost), el('small', '', ` ${BASE_CURRENCY}`));
+    else tr.children[7].append(el('span', 'stk-dash', '–'));
+    tr.children[7].title = stkBoughtTitle(row.bought, stkSetCosts(row.item), unit);
+    if (row.price > 0) tr.children[8].append(stkMoney(row.price), el('small', '', ` ${BASE_CURRENCY}`));
+    else tr.children[8].append(el('span', 'stk-dash', '–'));          // none set on the item
+    tr.children[12].append(stkMoney(row.value), el('small', '', ` ${BASE_CURRENCY}`));
     return tr;
   }));
   stkEl('levels-empty').hidden = levelRows.length > 0;
@@ -14374,7 +14856,7 @@ function stkRenderHistory() {
   const withBalance = all.map(m => { balance += m.dir === 'in' ? m.qty : -m.qty; return { ...m, balance }; });
   const inQty = all.filter(m => m.dir === 'in').reduce((s, m) => s + m.qty, 0);
   const outQty = all.filter(m => m.dir === 'out').reduce((s, m) => s + m.qty, 0);
-  const cost = stkRates()[itemId]?.cost || 0;
+  const { cost = 0, bought } = stkRates()[itemId] || {};
   stkEl('hist-title').textContent = item.name;
   stkEl('hist-meta').replaceChildren(el('span', '', 'SKU: '), el('b', 'stk-mono', item.code), el('span', '', `  ·  Brand: ${item.brand || '—'}  ·  Unit: ${unit || '—'}`));
   const withUnit = (node, value) => { node.replaceChildren(document.createTextNode(value), el('small', '', ` ${unit}`)); };
@@ -14382,6 +14864,36 @@ function stkRenderHistory() {
   withUnit(stkEl('hist-out'), outQty ? stkSigned(-outQty) : '0');
   withUnit(stkEl('hist-avail'), stkQty(inQty - outQty));
   stkEl('hist-value').replaceChildren(document.createTextNode(stkMoney(Math.max(inQty - outQty, 0) * cost)), el('small', '', ` ${BASE_CURRENCY}`));
+  const costCard = (label, amount, note) => {
+    const card = el('div'); const strong = el('strong', '', amount === null ? '–' : stkMoney(amount));
+    if (amount !== null) strong.append(el('small', '', ` ${BASE_CURRENCY}`));
+    card.append(el('span', '', label), strong, el('small', 'stk-hist-note', note));
+    return card;
+  };
+  const selling = stkSelling()[itemId] || {};
+  const setCosts = stkSetCosts(item);
+  const otherCosts = [...new Set(setCosts.map(line => line.cost))].slice(1);
+  stkEl('hist-costs').replaceChildren(
+    costCard('Buying Cost', setCosts.length ? setCosts[0].cost : null,
+      !setCosts.length ? 'None set on the item' : otherCosts.length ? `Set on the item · also ${otherCosts.map(stkMoney).join(', ')}` : 'Set on the item'),
+    costCard('Avg Buying Cost', cost || null, bought ? `${stkSoldNote(bought, unit)} received` : cost ? 'Average of the costs set on the item' : 'None yet'),
+    costCard('Selling Price', pbNum(item.sellingPrice) || null, pbNum(item.sellingPrice) ? 'Set on the item' : 'None set on the item'),
+    ...STK_CHANNELS.map(channel => {
+      const sold = selling[channel.key];
+      return costCard(`Avg Selling Cost · ${channel.label}`, sold ? sold.avg : null,
+        sold ? `${stkSoldNote(sold, unit)} · ${stkSoldDocs(sold, channel)}` : `No ${channel.from}s`);
+    }));
+  // Where the average comes from: what was received, else the costs set on the item.
+  const buyRow = (cells, tag = 'td') => {
+    const tr = el('tr');
+    tr.append(...cells.map((text, i) => el(tag, i < 2 ? '' : `num stk-money${i === 4 ? ' stk-strong' : ''}`, text)));
+    return tr;
+  };
+  const from = bought ? bought.from.map(e => [e.supplier || '—', stkBuyType(e.type), stkSoldNote(e, unit), stkMoney(e.rate), stkMoney(e.value)])
+    : setCosts.map(line => [line.supplier || '—', 'Set on the item', '–', stkMoney(line.cost), '–']);
+  stkEl('hist-buying').replaceChildren(...(from.length ? from : [['—', 'No buying cost yet', '–', '–', '–']]).map(cells => buyRow(cells)));
+  stkEl('hist-buying-total').replaceChildren(...(bought ? [buyRow(['Average', 'Value ÷ Quantity', stkSoldNote(bought, unit), stkMoney(cost), stkMoney(bought.value)])]
+    : setCosts.length ? [buyRow(['Average', 'Nothing received yet', '–', stkMoney(cost), '–'])] : []));
   const q = stkEl('hist-search').value.trim().toLowerCase(); const dir = stkEl('hist-dir').value;
   const shown = withBalance.filter(m => (!dir || m.dir === dir)
     && (!q || stkText(m.type, m.party, m.ref, stkDate(m.date), m.date, m.remarks, stkPoint(m.warehouseId).name).includes(q))).reverse();
@@ -14754,9 +15266,11 @@ ${values.map((row, r) => `<row r="${r + 2}">${row.map((v, c) => cell(v, `${xlsxC
 
 function stkTabTable() {
   if (stk.tab === 'levels') {
-    return { title: 'Stock Valuation Overview', head: ['Item Code', 'Item Name', 'Brand', 'Stock Point', 'Purchased', 'Sold', 'Stock Available', 'Unit', 'Status', 'Avg Buying Cost', 'Selling Price', 'Stock Value'],
+    return { title: 'Stock Valuation Overview', head: ['Item Code', 'Item Name', 'Brand', 'Stock Point', 'Purchased', 'Sold', 'Stock Available', 'Unit', 'Status', 'Buying Cost', 'Avg Buying Cost', 'Selling Price',
+      ...STK_CHANNELS.map(channel => `Avg Selling Cost (${channel.label})`), 'Stock Value'],
       rows: stkFilteredLevels().map(r => [r.item.code, r.item.name, r.item.brand, [r.point.code, r.point.name].filter(Boolean).join(' · '), stkQty(r.purchased), stkQty(r.sold),
-        stkQty(r.available), r.item.unit, { in: 'In Stock', low: 'Low Stock', out: 'Out of Stock' }[r.status], pbMoney(r.cost), pbMoney(r.price), pbMoney(r.value)]) };
+        stkQty(r.available), r.item.unit, { in: 'In Stock', low: 'Low Stock', out: 'Out of Stock' }[r.status], r.setCosts.length ? pbMoney(r.setCosts[0].cost) : '', r.cost > 0 ? pbMoney(r.cost) : '', r.price > 0 ? pbMoney(r.price) : '',
+        ...STK_CHANNELS.map(channel => (r.selling[channel.key] ? pbMoney(r.selling[channel.key].avg) : '')), pbMoney(r.value)]) };
   }
   if (stk.tab === 'ledger') {
     return { title: 'Stock Movement Ledger', head: ['Date', 'Reference', 'Movement Type', 'Item Code', 'Item Name', 'Name', 'Stock Point', 'Inward', 'Outward', 'Unit', 'Rate', 'Value', 'Remarks', 'By'],
@@ -15887,7 +16401,7 @@ const rpForm = createPurchaseForm({
   },
 });
 
-const PURCHASE_FORMS = [prForm, rfqForm, poForm, grnForm, qtForm, soForm, dnForm, tiForm, peForm, seForm, srForm, rpForm, prtForm, prpForm, saForm, stForm, rsvForm];
+const PURCHASE_FORMS = [prForm, rfqForm, poForm, grnForm, qtForm, soForm, dnForm, tiForm, posForm, souqForm, peForm, seForm, srForm, rpForm, prtForm, prpForm, saForm, stForm, rsvForm];
 
 /* ---------- GRN line: rejection reason and Stock Transfer ----------
    Rejected is Received - Accepted; while it is more than 0 the line shows a Rejection Reason box under the item name.
@@ -16357,6 +16871,20 @@ const PB_DOC_FILTERS = {
     details: row => [row.customerName || 'No customer', [pbfItems(row), row.referenceNo && `Ref ${row.referenceNo}`, row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
   },
+  // Transaction Entry › Invoice › POS: the Tax Invoice's filter. Employee: who made the sale.
+  pos: {
+    tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'POS', searchHint: 'customer, memo, counter or creator',
+    parties: pbfCustomerOf, partyTab: 'Customer', partyNoun: 'Customer', countryPick: true,
+    details: row => [row.customerName, [pbfItems(row), row.warehouseName, row.referenceNo && `Ref ${row.referenceNo}`, row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
+    employee: { key: 'createdBy', label: 'Created By' },
+  },
+  // Transaction Entry › Invoice › Souq Invoice: the POS Invoice's filter.
+  souq: {
+    tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'Souq', searchHint: 'customer, stock point or creator',
+    parties: pbfCustomerOf, partyTab: 'Customer', partyNoun: 'Customer', countryPick: true,
+    details: row => [row.customerName, [pbfItems(row), row.warehouseName, row.paymentMode, row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
+    employee: { key: 'createdBy', label: 'Created By' },
+  },
   // Transaction Entry › Purchase Entry: the Tax Invoice's filter without VAT and Disc %. Employee: the Created By of its
   // purchase order (or its GRN's).
   pe: {
@@ -16386,13 +16914,13 @@ function purchaseList(spec) {
     docFilter: PB_DOC_FILTERS[spec.key],
     columns: spec.columns, fromApi: spec.fromApi, sample: {},
     importColumns: [PB_IMPORT_GROUP, ...spec.importColumns], importKey: 'itemName', importSamples: spec.importSamples,
-    importHint: 'One item per row. Rows with the same Document No become one document; a blank Document No makes a document of one item.',
+    importHint: spec.importHint || 'One item per row. Rows with the same Document No become one document; a blank Document No makes a document of one item.',
     // A Document No that is already a document's number (PR000018) is a duplicate; other rows add new documents.
     matchRow: (rows, group) => (group.docNo ? rows.find(existing => sameText(existing.code, group.docNo)) : undefined),
     groupRows: groupSheetDocuments,
     async toPayload(group) {
       const items = [];
-      for (const line of group.lines) items.push({ ...await importItemLine(line), ...spec.importLine(line) });
+      for (const line of group.lines) items.push({ ...await importItemLine(line), ...await spec.importLine(line) });
       return { ...await spec.importHeader(group), remarks: group.remarks, items };
     },
   });
@@ -16593,23 +17121,24 @@ function salesList(cfg) {
       ...cfg.details,
     ],
     fromApi: r => ({ ...r, reference: cfg.reference(r) || '', grandTotal: pbAmount(r.grandTotal), ...cfg.fromApi?.(r) }),
-    importColumns: [
+    importHint: cfg.importHint,
+    importColumns: cfg.importFields ? [...cfg.importFields, ...priced] : [
       { key: 'date', label: 'Date', headers: ['document date', cfg.dateHeader], read: readSheetDate('Date') },
       { key: 'customer', label: 'Customer', headers: ['customer name', 'buyer', 'client'] },
       { key: 'salesman', label: 'Salesman', headers: ['created by', 'salesman / created by'] },
       { key: 'deliveryLocation', label: 'Delivery Location', headers: ['location'] },
       { key: 'vatMode', label: 'VAT', headers: ['vat mode', 'prices'], read: readVatMode },
       ...priced],
-    importSamples: [
+    importSamples: cfg.importSamples || [
       { docNo: '1', date: '2026-11-10', customer: 'GULF BUILDERS GROUP', salesman: 'ADMIN', vatMode: 'Exclude', itemName: 'GATE VALVE 2"', deliveryTerm: '2-3 DAYS', quantity: '10', unit: 'Pieces', price: '12.500', vatRate: '5' },
       { docNo: '1', itemName: 'PTFE TAPE', quantity: '25', unit: 'Pieces', price: '0.350', vatRate: '5' },
     ],
-    importHeader: async g => ({
+    importHeader: cfg.importHeader || (async g => ({
       [cfg.dateKey]: g.date, customerId: await importLookupId('customer', g.customer), salesman: g.salesman || signedInName.toUpperCase(),
       deliveryLocation: g.deliveryLocation, vatMode: g.vatMode || 'exclude',
-    }),
-    importLine: line => ({ deliveryTerm: line.deliveryTerm || '', quantity: line.quantity || '1', price: line.price || '0',
-      vatRate: line.vatRate || '5', discountPct: line.discountPct || '0' }),
+    })),
+    importLine: cfg.importLine || (line => ({ deliveryTerm: line.deliveryTerm || '', quantity: line.quantity || '1', price: line.price || '0',
+      vatRate: line.vatRate || '5', discountPct: line.discountPct || '0' })),
   });
 }
 
@@ -16645,13 +17174,111 @@ const dnList = salesList({
 });
 
 const tiList = salesList({
-  key: 'ti', route: 'entry/tax-invoice', noun: 'Tax Invoice', nouns: 'Tax Invoices', api: 'api/tax-invoices.php', form: tiForm, lookups: [],
+  key: 'ti', route: 'entry/tax-invoice', noun: 'Proforma Invoice', nouns: 'Proforma Invoices', api: 'api/tax-invoices.php', form: tiForm, lookups: [],
   idLabel: 'Invoice ID', referenceLabel: 'Ref ID', reference: r => r.referenceNo, dateKey: 'invoiceDate', dateHeader: 'invoice date',
   details: [detail({ key: 'status', label: 'Status', type: 'pill', group: 'Document' }),
     detail({ key: 'customerPo', label: 'Customer PO No.', group: 'Document' }),
     detail({ key: 'purchaseCategory', label: 'Purchase Category', group: 'Document' }),
     detail({ key: 'advancePayment', label: 'Advance Payment', type: 'mono', group: 'Delivery & Payment' })],
   fromApi: r => ({ advancePayment: pbAmount(r.advancePayment) }),
+});
+
+// A POS or souq sale's imported line: an Item master item (it leaves the stock); a blank price is its selling price.
+async function saleImportLine(line) {
+  const { itemId } = await importItemLine(line);
+  const item = itemId && (await loadLookup('item')).find(row => row.id === itemId);
+  if (!item) throw new Error(`there is no item "${line.itemName || line.itemCode}" in the Item master`);
+  const price = line.price || (pbNum(item.sellingPrice) > 0 ? pbMoney(pbNum(item.sellingPrice)) : '');
+  if (!price) throw new Error(`enter the price of "${item.name}" (the item has no selling price)`);
+  return { deliveryTerm: line.deliveryTerm || '', quantity: line.quantity || '1', price, discountPct: line.discountPct || '0',
+    vatRate: line.vatRate || (vatInBase(BASE_CURRENCY) ? String(PB_VAT_RATE) : '0'), ...(line.unit ? {} : { unit: item.unit || '', uomId: item.uomId ?? null }) };
+}
+
+const posList = salesList({
+  key: 'pos', route: 'entry/pos', noun: 'POS Invoice', nouns: 'POS Invoices', api: 'api/pos-invoices.php', form: posForm, lookups: [],
+  idLabel: 'POS Invoice ID', referenceLabel: 'Reference / Memo', reference: r => r.referenceNo, dateKey: 'invoiceDate', dateHeader: 'invoice date',
+  details: [detail({ key: 'documentTitle', label: 'Document Title', group: 'Document' }),
+    detail({ key: 'warehouseName', label: 'Stock Point', group: 'Document' }),
+    detail({ key: 'amountReceived', label: 'Amount Received', type: 'mono', group: 'Delivery & Payment' }),
+    detail({ key: 'changeDue', label: 'Change', type: 'mono', group: 'Delivery & Payment' }),
+    detail({ key: 'balanceDue', label: 'Balance Due', type: 'mono', group: 'Delivery & Payment' })],
+  fromApi: r => ({ amountReceived: pbAmount(r.amountReceived), changeDue: pbAmount(r.changeDue), balanceDue: pbAmount(r.balanceDue) }),
+  // Import: the page's rules. A blank (or "Walk-in") customer is the walk-in, a blank Amount Received is paid in full
+  // (nothing received on Credit: the server works it out), a blank price is the item's selling price. The preview shows
+  // what it can check; stock and payment are checked as each sale is saved, and one that fails is not saved.
+  importHint: 'One item per row; rows with the same Document No are one sale. With no Stock Point, each item leaves its own. Blank Customer = walk-in, blank Amount Received = paid in full.',
+  importFields: [
+    { key: 'date', label: 'Date', headers: ['document date', 'invoice date'], read: readSheetDate('Date') },
+    { key: 'documentTitle', label: 'Document Title', headers: ['title'], read: readChoice('Document title', POS_TITLES) },
+    { key: 'customer', label: 'Customer', headers: ['customer name', 'buyer', 'customer / buyer', 'client'] },
+    { key: 'contactNumber', label: 'Contact Number', headers: PHONE_HEADERS.filter(header => header !== 'contact number') },
+    { key: 'stockPoint', label: 'Stock Point', headers: ['warehouse', 'counter', 'stock point / counter location', 'store'] },
+    { key: 'referenceNo', label: 'Reference / Memo', headers: ['reference', 'memo', 'ref'] },
+    { key: 'paymentMode', label: 'Payment Terms', headers: ['payment', 'payment mode'], read: readChoice('Payment terms', POS_TERMS) },
+    { key: 'advancePayment', label: 'Advance Payment', headers: ['advance'], read: readSheetNumber('Advance payment') },
+    { key: 'amountReceived', label: 'Amount Received', headers: ['received', 'paid', 'amount paid'], read: readSheetNumber('Amount received') },
+  ],
+  importSamples: [
+    { docNo: '1', date: '2026-11-30', documentTitle: 'Tax Invoice', customer: 'Walk-in Retail Customer', contactNumber: '91234567', stockPoint: 'Main Retail Store',
+      referenceNo: 'WALK-IN-ORD-882', paymentMode: 'Cash', amountReceived: '150', itemName: 'GATE VALVE 2"', quantity: '2', unit: 'Pieces', price: '45.000', vatRate: '5' },
+    { docNo: '1', itemName: 'PTFE TAPE', quantity: '4', unit: 'Pieces', price: '0.350', vatRate: '5' },
+  ],
+  async importHeader(g) {
+    const customerId = !g.customer || squash(g.customer).startsWith('walkin') ? null : await importLookupId('customer', g.customer);
+    const warehouseId = await importLookupId('warehouse', g.stockPoint);
+    const paymentMode = g.paymentMode || POS_TERMS[0];
+    if (paymentMode === 'Credit' && !customerId) throw new Error('a walk-in customer cannot buy on credit');
+    return { invoiceDate: g.date, documentTitle: g.documentTitle || POS_TITLES[0], customerId, warehouseId, paymentMode, referenceNo: g.referenceNo || '',
+      contactNumber: salesCustomerPhone(g.contactNumber), vatMode: 'exclude', advancePayment: g.advancePayment || '0',
+      ...(g.amountReceived ? { amountReceived: g.amountReceived } : {}) };
+  },
+  importLine: saleImportLine,
+});
+
+const souqList = salesList({
+  key: 'souq', route: 'entry/souq', noun: 'Souq Invoice', nouns: 'Souq Invoices', api: 'api/souq-invoices.php', form: souqForm, lookups: [],
+  idLabel: 'Souq Invoice No.', referenceLabel: 'Due Date', reference: r => r.dueDate, dateKey: 'invoiceDate', dateHeader: 'invoice date',
+  details: [detail({ key: 'documentTitle', label: 'Document Title', group: 'Document' }),
+    detail({ key: 'warehouseName', label: 'Stock Point', group: 'Document' }),
+    detail({ key: 'advancePayment', label: 'Advance Payment', type: 'mono', group: 'Delivery & Payment' }),
+    detail({ key: 'balanceDue', label: 'Balance Due', type: 'mono', group: 'Delivery & Payment' })],
+  fromApi: r => ({ contactNumber: r.customerContact, advancePayment: pbAmount(r.advancePayment), balanceDue: pbAmount(r.balanceDue) }),
+  // Import: the page's rules. The due date comes from the payment terms, or the terms from the due date; both given
+  // must agree (neither: Net 15 Days). A blank contact is the customer's own, a blank price the item's selling price.
+  // The preview shows what it can check; the stock is checked as each invoice is saved, and one that fails is not saved.
+  importHint: 'One item per row; rows with the same Document No are one invoice. Customer is needed; with no Stock Point, each item leaves its own. Give the Payment Terms or the Due Date (neither = Net 15 Days).',
+  importFields: [
+    { key: 'date', label: 'Date', headers: ['document date', 'invoice date'], read: readSheetDate('Date') },
+    { key: 'dueDate', label: 'Due Date', headers: ['due', 'payment due date', 'pay by'], read: readSheetDate('Due date') },
+    { key: 'documentTitle', label: 'Document Title', headers: ['title'], read: readChoice('Document title', SOUQ_TITLES) },
+    { key: 'customer', label: 'Customer', headers: ['customer name', 'buyer', 'client'] },
+    { key: 'customerContact', label: 'Customer Contact', headers: ['contact', ...PHONE_HEADERS] },
+    { key: 'stockPoint', label: 'Stock Point', headers: ['warehouse', 'store'] },
+    { key: 'paymentMode', label: 'Payment Terms', headers: ['payment', 'payment mode', 'terms'], read: readChoice('Payment terms', Object.keys(SOUQ_TERMS)) },
+    { key: 'advancePayment', label: 'Advance Payment', headers: ['advance'], read: readSheetNumber('Advance payment') },
+  ],
+  importSamples: [
+    { docNo: '1', date: '2026-11-29', dueDate: '2026-12-14', documentTitle: 'Souq Invoice', customer: 'AL NOOR TRADING LLC', customerContact: '+968 9123 4567 / info@alnoor.om',
+      stockPoint: 'Souq Central Hub', paymentMode: 'Net 15 Days', advancePayment: '0', itemName: 'GATE VALVE 2"', quantity: '2', unit: 'Pieces', price: '45.000', vatRate: '5' },
+    { docNo: '1', itemName: 'PTFE TAPE', quantity: '4', unit: 'Pieces', price: '0.350', vatRate: '5' },
+  ],
+  async importHeader(g) {
+    if (!g.customer) throw new Error('enter the customer');
+    const customerId = await importLookupId('customer', g.customer);
+    const warehouseId = await importLookupId('warehouse', g.stockPoint);
+    const day = g.date || todayInputValue();
+    if (g.dueDate && g.dueDate < day) throw new Error('the due date cannot be before the invoice date');
+    const paymentMode = g.paymentMode || (g.dueDate ? souqTermsFor(day, g.dueDate) : 'Net 15 Days');
+    const days = SOUQ_TERMS[paymentMode];
+    if (days === null && !g.dueDate) throw new Error('enter the due date');
+    const dueDate = days === null ? g.dueDate : souqAddDays(day, days);
+    if (g.dueDate && g.dueDate !== dueDate) throw new Error(`the due date does not match ${paymentMode} (it would be ${dueDate.split('-').reverse().join('/')})`);
+    const saved = g.customerContact ? null : (await loadLookup('customer')).find(row => row.id === customerId);
+    return { invoiceDate: day, dueDate, documentTitle: g.documentTitle || SOUQ_TITLES[0], customerId, warehouseId, paymentMode, vatMode: 'exclude',
+      customerContact: g.customerContact || [salesCustomerPhone(saved?.phone || saved?.telephone, saved), saved?.email].filter(Boolean).join(' / '),
+      advancePayment: g.advancePayment || '0' };
+  },
+  importLine: saleImportLine,
 });
 
 /* ---------- Filter popup (#rr-filter): Return & Replacement and Supply Management lists ----------
@@ -17236,7 +17863,7 @@ function clearListFilter(list) {
    priced documents, returns and replacements (Total Refund / Price Difference are their grandTotal), and the stock
    adjustments and transfers (their value at unit cost; an adjustment's is the net difference, so it can be below 0).
    A stock reservation has no prices, so its list has no totals. */
-const LIST_TOTAL_KEYS = new Set(['po', 'grn', 'qt', 'so', 'dn', 'ti', 'pe', 'se', 'sr', 'rp', 'prt', 'prp', 'sa', 'st']);
+const LIST_TOTAL_KEYS = new Set(['po', 'grn', 'qt', 'so', 'dn', 'ti', 'pos', 'souq', 'pe', 'se', 'sr', 'rp', 'prt', 'prp', 'sa', 'st']);
 const omrText = n => `${(Number.isFinite(n) ? n : 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} ${BASE_CURRENCY}`;
 
 /* Under every list, always: Export (the rows the list shows, every page of them, as CSV); with a filter on,
@@ -17759,7 +18386,7 @@ const rpList = purchaseList({
     vatRate: line.vatRate || '5', discountPct: '0' }),
 });
 
-const PURCHASE_LISTS = [prList, rfqList, poList, grnList, qtList, soList, dnList, tiList, peList, seList, srList, rpList, prtList, prpList, saList, stList, rsvList];
+const PURCHASE_LISTS = [prList, rfqList, poList, grnList, qtList, soList, dnList, tiList, posList, souqList, peList, seList, srList, rpList, prtList, prpList, saList, stList, rsvList];
 
 /* ---------- The company letterhead behind every printed page ----------
    The letterhead given on Create a Company (uploaded as a PNG / JPG / PDF, or generated) is printed as the whole
@@ -17905,10 +18532,10 @@ function letterheadBands(source, width, height) {
    details in a grid, the item table, Remarks & Notes beside the totals, then the signatory slots and the seal.
    Ticked "Include Signatory Slots" prints the signatory slots (name and title each); "Attach Seal" prints the company seal. */
 const PB_TITLES = { pr: 'Purchase Request', rfq: 'Request for Quotation', po: 'Purchase Order', grn: 'Goods Received Note',
-  qt: 'Quotation', so: 'Sales Order', dn: 'Delivery Note', ti: 'Tax Invoice', pe: 'Purchase Invoice', se: 'Sales Invoice', sr: 'Sales Return',
+  qt: 'Quotation', so: 'Sales Order', dn: 'Delivery Note', ti: 'Tax Invoice', pos: 'POS Invoice', souq: 'Souq Invoice', pe: 'Purchase Invoice', se: 'Sales Invoice', sr: 'Sales Return',
   rp: 'Sales Replacement', prt: 'Purchase Return', prp: 'Purchase Replacement',
   sa: 'Stock Adjustment', st: 'Stock Transfer', rsv: 'Stock Reservation' };
-const SALES_KEYS = ['qt', 'so', 'dn', 'ti', 'se', 'sr', 'rp'];       // documents to a customer (Trade Management, Sales Entry)
+const SALES_KEYS = ['qt', 'so', 'dn', 'ti', 'pos', 'souq', 'se', 'sr', 'rp'];       // documents to a customer (Trade Management, Sales Entry)
 const SUPPLY_KEYS = ['sa', 'st', 'rsv'];                  // Supply Management documents (company and stock points, no supplier)
 let companyProfilePromise = null;
 function companyProfile() {
@@ -18098,7 +18725,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   // GRN Inspection Mode: no Rate / VAT / Amount and no money totals, only the number of items.
   const noPrices = spec.key === 'grn' && hidePrices;
   const proforma = spec.key === 'so' && doc.documentTitle === 'Proforma Invoice';
-  const title = proforma ? 'Proforma Invoice' : PB_TITLES[spec.key];
+  const title = proforma ? 'Proforma Invoice' : ['pos', 'souq'].includes(spec.key) ? doc.documentTitle : PB_TITLES[spec.key];
   const text = value => String(value ?? '').trim() || '—';
   const cell = (tag, className, value) => el(tag, className, text(value));
   // Only what is filled is printed: a detail, party line or box left blank on the document is left off the page.
@@ -18179,6 +18806,16 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
       party: buyer(),
       meta: [['Invoice No', doc.code], ['Date', pbDate(doc.invoiceDate)], ['Customer PO No', doc.customerPo], ['Ref ID', doc.referenceNo],
         ['Purchase Category', doc.purchaseCategory], ...terms],
+    }),
+    pos: () => ({
+      party: buyer(),
+      meta: [['Invoice No', doc.code], ['Date', pbDate(doc.invoiceDate)], ['Reference / Memo', doc.referenceNo], ['Counter', doc.warehouseName],
+        ['Payment Terms', doc.paymentMode], ['Currency', doc.currency], ['Served By', doc.createdBy]],
+    }),
+    souq: () => ({
+      party: { ...buyer(), lines: [customer?.address, ['Country', customer?.country], ['VATIN', customer?.taxRegNo], ['Contact', doc.customerContact]] },
+      meta: [['Invoice No', doc.code], ['Date', pbDate(doc.invoiceDate)], ['Due Date', pbDate(doc.dueDate)], ['Payment Terms', doc.paymentMode],
+        ['Stock Point', doc.warehouseName], ['Currency', doc.currency], ['Served By', doc.createdBy]],
     }),
     // The old Purchase Invoice: Buyer (this company) beside the Supplier (address, country, e-mail, contact person,
     // contact number), then Purchase No · Purchase Date · Supplier Inv No over PO Ref · GRN Ref · Currency.
@@ -18272,7 +18909,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     // A sales order: no discount column, and VAT only on a proforma invoice (the buying side is never printed).
     so: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit],
       [`Unit Price (${doc.inPartyCurrency ? doc.currency : BASE_CURRENCY})`, 'num', l => pbAmount(l.price)],
-      ...(proforma || spec.key === 'ti' ? [['VAT (%)', 'num', l => pbNum(l.vatRate).toFixed(2)]] : []), ['Total Price', 'num total', l => pbAmount(l.lineTotal)]],
+      ...(proforma || ['ti', 'pos', 'souq'].includes(spec.key) ? [['VAT (%)', 'num', l => pbNum(l.vatRate).toFixed(2)]] : []), ['Total Price', 'num total', l => pbAmount(l.lineTotal)]],
     // A purchase entry: quantity × rate, no VAT or line discount.
     pe: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit],
       [`Price (${BASE_CURRENCY})`, 'num', l => pbAmount(l.price)], ['Line Total', 'num total', l => pbAmount(l.lineTotal)]],
@@ -18301,7 +18938,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     st: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'center', l => l.unit], ['Unit Cost', 'num', l => pbAmount(l.unitCost)],
       ['Total', 'num total', l => pbAmount(pbNum(l.quantity) * pbNum(l.unitCost))]],
     rsv: [['Reserved Qty', 'num', l => qty(l.quantity)], ['Unit', 'center', l => l.unit]],
-    }[SUPPLY_KEYS.includes(spec.key) ? spec.key : spec.key === 'so' || spec.key === 'ti' ? 'so' : spec.key === 'pe' || spec.key === 'se' ? 'pe' : ['sr', 'rp', 'prt', 'prp'].includes(spec.key) ? spec.key : spec.kind],
+    }[SUPPLY_KEYS.includes(spec.key) ? spec.key : ['so', 'ti', 'pos', 'souq'].includes(spec.key) ? 'so' : spec.key === 'pe' || spec.key === 'se' ? 'pe' : ['sr', 'rp', 'prt', 'prp'].includes(spec.key) ? spec.key : spec.kind],
   ];
   const cellClass = kind => kind.split(' ').map(part => `ps-c-${part}`).join(' ');
 
@@ -18537,13 +19174,15 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     for (const [label, value, strong] of [[grn ? 'Subtotal (Accepted Net)' : 'Subtotal (Net)', doc.subtotal],
       [doc.vatMode === 'exclude' ? 'Total VAT / Tax' : 'VAT (included)', doc.vatAmount],
       ['Discount', doc.discountAmount],
-      [grn ? 'Shipping / Freight' : ({ qt: 'Delivery Charge', so: 'Transportation Charge', dn: 'Delivery Charge', ti: 'Transportation Charge' }[spec.key] || 'Shipping'), doc.shipping],
+      [grn ? 'Shipping / Freight' : ({ qt: 'Delivery Charge', so: 'Transportation Charge', dn: 'Delivery Charge', ti: 'Transportation Charge', pos: 'Transportation Charge', souq: 'Transportation Charge' }[spec.key] || 'Shipping'), doc.shipping],
       ...(spec.key === 'qt' ? [['Round Off', doc.roundOff]] : []),          // left out when 0
       ...(spec.key === 'sr' ? [['Restocking Fee', doc.restockingFee]] : []),  // left out when 0
       ...(spec.key === 'prt' ? [['Supplier Deduction', doc.supplierDeduction]] : []),
       [{ sr: 'Total Refund', prt: 'Total Return Amount' }[spec.key] || 'Grand Total', doc.grandTotal, true],
       // A sales order's advance (left out when none) and what is still due.
-      ...((spec.key === 'so' || spec.key === 'ti') && pbNum(doc.advancePayment) ? [['Advance Payment', doc.advancePayment], ['Balance Due', pbNum(doc.grandTotal) - pbNum(doc.advancePayment)]] : [])]) {
+      ...(['so', 'ti', 'souq'].includes(spec.key) && pbNum(doc.advancePayment) ? [['Advance Payment', doc.advancePayment], ['Balance Due', pbNum(doc.grandTotal) - pbNum(doc.advancePayment)]] : []),
+      // A POS invoice: what was paid, the change given and (on credit) what is still due; each left out when none.
+      ...(spec.key === 'pos' ? [['Advance Payment', doc.advancePayment], ['Amount Received', doc.amountReceived], ['Change Due', doc.changeDue], ['Balance Due', doc.balanceDue]] : [])]) {
       if (!strong && !pbNum(value) && !label.startsWith('Subtotal') && !label.includes('VAT')) continue;   // a zero discount / shipping is left out
       if ((spec.key === 'pe' || spec.key === 'se' || (spec.key === 'so' && !proforma)) && label.includes('VAT')) continue;   // no VAT on a sales order / purchase or sales entry
       const discount = label === 'Discount' || label === 'Restocking Fee' || label === 'Supplier Deduction';

@@ -2281,7 +2281,7 @@ body:is([data-page="qt"], [data-page="so"], [data-page="dn"], [data-page="qt-lis
 /* ---------- Transaction Entry pages (Tax Invoice, Purchase Entry; forms and lists) ----------
    The Trade Management layout in the Transaction Entry teal (its Quick Menu colour, #0e7490). */
 .fp-theme-entry,
-body:is([data-page="ti"], [data-page="ti-list"], [data-page="pe"], [data-page="pe-list"], [data-page="se"], [data-page="se-list"]) {
+body:is([data-page="ti"], [data-page="ti-list"], [data-page="pos"], [data-page="pos-list"], [data-page="souq"], [data-page="souq-list"], [data-page="pe"], [data-page="pe-list"], [data-page="se"], [data-page="se-list"]) {
   --accent: #0e7490;
   --accent-hover: #155e75;
   --accent-bar: #0891b2;
@@ -2729,26 +2729,26 @@ input::-webkit-contacts-auto-fill-button {
 :is(body[data-page="qt"], body[data-page="so"], body[data-page="dn"]) .qs .ml-btn-green { background: #2563eb; }
 :is(body[data-page="qt"], body[data-page="so"], body[data-page="dn"]) .qs .ml-btn-green:hover { background: #1d4ed8; }
 /* The same popups on the Tax Invoice, in the Transaction Entry teal. */
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp {
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp {
   --tone-green-bg: #ecfeff; --tone-green-line: #a5f3fc; --tone-green-ink: #155e75;
 }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-icon { background: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-card-title { border-left-color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-name { border-color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-name:not([readonly]) { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .15); }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-name:focus-visible { box-shadow: 0 0 0 3px rgba(8, 145, 178, .2); }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-mini:hover { border-color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-mini[aria-pressed="true"] { background: #0891b2; border-color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-mode > span { color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-editor { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .12); }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-tool:hover { border-color: #0891b2; background: #ecfeff; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-tool:focus { border-color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-unit-input:focus { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .2); background: #ecfeff; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp-rich:focus { background: #f5feff; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp .ml-btn-green { background: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .idp .ml-btn-green:hover { background: #0e7490; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .qs .ml-btn-green { background: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pe"], body[data-page="se"]) .qs .ml-btn-green:hover { background: #0e7490; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-icon { background: #0891b2; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-card-title { border-left-color: #0891b2; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-name { border-color: #0891b2; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-name:not([readonly]) { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .15); }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-name:focus-visible { box-shadow: 0 0 0 3px rgba(8, 145, 178, .2); }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-mini:hover { border-color: #0891b2; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-mini[aria-pressed="true"] { background: #0891b2; border-color: #0891b2; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-mode > span { color: #0891b2; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-editor { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .12); }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-tool:hover { border-color: #0891b2; background: #ecfeff; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-tool:focus { border-color: #0891b2; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-unit-input:focus { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .2); background: #ecfeff; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-rich:focus { background: #f5feff; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp .ml-btn-green { background: #0891b2; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp .ml-btn-green:hover { background: #0e7490; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .qs .ml-btn-green { background: #0891b2; }
+:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .qs .ml-btn-green:hover { background: #0e7490; }
 /* The same popups on the Supply Management pages (Stock Adjustment, Transfer, Reservation), in their orange. */
 :is(body[data-page="sa"], body[data-page="st"], body[data-page="rsv"]) .idp {
   --tone-green-bg: #fff7ed; --tone-green-line: #fed7aa; --tone-green-ink: #9a3412;
@@ -3202,6 +3202,25 @@ body:is([data-page="sa"], [data-page="sa-list"], [data-page="st"], [data-page="s
 .stk-strong { font-weight: 800; color: var(--ink-900); }
 .stk-money { font-family: var(--font-mono); font-weight: 700; color: var(--ink-900); }
 .stk-money small, .stk-q small { font-size: 9px; font-weight: 700; color: var(--ink-500); }
+/* Stock Levels & Valuation: 14 columns, so closer together than the other tables. */
+.stk-levels-table th, .stk-levels-table td { padding-left: 8px; padding-right: 8px; }
+.stk-levels-table th { padding-top: 8px; padding-bottom: 8px; white-space: normal; }
+.stk-levels-table .stk-restocked { white-space: normal; }
+/* Laptops: closer together, so the Actions stay on screen (the amounts are in the currency the cards name). */
+@media (max-width: 1599px) {
+  .stk-levels-table th, .stk-levels-table td { padding-left: 5px; padding-right: 5px; }
+  .stk-levels-table .stk-money small { display: none; }
+  .stk-levels-table th { letter-spacing: .02em; }
+  .stk-levels-table .stk-acts { gap: 3px; }
+  .stk-levels-table .stk-act { padding: 0 7px; font-size: 9.5px; }
+  .stk-levels-table .stk-pill { padding: 3px 7px; }
+}
+.stk-hist-kpis.stk-hist-costs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 560px) { .stk-hist-kpis.stk-hist-costs { grid-template-columns: minmax(0, 1fr); } }
+.stk-buy-table { margin-bottom: 14px; }
+.stk-buy-table tbody td:first-child { text-transform: uppercase; }
+.stk-buy-table tfoot td { background: var(--surface-muted); border-bottom: 0; font-weight: 800; color: var(--ink-900); }
+.stk-hist-kpis .stk-hist-note { font-size: 10.5px; color: var(--ink-500); }
 .stk-q { font-family: var(--font-mono); font-weight: 800; color: var(--ink-900); }
 .stk-q.is-in { color: #15803d; }
 .stk-q.is-out { color: #dc2626; }
@@ -4275,4 +4294,17 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 560px) { .dash-range-pop { right: auto; left: 0; width: min(320px, calc(100vw - 32px)); } }
 
 /* A line's Qty more than is in stock (Delivery Note, Tax Invoice): red, as the Supply pages' (.sm-over). */
-:is(#dn-form, #ti-form) .fp-cell.sm-over { border-color: #f87171; background: #fef2f2; color: #b91c1c; }
+:is(#dn-form, #ti-form, #pos-form, #souq-form) .fp-cell.sm-over { border-color: #f87171; background: #fef2f2; color: #b91c1c; }
+
+/* ---------- POS Invoice and Souq Invoice (#pos-page, #souq-page; Transaction Entry › Invoice) ---------- */
+.pos-span-2 { grid-column: span 2; }
+.pos-item-count { margin-left: 6px; padding: 3px 9px; border-radius: 999px; background: var(--surface-sunk, #f1f5f9); font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink-600); }
+.pos-currency-note { font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; text-transform: uppercase; color: var(--ink-500); }
+#pos-discount, #souq-discount { color: var(--danger); }
+#pos-form .pos-received dt { font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--ink-800); }
+#pos-form .pos-received .fp-input { border-color: var(--accent); font-size: 15px; font-weight: 700; }
+#pos-form .pos-change { padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); }
+#pos-form .pos-change dt { font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+#pos-form .pos-change dd { font-size: 15px; color: #15803d; }
+#pos-form .pos-change.is-short dd { color: var(--danger); }
+@media (max-width: 640px) { .pos-span-2 { grid-column: auto; } }

@@ -3579,7 +3579,7 @@
   <header class="fp-header">
     <div class="fp-brand">
       <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"></path><path d="m15 8-6 8"></path><circle cx="9.5" cy="9" r="1"></circle><circle cx="14.5" cy="15" r="1"></circle></svg></div>
-      <h1 id="ti-list-title" class="fp-title pb-list-title">Tax Invoice</h1>
+      <h1 id="ti-list-title" class="fp-title pb-list-title">Proforma Invoice</h1>
     </div>
     <div class="fp-header-side">
       <div class="fp-keys" aria-label="Keyboard shortcuts">
@@ -3596,11 +3596,11 @@
 
   <div class="fp-card ml-card">
     <div class="ml-toolbar">
-      <h2 class="ml-heading">All Tax Invoices</h2>
+      <h2 class="ml-heading">All Proforma Invoices</h2>
       <div class="ml-tools">
         <label class="ml-search">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-          <input id="ti-list-search" type="search" placeholder="Search invoice, customer..." autocomplete="off" aria-label="Search tax invoices" aria-keyshortcuts="/">
+          <input id="ti-list-search" type="search" placeholder="Search invoice, customer..." autocomplete="off" aria-label="Search proforma invoices" aria-keyshortcuts="/">
         </label>
         <button type="button" id="ti-list-filter" class="ml-btn ml-btn-soft" aria-haspopup="dialog" aria-keyshortcuts="F">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
@@ -3622,7 +3622,7 @@
         <thead><tr id="ti-list-head"></tr></thead>
         <tbody id="ti-list-body"></tbody>
       </table>
-      <div id="ti-list-empty" class="table-state" hidden>No tax invoices match your search.</div>
+      <div id="ti-list-empty" class="table-state" hidden>No proforma invoices match your search.</div>
     </div>
 
     <div class="ml-foot">
@@ -3641,7 +3641,7 @@
   <header class="fp-header">
     <div class="fp-brand">
       <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"></path><path d="m15 8-6 8"></path><circle cx="9.5" cy="9" r="1"></circle><circle cx="14.5" cy="15" r="1"></circle></svg></div>
-      <h1 id="ti-title" class="fp-title">Tax Invoice</h1>
+      <h1 id="ti-title" class="fp-title">Proforma Invoice</h1>
     </div>
     <div class="fp-header-side">
       <div class="fp-keys" aria-label="Keyboard shortcuts">
@@ -3778,6 +3778,404 @@
       <div class="fp-actions">
         <button type="button" id="ti-back" class="fp-btn fp-btn-secondary">Cancel</button>
         <button type="button" id="ti-save" class="fp-btn fp-btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg><span id="ti-save-label">Save Invoice</span></button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<!-- POS INVOICE list  (#/entry/pos) -->
+<section id="pos-list-page" class="form-page form-page-auto fp-theme-purchase fp-theme-entry" aria-labelledby="pos-list-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M7 8h10M7 12h4M12 16v4M8 20h8"></path></svg></div>
+      <h1 id="pos-list-title" class="fp-title pb-list-title">POS Invoice</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>Shift+N</kbd> New Sale</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" id="pos-list-back" class="fp-undo">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="fp-card ml-card">
+    <div class="ml-toolbar">
+      <h2 class="ml-heading">All POS Invoices</h2>
+      <div class="ml-tools">
+        <label class="ml-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="pos-list-search" type="search" placeholder="Search invoice, customer..." autocomplete="off" aria-label="Search POS invoices" aria-keyshortcuts="/">
+        </label>
+        <button type="button" id="pos-list-filter" class="ml-btn ml-btn-soft" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="pos-list-filter-label">Filter</span>
+        </button>
+        <a class="ml-btn ml-btn-primary" href="#/entry/pos/new" aria-keyshortcuts="Shift+N">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span>New Sale</span>
+        </a>
+        <button type="button" id="pos-list-import" class="ml-btn ml-btn-outline-green" aria-haspopup="dialog" aria-keyshortcuts="I">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5"></path><path d="M12 3v12"></path></svg>
+          <span>Import</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="ml-table-wrap">
+      <table class="ml-table pb-list-table">
+        <thead><tr id="pos-list-head"></tr></thead>
+        <tbody id="pos-list-body"></tbody>
+      </table>
+      <div id="pos-list-empty" class="table-state" hidden>No POS invoices match your search.</div>
+    </div>
+
+    <div class="ml-foot">
+      <span id="pos-list-count"></span>
+      <div class="ml-pager">
+        <button type="button" class="ml-page" disabled>Previous</button>
+        <button type="button" class="ml-page ml-page-current" aria-current="page">1</button>
+        <button type="button" class="ml-page" disabled>Next</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- POS INVOICE  (#/entry/pos/new · Transaction Entry › Invoice › POS): a counter sale. The Transaction Entry teal.
+     Saving it takes the items out of the stock point chosen here, else each out of its own. -->
+<section id="pos-page" class="form-page form-page-auto fp-theme-purchase fp-theme-entry" aria-labelledby="pos-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M7 8h10M7 12h4M12 16v4M8 20h8"></path></svg></div>
+      <h1 id="pos-title" class="fp-title">POS Invoice</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>Enter</kbd> Next Field</span><span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Ctrl+S</kbd> Save</span><span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Esc</kbd> Dashboard</span>
+      </div>
+      <button type="button" id="pos-undo" class="fp-undo" title="Clear all fields" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg>
+        <span>Clear All</span>
+      </button>
+    </div>
+  </header>
+
+  <form id="pos-form" class="fp-form" novalidate>
+    <section class="fp-card">
+      <h2 class="fp-section-title">1. Document Details</h2>
+      <div class="pb-grid pb-grid-5">
+        <div class="fp-field">
+          <label class="fp-label" for="pos-doc-title">Document Title</label>
+          <select id="pos-doc-title" class="fp-input fp-select pb-input-strong"><option selected>Tax Invoice</option><option>Simplified Tax Invoice</option></select>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="pos-code">POS Invoice ID</label>
+          <input id="pos-code" class="fp-input fp-input-code" type="text" readonly tabindex="-1" title="Assigned automatically when the invoice is saved">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="pos-date">Invoice Date <span class="fp-req" aria-hidden="true">*</span></label>
+          <input id="pos-date" class="fp-input" type="date" required>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="pos-customer">Customer / Buyer <span class="fp-req" aria-hidden="true">*</span></label>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="pos-customer" class="fp-input fp-lookup" type="text" data-lookup="poscustomer" data-lookup-cards autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Click to select customer..."><input id="pos-customer-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="pos-contact-number">Contact Number <span class="fp-optional">(optional)</span></label>
+          <div class="fp-phone"><select id="pos-contact-number-code" class="fp-input fp-select fp-select-list fp-phone-code" data-phone-code data-enter-skip data-enter-opens="true" aria-label="Country code" title="To change the code: Enter or Space opens the list"></select><input id="pos-contact-number" class="fp-input" type="text" inputmode="tel" maxlength="30" autocomplete="off" data-check="phone" placeholder="9XXX XXXX"></div>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="pos-warehouse" title="Left empty: each item leaves its own stock point">Stock Point / Counter Location <span class="fp-optional">(optional)</span></label>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="pos-warehouse" class="fp-input fp-lookup" type="text" data-lookup="warehouse" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Click to select stock point..."><input id="pos-warehouse-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></div>
+        </div>
+        <div class="fp-field pos-span-2">
+          <label class="fp-label" for="pos-reference">Reference / Memo <span class="fp-optional">(optional)</span></label>
+          <input id="pos-reference" class="fp-input" type="text" maxlength="60" autocomplete="off" placeholder="E.g. WALK-IN-ORD-882">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="pos-payment">Payment Terms</label>
+          <select id="pos-payment" class="fp-input fp-select"><option selected>Immediate / Cash &amp; Card</option><option>Cash</option><option>Card</option><option>Credit</option></select>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="pos-currency">Currency (Base) <span class="fp-req" aria-hidden="true">*</span></label>
+          <input id="pos-currency" class="fp-input pb-input-strong" type="text" readonly tabindex="-1" title="A counter sale is in the company's base currency">
+        </div>
+      </div>
+    </section>
+
+    <section class="fp-card pb-card-items">
+      <div class="fp-section-head">
+        <h2 class="fp-section-title">2. Order Line Items <span id="pos-item-count" class="pos-item-count">0 Items</span></h2>
+        <div class="pb-head-actions">
+          <input id="pos-vat-mode" type="hidden" value="exclude">
+          <button type="button" class="pb-btn pb-btn-outline" data-create-item title="Create a new item in the Item master (Alt+I)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Create Master Item</button>
+          <button type="button" class="pb-btn pb-btn-solid" data-add-row="items" title="Add an item row (Alt+A)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add Item</button>
+        </div>
+      </div>
+      <div class="fp-table-wrap pb-table-wrap">
+        <table class="fp-table pb-table pb-table-priced pb-table-po pb-table-sales pb-table-ti">
+          <thead><tr><th class="pb-col-sno">SL.NO</th><th class="pb-col-code">Item Code</th><th class="pb-col-name">Item Name</th><th class="pb-col-term">Delivery Term</th><th class="pb-col-num">Qty</th><th class="pb-col-unit">Unit</th><th class="pb-col-num">Unit Price</th><th class="pb-col-pct">VAT %</th><th class="pb-col-total">Total Price (<span data-pos-base>OMR</span>)</th><th class="pb-col-act">Action</th></tr></thead>
+          <tbody id="pos-items"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="pb-pair-summary pb-pair-po">
+      <section class="fp-card">
+        <h2 class="fp-section-title">3. Remarks &amp; Notes &amp; PDF Print Configuration</h2>
+        <div class="fp-field">
+          <div class="pb-label-row">
+            <label class="fp-label" id="pos-remarks-label" for="pos-remarks-editor">Remarks &amp; Notes</label>
+            <span class="pb-editor-hint"><span aria-hidden="true">●</span> Select text to make Bold or change Color</span>
+          </div>
+          <input id="pos-remarks" type="hidden">
+          <div class="pb-editor">
+            <div class="pb-editor-bar" role="toolbar" aria-label="Remarks &amp; Notes formatting" aria-controls="pos-remarks-editor">
+              <button type="button" class="pb-tool" data-cmd="bold" title="Bold (Ctrl+B)" tabindex="-1"><b>B</b> Bold</button>
+              <button type="button" class="pb-tool pb-tool-sq" data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic" tabindex="-1"><i>I</i></button>
+              <button type="button" class="pb-tool pb-tool-sq" data-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline" tabindex="-1"><u>U</u></button>
+              <span class="pb-tool-sep" aria-hidden="true"></span>
+              <span class="pb-tool-label">Color:</span>
+              <button type="button" class="pb-swatch" data-colour="#0f172a" style="--swatch: #0f172a" title="Black" aria-label="Black text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#2563eb" style="--swatch: #2563eb" title="Blue" aria-label="Blue text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#0f766e" style="--swatch: #0f766e" title="Teal" aria-label="Teal text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#dc2626" style="--swatch: #dc2626" title="Red" aria-label="Red text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#15803d" style="--swatch: #15803d" title="Green" aria-label="Green text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#7c3aed" style="--swatch: #7c3aed" title="Purple" aria-label="Purple text" tabindex="-1"></button>
+              <label class="pb-tool" title="Pick any colour">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1.5"></circle><circle cx="17.5" cy="10.5" r="1.5"></circle><circle cx="8.5" cy="7.5" r="1.5"></circle><circle cx="6.5" cy="12.5" r="1.5"></circle><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a6 6 0 0 0 6-6c0-4.9-4.5-8.6-10-8.6z"></path></svg>
+                Custom<input type="color" class="pb-colour-input" data-custom-colour data-enter-skip data-transient="true" value="#dc2626" tabindex="-1" aria-label="Custom text colour">
+              </label>
+              <span class="pb-tool-sep" aria-hidden="true"></span>
+              <button type="button" class="pb-tool" data-cmd="insertUnorderedList" title="Bulleted list" tabindex="-1"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg>List</button>
+              <button type="button" class="pb-tool" data-cmd="removeFormat" title="Clear formatting of the selected text" tabindex="-1"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7V4h16v3M9 20h6M12 4v16M3 21 21 3"></path></svg>Clear</button>
+            </div>
+            <div id="pos-remarks-editor" class="pb-editor-area" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="pos-remarks-label" tabindex="0" spellcheck="true" data-placeholder="e.g. Goods can be exchanged within 7 days with this invoice"></div>
+          </div>
+        </div>
+        <div class="pb-print" data-print="pos"></div>
+      </section>
+      <section class="fp-card pb-summary pb-summary-po" aria-live="polite">
+        <div class="fp-section-head"><h2 class="fp-section-title">4. Financial Summary</h2><span class="pos-currency-note"><span data-pos-base>OMR</span> Currency</span></div>
+        <dl class="pb-sum pb-sum-po">
+          <div><dt>Total Selling Price (<span data-pos-base>OMR</span>)</dt><dd id="pos-subtotal">0.000</dd></div>
+          <div><dt><label for="pos-shipping">Transportation Charge (<span data-pos-base>OMR</span>)</label></dt><dd><input id="pos-shipping" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000"></dd></div>
+          <div><dt id="pos-vat-label">VAT / Tax Total</dt><dd id="pos-vat">0.000</dd></div>
+          <div><dt><label for="pos-discount">Discount (<span data-pos-base>OMR</span>)</label></dt><dd><input id="pos-discount" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000"></dd></div>
+          <div><dt><label for="pos-advance">Advance Payment (<span data-pos-base>OMR</span>)</label></dt><dd><input id="pos-advance" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000"></dd></div>
+          <div class="pb-sum-grand"><dt>Grand Total (<span id="pos-grand-currency">OMR</span>)</dt><dd id="pos-grand">0.000</dd></div>
+          <div class="pos-received"><dt><label for="pos-received">Amount Received (Cash/Card)</label></dt><dd><input id="pos-received" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000" data-select-on-focus></dd></div>
+          <div id="pos-change-row" class="pos-change"><dt id="pos-change-label">Change Due to Customer:</dt><dd><span id="pos-change">0.000</span> <span data-pos-base>OMR</span></dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <div class="fp-footer">
+      <div class="fp-actions">
+        <button type="button" id="pos-back" class="fp-btn fp-btn-secondary">Cancel</button>
+        <button type="button" id="pos-save" class="fp-btn fp-btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg><span id="pos-save-label">Save Invoice</span></button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<!-- SOUQ INVOICE list  (#/entry/souq) -->
+<section id="souq-list-page" class="form-page form-page-auto fp-theme-purchase fp-theme-entry" aria-labelledby="souq-list-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 5 3h14l2 6"></path><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"></path><path d="M5 12v9h14v-9M10 21v-5h4v5"></path></svg></div>
+      <h1 id="souq-list-title" class="fp-title pb-list-title">Souq Invoice</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>Shift+N</kbd> New Invoice</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" id="souq-list-back" class="fp-undo">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="fp-card ml-card">
+    <div class="ml-toolbar">
+      <h2 class="ml-heading">All Souq Invoices</h2>
+      <div class="ml-tools">
+        <label class="ml-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="souq-list-search" type="search" placeholder="Search invoice, customer..." autocomplete="off" aria-label="Search souq invoices" aria-keyshortcuts="/">
+        </label>
+        <button type="button" id="souq-list-filter" class="ml-btn ml-btn-soft" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="souq-list-filter-label">Filter</span>
+        </button>
+        <a class="ml-btn ml-btn-primary" href="#/entry/souq/new" aria-keyshortcuts="Shift+N">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span>New Invoice</span>
+        </a>
+        <button type="button" id="souq-list-import" class="ml-btn ml-btn-outline-green" aria-haspopup="dialog" aria-keyshortcuts="I">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5"></path><path d="M12 3v12"></path></svg>
+          <span>Import</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="ml-table-wrap">
+      <table class="ml-table pb-list-table">
+        <thead><tr id="souq-list-head"></tr></thead>
+        <tbody id="souq-list-body"></tbody>
+      </table>
+      <div id="souq-list-empty" class="table-state" hidden>No souq invoices match your search.</div>
+    </div>
+
+    <div class="ml-foot">
+      <span id="souq-list-count"></span>
+      <div class="ml-pager">
+        <button type="button" class="ml-page" disabled>Previous</button>
+        <button type="button" class="ml-page ml-page-current" aria-current="page">1</button>
+        <button type="button" class="ml-page" disabled>Next</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SOUQ INVOICE  (#/entry/souq/new · Transaction Entry › Invoice › Souq Invoice): a sale paid by its due date. The
+     Transaction Entry teal. Saving it takes the items out of the stock point chosen here, else each out of its own. -->
+<section id="souq-page" class="form-page form-page-auto fp-theme-purchase fp-theme-entry" aria-labelledby="souq-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 5 3h14l2 6"></path><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"></path><path d="M5 12v9h14v-9M10 21v-5h4v5"></path></svg></div>
+      <h1 id="souq-title" class="fp-title">Souq Invoice</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>Enter</kbd> Next Field</span><span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Ctrl+S</kbd> Save</span><span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Esc</kbd> Dashboard</span>
+      </div>
+      <button type="button" id="souq-undo" class="fp-undo" title="Clear all fields" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg>
+        <span>Clear All</span>
+      </button>
+    </div>
+  </header>
+
+  <form id="souq-form" class="fp-form" novalidate>
+    <section class="fp-card">
+      <h2 class="fp-section-title">1. Document Details</h2>
+      <div class="pb-grid pb-grid-4">
+        <div class="fp-field">
+          <label class="fp-label" for="souq-doc-title">Document Title</label>
+          <select id="souq-doc-title" class="fp-input fp-select pb-input-strong"><option selected>Souq Invoice</option><option>Tax Invoice</option></select>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="souq-code">Souq Invoice No.</label>
+          <input id="souq-code" class="fp-input fp-input-code" type="text" readonly tabindex="-1" title="Assigned automatically when the invoice is saved">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="souq-date">Invoice Date <span class="fp-req" aria-hidden="true">*</span></label>
+          <input id="souq-date" class="fp-input" type="date" required>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="souq-due">Due Date <span class="fp-req" aria-hidden="true">*</span></label>
+          <input id="souq-due" class="fp-input" type="date" required title="Follows the Payment Terms. Another date changes the terms to match">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="souq-customer">Customer Name <span class="fp-req" aria-hidden="true">*</span></label>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="souq-customer" class="fp-input fp-lookup" type="text" data-lookup="customer" data-lookup-cards autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Click to select customer..."><input id="souq-customer-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="souq-contact">Customer Contact</label>
+          <input id="souq-contact" class="fp-input" type="text" maxlength="200" autocomplete="off" placeholder="E.g. +968 9123 4567 / name@company.om">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="souq-warehouse" title="Left empty: each item leaves its own stock point">Stock Point <span class="fp-optional">(optional)</span></label>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="souq-warehouse" class="fp-input fp-lookup" type="text" data-lookup="warehouse" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Click to select stock point..."><input id="souq-warehouse-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></div>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="souq-payment">Payment Terms</label>
+          <select id="souq-payment" class="fp-input fp-select"><option>Cash</option><option>Net 7 Days</option><option selected>Net 15 Days</option><option>Net 30 Days</option><option>Net 45 Days</option><option>Net 60 Days</option><option>Net 90 Days</option><option>Custom Due Date</option></select>
+        </div>
+      </div>
+    </section>
+
+    <section class="fp-card pb-card-items">
+      <div class="fp-section-head">
+        <h2 class="fp-section-title">2. Order Line Items <span id="souq-item-count" class="pos-item-count">0 Items</span></h2>
+        <div class="pb-head-actions">
+          <input id="souq-vat-mode" type="hidden" value="exclude">
+          <button type="button" class="pb-btn pb-btn-outline" data-create-item title="Create a new item in the Item master (Alt+I)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Create Master Item</button>
+          <button type="button" class="pb-btn pb-btn-solid" data-add-row="items" title="Add an item row (Alt+A)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add Item</button>
+        </div>
+      </div>
+      <div class="fp-table-wrap pb-table-wrap">
+        <table class="fp-table pb-table pb-table-priced pb-table-po pb-table-sales pb-table-ti">
+          <thead><tr><th class="pb-col-sno">SL.NO</th><th class="pb-col-code">Item Code</th><th class="pb-col-name">Item Name</th><th class="pb-col-term">Delivery Term</th><th class="pb-col-num">Qty</th><th class="pb-col-unit">Unit</th><th class="pb-col-num">Unit Price</th><th class="pb-col-pct">VAT %</th><th class="pb-col-total">Total Price (<span data-souq-base>OMR</span>)</th><th class="pb-col-act">Action</th></tr></thead>
+          <tbody id="souq-items"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="pb-pair-summary pb-pair-po">
+      <section class="fp-card">
+        <h2 class="fp-section-title">3. Remarks &amp; Notes &amp; PDF Print Configuration</h2>
+        <div class="fp-field">
+          <div class="pb-label-row">
+            <label class="fp-label" id="souq-remarks-label" for="souq-remarks-editor">Remarks &amp; Notes</label>
+            <span class="pb-editor-hint"><span aria-hidden="true">●</span> Select text to make Bold or change Color</span>
+          </div>
+          <input id="souq-remarks" type="hidden">
+          <div class="pb-editor">
+            <div class="pb-editor-bar" role="toolbar" aria-label="Remarks &amp; Notes formatting" aria-controls="souq-remarks-editor">
+              <button type="button" class="pb-tool" data-cmd="bold" title="Bold (Ctrl+B)" tabindex="-1"><b>B</b> Bold</button>
+              <button type="button" class="pb-tool pb-tool-sq" data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic" tabindex="-1"><i>I</i></button>
+              <button type="button" class="pb-tool pb-tool-sq" data-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline" tabindex="-1"><u>U</u></button>
+              <span class="pb-tool-sep" aria-hidden="true"></span>
+              <span class="pb-tool-label">Color:</span>
+              <button type="button" class="pb-swatch" data-colour="#0f172a" style="--swatch: #0f172a" title="Black" aria-label="Black text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#2563eb" style="--swatch: #2563eb" title="Blue" aria-label="Blue text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#0f766e" style="--swatch: #0f766e" title="Teal" aria-label="Teal text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#dc2626" style="--swatch: #dc2626" title="Red" aria-label="Red text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#15803d" style="--swatch: #15803d" title="Green" aria-label="Green text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#7c3aed" style="--swatch: #7c3aed" title="Purple" aria-label="Purple text" tabindex="-1"></button>
+              <label class="pb-tool" title="Pick any colour">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1.5"></circle><circle cx="17.5" cy="10.5" r="1.5"></circle><circle cx="8.5" cy="7.5" r="1.5"></circle><circle cx="6.5" cy="12.5" r="1.5"></circle><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a6 6 0 0 0 6-6c0-4.9-4.5-8.6-10-8.6z"></path></svg>
+                Custom<input type="color" class="pb-colour-input" data-custom-colour data-enter-skip data-transient="true" value="#dc2626" tabindex="-1" aria-label="Custom text colour">
+              </label>
+              <span class="pb-tool-sep" aria-hidden="true"></span>
+              <button type="button" class="pb-tool" data-cmd="insertUnorderedList" title="Bulleted list" tabindex="-1"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg>List</button>
+              <button type="button" class="pb-tool" data-cmd="removeFormat" title="Clear formatting of the selected text" tabindex="-1"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7V4h16v3M9 20h6M12 4v16M3 21 21 3"></path></svg>Clear</button>
+            </div>
+            <div id="souq-remarks-editor" class="pb-editor-area" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="souq-remarks-label" tabindex="0" spellcheck="true" data-placeholder="e.g. Goods can be exchanged within 7 days with this invoice"></div>
+          </div>
+        </div>
+        <div class="pb-print" data-print="souq"></div>
+      </section>
+      <section class="fp-card pb-summary pb-summary-po" aria-live="polite">
+        <div class="fp-section-head"><h2 class="fp-section-title">4. Financial Summary</h2><span class="pos-currency-note"><span data-souq-base>OMR</span> Currency</span></div>
+        <dl class="pb-sum pb-sum-po">
+          <div><dt>Total Selling Price (<span data-souq-base>OMR</span>)</dt><dd id="souq-subtotal">0.000</dd></div>
+          <div><dt><label for="souq-shipping">Transportation Charge (<span data-souq-base>OMR</span>)</label></dt><dd><input id="souq-shipping" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000"></dd></div>
+          <div><dt id="souq-vat-label">VAT / Tax Total</dt><dd id="souq-vat">0.000</dd></div>
+          <div><dt><label for="souq-discount">Discount (<span data-souq-base>OMR</span>)</label></dt><dd><input id="souq-discount" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000"></dd></div>
+          <div><dt><label for="souq-advance">Advance Payment (<span data-souq-base>OMR</span>)</label></dt><dd><input id="souq-advance" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000"></dd></div>
+          <div class="pb-sum-grand"><dt>Grand Total (<span id="souq-grand-currency">OMR</span>)</dt><dd id="souq-grand">0.000</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <div class="fp-footer">
+      <div class="fp-actions">
+        <button type="button" id="souq-back" class="fp-btn fp-btn-secondary">Cancel</button>
+        <button type="button" id="souq-save" class="fp-btn fp-btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg><span id="souq-save-label">Save Invoice</span></button>
       </div>
     </div>
   </form>
@@ -5697,8 +6095,11 @@
         <select id="stkr-levels-status" class="fp-input fp-select stk-select stk-select-sm" aria-label="Stock status"><option value="">All Status</option><option value="in">In Stock</option><option value="low">Low Stock</option><option value="out">Out of Stock</option></select>
       </div>
       <div class="ml-table-wrap">
-        <table class="ml-table stk-table">
-          <thead><tr><th>Item Name &amp; Code</th><th>Brand</th><th>Stock Point</th><th class="num">Purchased</th><th class="num">Sold</th><th class="center">Stock Available</th><th class="num">Avg Buying Cost</th><th class="num">Selling Price</th><th class="num">Stock Value</th><th class="center">Actions</th></tr></thead>
+        <table class="ml-table stk-table stk-levels-table">
+          <thead>
+            <tr><th rowspan="2">Item Name &amp; Code</th><th rowspan="2">Brand</th><th rowspan="2">Stock Point</th><th rowspan="2" class="num">Purchased</th><th rowspan="2" class="num">Sold</th><th rowspan="2" class="center">Stock Available</th><th rowspan="2" class="num" title="Set on the item (Item master)">Buying Cost</th><th rowspan="2" class="num" title="What the stock really cost: the cost of all opening stock and goods received ÷ their quantity, all months. Nothing received yet: the average of the costs set on the item">Avg Buying Cost</th><th rowspan="2" class="num" title="The item's own selling price (Item master)">Selling Price</th><th colspan="3" class="center" title="Sales value ÷ quantity sold, before VAT and after discounts, for the Period">Avg Selling Cost</th><th rowspan="2" class="num">Stock Value</th><th rowspan="2" class="center">Actions</th></tr>
+            <tr><th class="num" title="From POS Invoices">Shop</th><th class="num" title="From Souq Invoices">Souq</th><th class="num" title="From Proforma Invoices">Corporate</th></tr>
+          </thead>
           <tbody id="stkr-levels-body"></tbody>
         </table>
         <div id="stkr-levels-empty" class="table-state" hidden>No stock to show.</div>
@@ -5710,7 +6111,7 @@
     <div class="stk-panel" data-stk-panel="ledger" hidden>
       <div class="stk-filters">
         <label class="ml-search stk-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input id="stkr-ledger-search" type="search" placeholder="Search item, SKU, reference, name..." autocomplete="off" aria-label="Search movements"></label>
-        <select id="stkr-ledger-type" class="fp-input fp-select stk-select" aria-label="Movement type"><option value="">All Movement Types</option><option value="in">Stock In (All)</option><option value="out">Stock Out (All)</option><option value="grn">GRN (Inward)</option><option value="pe">Purchase Entry (Inward)</option><option value="dn">Delivery Note (Outward)</option><option value="transfer">Stock Transfer</option></select>
+        <select id="stkr-ledger-type" class="fp-input fp-select stk-select" aria-label="Movement type"><option value="">All Movement Types</option><option value="in">Stock In (All)</option><option value="out">Stock Out (All)</option><option value="grn">GRN (Inward)</option><option value="pe">Purchase Entry (Inward)</option><option value="dn">Delivery Note (Outward)</option><option value="pos">POS Invoice (Outward)</option><option value="souq">Souq Invoice (Outward)</option><option value="transfer">Stock Transfer</option></select>
         <input id="stkr-ledger-from" class="fp-input stk-date" type="date" aria-label="From date"><span class="stk-to">to</span><input id="stkr-ledger-to" class="fp-input stk-date" type="date" aria-label="To date">
         <span class="stk-total">Total Movements: <strong id="stkr-ledger-total">0</strong></span>
       </div>
@@ -5852,6 +6253,17 @@
         <div><span>Total Outward</span><strong class="is-out" id="stkr-hist-out"></strong></div>
         <div><span>Current Available</span><strong id="stkr-hist-avail"></strong></div>
         <div class="is-shaded"><span>Total Value</span><strong id="stkr-hist-value"></strong></div>
+      </div>
+      <!-- The costs set on the item beside what it was really bought and sold for (all months). -->
+      <div class="stk-hist-kpis stk-hist-costs" id="stkr-hist-costs"></div>
+      <!-- Where the Avg Buying Cost comes from: opening stock and each supplier. -->
+      <div class="stk-hist-bar"><h3>How the Avg Buying Cost is worked out</h3></div>
+      <div class="ml-table-wrap stk-hist-table stk-buy-table">
+        <table class="ml-table stk-table">
+          <thead><tr><th>Supplier</th><th>From</th><th class="num">Quantity</th><th class="num">Buying Cost</th><th class="num">Value</th></tr></thead>
+          <tbody id="stkr-hist-buying"></tbody>
+          <tfoot id="stkr-hist-buying-total"></tfoot>
+        </table>
       </div>
       <div class="stk-hist-bar">
         <h3>Movement History</h3>
@@ -7193,12 +7605,12 @@
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </button>
       <h3 class="qm-section">Transaction Entry</h3>
-      <a class="qm-item qm-item-sm" href="#/entry/tax-invoice" data-key="t" aria-keyshortcuts="T">
-        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5 5 19"></path><circle cx="6.5" cy="6.5" r="2.5"></circle><circle cx="17.5" cy="17.5" r="2.5"></circle></svg></span>
-        <span class="qm-text"><span class="qm-name"><span class="qm-key">T</span>ax Invoice</span><span class="qm-desc">All VAT invoices issued to customers</span></span>
-        <kbd class="qm-kbd">T</kbd>
+      <button type="button" class="qm-item qm-item-sm" data-qm-open="entry-invoice" data-key="i" aria-keyshortcuts="I">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2v20l3-2 2 2 2-2 2 2 2-2 3 2V2l-3 2-2-2-2 2-2-2-2 2z"></path><path d="M9 9h6M9 14h6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">I</span>nvoice</span><span class="qm-desc">Proforma, POS and souq invoices</span></span>
+        <kbd class="qm-kbd">I</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
-      </a>
+      </button>
       <a class="qm-item qm-item-sm" href="#/entry/purchase-entry" data-key="p" aria-keyshortcuts="P">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M12 12v6M9 15l3 3 3-3"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">P</span>urchase Entry</span><span class="qm-desc">All supplier bills recorded in the books</span></span>
@@ -7208,6 +7620,46 @@
       <a class="qm-item qm-item-sm" href="#/entry/sales-entry" data-key="s" aria-keyshortcuts="S">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M12 18v-6M9 15l3-3 3 3"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">S</span>ales Entry</span><span class="qm-desc">All customer sales recorded in the books</span></span>
+        <kbd class="qm-kbd">S</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+    </nav>
+    <div class="qm-foot">
+      <button type="button" class="qm-quit" data-qm="close" data-key="q" aria-keyshortcuts="Q">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"></path><path d="m16 17 5-5-5-5M21 12H9"></path></svg>
+        <span>Quit</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Invoice view (Transaction Entry › Invoice): the kinds of invoice. Proforma Invoice opens the Tax Invoice list, POS
+       and Souq Invoice their own. ← / Esc return to Transaction Entry. -->
+  <section class="qm-view" data-view="entry-invoice" data-parent="entry" aria-labelledby="quick-menu-entry-invoice-title" hidden>
+    <div class="qm-head">
+      <button type="button" class="qm-back" data-qm="back" aria-label="Back">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+      </button>
+      <h2 id="quick-menu-entry-invoice-title" class="qm-title">Invoice</h2>
+      <button type="button" class="qm-close" data-qm="close" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+    <nav class="qm-list qm-list-sm qm-list-fixed" aria-label="Invoice">
+      <a class="qm-item qm-item-sm" href="#/entry/tax-invoice" data-key="p" aria-keyshortcuts="P">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5 5 19"></path><circle cx="6.5" cy="6.5" r="2.5"></circle><circle cx="17.5" cy="17.5" r="2.5"></circle></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">P</span>roforma Invoice</span><span class="qm-desc">All proforma invoices issued to customers</span></span>
+        <kbd class="qm-kbd">P</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/entry/pos" data-key="o" aria-keyshortcuts="O">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M7 8h10M7 12h4M12 16v4M8 20h8"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">P<span class="qm-key">O</span>S</span><span class="qm-desc">Point of sale invoices</span></span>
+        <kbd class="qm-kbd">O</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/entry/souq" data-key="s" aria-keyshortcuts="S">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 5 3h14l2 6"></path><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"></path><path d="M5 12v9h14v-9M10 21v-5h4v5"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">S</span>ouq Invoice</span><span class="qm-desc">Invoices for souq sales</span></span>
         <kbd class="qm-kbd">S</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
@@ -7232,10 +7684,22 @@
       </button>
     </div>
     <nav class="qm-list qm-list-sm qm-list-fixed" aria-label="Create Transaction Entry">
-      <a class="qm-item qm-item-sm" href="#/entry/tax-invoice/new" data-key="t" aria-keyshortcuts="Alt+T T">
+      <a class="qm-item qm-item-sm" href="#/entry/tax-invoice/new" data-key="r" aria-keyshortcuts="Alt+R R">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5 5 19"></path><circle cx="6.5" cy="6.5" r="2.5"></circle><circle cx="17.5" cy="17.5" r="2.5"></circle></svg></span>
-        <span class="qm-text"><span class="qm-name"><span class="qm-key">T</span>ax Invoice</span><span class="qm-desc">Issue a VAT invoice</span></span>
-        <kbd class="qm-kbd">T</kbd>
+        <span class="qm-text"><span class="qm-name">P<span class="qm-key">r</span>oforma Invoice</span><span class="qm-desc">Issue a proforma invoice</span></span>
+        <kbd class="qm-kbd">R</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/entry/pos/new" data-key="o" aria-keyshortcuts="Alt+O O">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M7 8h10M7 12h4M12 16v4M8 20h8"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">P<span class="qm-key">O</span>S Invoice</span><span class="qm-desc">Sell at the counter</span></span>
+        <kbd class="qm-kbd">O</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/entry/souq/new" data-key="u" aria-keyshortcuts="Alt+U U">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 5 3h14l2 6"></path><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"></path><path d="M5 12v9h14v-9M10 21v-5h4v5"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">So<span class="qm-key">u</span>q Invoice</span><span class="qm-desc">Sell to a souq customer</span></span>
+        <kbd class="qm-kbd">U</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
       <a class="qm-item qm-item-sm" href="#/entry/purchase-entry/new" data-key="p" aria-keyshortcuts="Alt+P P">

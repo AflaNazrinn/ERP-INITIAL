@@ -126,6 +126,8 @@ function brand_sold_items(int $id, string $name): array
         ['sales_order_items', 'sales_order_id', 'sales_orders', 'so_code', 'so_date'],
         ['delivery_note_items', 'delivery_note_id', 'delivery_notes', 'dn_code', 'dn_date'],
         ['tax_invoice_items', 'tax_invoice_id', 'tax_invoices', 'ti_code', 'ti_date'],
+        ['pos_invoice_items', 'pos_invoice_id', 'pos_invoices', 'pos_code', 'pos_date'],
+        ['souq_invoice_items', 'souq_invoice_id', 'souq_invoices', 'souq_code', 'souq_date'],
         ['sales_entry_items', 'sales_entry_id', 'sales_entries', 'se_code', 'se_date'],
     ];
     $byItem = [];

@@ -49,6 +49,8 @@ const PERMISSION_MODULES = [
     ]],
     ['key' => 'entry', 'name' => 'Transaction Entry', 'subs' => [
         ['key' => 'tax-invoice', 'name' => 'Tax Invoice'],
+        ['key' => 'pos', 'name' => 'POS Invoice'],
+        ['key' => 'souq', 'name' => 'Souq Invoice'],
         ['key' => 'purchase-entry', 'name' => 'Purchase Entry'],
         ['key' => 'sales-entry', 'name' => 'Sales Entry'],
     ]],
@@ -93,6 +95,8 @@ const PERMISSION_ENDPOINTS = [
     'sales-orders'          => 'trade/sales-order',
     'delivery-notes'        => 'trade/delivery-note',
     'tax-invoices'          => 'entry/tax-invoice',
+    'pos-invoices'          => 'entry/pos',
+    'souq-invoices'         => 'entry/souq',
     'purchase-entries'      => 'entry/purchase-entry',
     'sales-entries'         => 'entry/sales-entry',
     'sales-returns'         => 'returns/sales-return',

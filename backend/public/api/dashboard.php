@@ -140,6 +140,8 @@ $sources = [
     ['sales_orders', 'so_code', "CONCAT(document_title, ', ', status)", 'Sales Order', 'Trade', 'salesman'],
     ['delivery_notes', 'dn_code', "'Goods delivered'", 'Delivery Note', 'Trade', 'salesman'],
     ['tax_invoices', 'ti_code', 'document_title', 'Tax Invoice', 'Transaction Entry', 'salesman'],
+    ['pos_invoices', 'pos_code', 'customer_name', 'POS Invoice', 'Transaction Entry', 'salesman'],
+    ['souq_invoices', 'souq_code', 'document_title', 'Souq Invoice', 'Transaction Entry', 'salesman'],
     ['purchase_entries', 'pe_code', "'Supplier bill recorded'", 'Purchase Entry', 'Transaction Entry', null],
     ['sales_entries', 'se_code', "'Customer sale recorded'", 'Sales Entry', 'Transaction Entry', null],
     ['sales_returns', 'sr_code', 'return_reason', 'Sales Return', 'Returns', null],

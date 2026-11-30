@@ -12,6 +12,8 @@ require_once __DIR__ . '/purchase_book.php';
  *   Transfer Out / Transfer In  a GRN line's stock transfers, and Stock Transfers (Supply Management)
  *   Stock In (Purchase)         a Purchase Entry with no GRN (goods taken in on the bill itself)
  *   Stock Out (Delivery Note)   a delivery note line, from its stock point (else the note's)
+ *   Stock Out (POS)             a POS invoice line, from the counter's stock point (else the item's)
+ *   Stock Out (Souq)            a souq invoice line, from the invoice's stock point (else the item's)
  *   Stock Out (Replacement)     a sales replacement's goods given to the buyer
  *   Stock In (Replacement)      a purchase replacement's goods received from the supplier
  *   Adjustment (+) / (−)        a stock adjustment's counted difference
@@ -60,11 +62,14 @@ function stock_ledger(array $except = []): array
     $point = static fn ($itemId, $warehouseId) => $warehouseId !== null ? (int) $warehouseId : ($defaultPoint[(int) $itemId] ?? null);
 
     // Opening stock.
-    foreach (stk_rows('SELECT ib.item_id, ib.warehouse_id, ib.opening_stock, ib.price_per_unit, i.item_code, i.buying_rate, DATE(i.created_at) AS d
-                       FROM item_brands ib JOIN items i ON i.id = ib.item_id WHERE ib.opening_stock IS NOT NULL') as $r) {
+    foreach (stk_rows('SELECT ib.item_id, ib.warehouse_id, ib.opening_stock, ib.price_per_unit, i.item_code, i.buying_rate, DATE(i.created_at) AS d,
+                              s.supplier_name
+                       FROM item_brands ib JOIN items i ON i.id = ib.item_id LEFT JOIN suppliers s ON s.id = ib.supplier_id
+                       WHERE ib.opening_stock IS NOT NULL') as $r) {
         $add(['date' => $r['d'], 'ref' => $r['item_code'], 'doc' => 'opening', 'docId' => 0, 'type' => 'Opening Stock', 'dir' => 'in',
             'itemId' => $r['item_id'], 'warehouseId' => $point($r['item_id'], $r['warehouse_id']), 'qty' => $r['opening_stock'],
-            'rate' => (float) $r['price_per_unit'] ?: (float) $r['buying_rate'], 'remarks' => 'Opening stock']);
+            'rate' => (float) $r['price_per_unit'] ?: (float) $r['buying_rate'], 'remarks' => 'Opening stock',
+            'supplier' => (string) $r['supplier_name']]);          // whose cost it is
     }
     foreach (stk_rows("SELECT i.id AS item_id, i.item_code, i.buying_rate, NULLIF(i.available_stock, '') AS qty, DATE(i.created_at) AS d FROM items i
                        WHERE NOT EXISTS (SELECT 1 FROM item_brands ib WHERE ib.item_id = i.id AND ib.opening_stock IS NOT NULL)") as $r) {
@@ -112,6 +117,22 @@ function stock_ledger(array $except = []): array
         $add(['date' => $r['dn_date'], 'ref' => $r['dn_code'], 'doc' => 'dn', 'docId' => (int) $r['id'], 'type' => 'Stock Out (Delivery Note)', 'dir' => 'out',
             'itemId' => $r['item_id'], 'warehouseId' => $point($r['item_id'], $r['warehouse_id']), 'qty' => $r['quantity'], 'rate' => $r['price'],
             'party' => (string) $r['customer_name'], 'remarks' => 'Stock out via delivery note', 'by' => (string) $r['salesman']]);
+    }
+    // POS and Souq invoices: from the invoice's stock point, else the item's own.
+    foreach (stk_rows('SELECT p.id, p.pos_code, p.pos_date, p.salesman, p.warehouse_id, COALESCE(c.customer_name, p.customer_name) AS customer_name,
+                              pi.item_id, pi.quantity, pi.price
+                       FROM pos_invoice_items pi JOIN pos_invoices p ON p.id = pi.pos_invoice_id
+                       LEFT JOIN customers c ON c.id = p.customer_id') as $r) {
+        $add(['date' => $r['pos_date'], 'ref' => $r['pos_code'], 'doc' => 'pos', 'docId' => (int) $r['id'], 'type' => 'Stock Out (POS)', 'dir' => 'out',
+            'itemId' => $r['item_id'], 'warehouseId' => $point($r['item_id'], $r['warehouse_id']), 'qty' => $r['quantity'], 'rate' => $r['price'],
+            'party' => (string) $r['customer_name'], 'remarks' => 'Sold at the counter', 'by' => (string) $r['salesman']]);
+    }
+    foreach (stk_rows('SELECT s.id, s.souq_code, s.souq_date, s.salesman, s.warehouse_id, c.customer_name, si.item_id, si.quantity, si.price
+                       FROM souq_invoice_items si JOIN souq_invoices s ON s.id = si.souq_invoice_id
+                       LEFT JOIN customers c ON c.id = s.customer_id') as $r) {
+        $add(['date' => $r['souq_date'], 'ref' => $r['souq_code'], 'doc' => 'souq', 'docId' => (int) $r['id'], 'type' => 'Stock Out (Souq)', 'dir' => 'out',
+            'itemId' => $r['item_id'], 'warehouseId' => $point($r['item_id'], $r['warehouse_id']), 'qty' => $r['quantity'], 'rate' => $r['price'],
+            'party' => (string) $r['customer_name'], 'remarks' => 'Souq sale', 'by' => (string) $r['salesman']]);
     }
 
     // Sales returns and purchase returns: damaged stock only (the stock on hand does not change).
@@ -358,7 +379,45 @@ function stock_check_not_negative(array $before, array $after): void
     throw new ValidationError(['stock' => $message], $message);
 }
 
-/* The Stock Report's data: the ledger, the damaged stock, and the items and stock points it names. */
+/*
+ * What each item was sold for, from the three kinds of invoice: shop (POS invoices), souq (Souq invoices) and
+ * corporate (Proforma Invoices, saved as tax invoices: billing only, so they are not in the ledger). One row per
+ * invoice line of an Item master item. Its value is before VAT, after the line's discount and its share of the
+ * invoice's (as pb_totals()), in the company's base currency: every invoice is priced in it, whatever the customer's
+ * currency. Free lines are left out. Quotations, orders, delivery notes and sales entries are not sales prices here.
+ */
+const STK_SALES = [
+    'shop' => ['pos_invoices', 'pos_invoice_items', 'pos_invoice_id', 'pos_date'],
+    'souq' => ['souq_invoices', 'souq_invoice_items', 'souq_invoice_id', 'souq_date'],
+    'corporate' => ['tax_invoices', 'tax_invoice_items', 'tax_invoice_id', 'ti_date'],
+];
+function stock_sales(): array
+{
+    $sales = [];
+    foreach (STK_SALES as $channel => [$docs, $lines, $owner, $date]) {
+        foreach (stk_rows("SELECT d.id, d.$date AS sale_date, d.subtotal, d.discount_amount AS doc_discount, d.vat_mode,
+                                  l.item_id, l.quantity, l.price, l.discount_amount, l.vat_rate
+                           FROM $lines l JOIN $docs d ON d.id = l.$owner
+                           WHERE l.item_id IS NOT NULL AND l.foc = 0 AND l.quantity > 0") as $r) {
+            $qty = (float) $r['quantity'];
+            $subtotal = (float) $r['subtotal'];
+            $value = max(0.0, $qty * (float) $r['price'] - (float) $r['discount_amount']);
+            if ($subtotal > 0) {
+                $value -= min((float) $r['doc_discount'], $subtotal) * $value / $subtotal;
+            }
+            if ($r['vat_mode'] === 'include') {
+                $value = $value * 100 / (100 + (float) $r['vat_rate']);
+            }
+            if ($value > 0) {
+                $sales[] = ['channel' => $channel, 'date' => $r['sale_date'], 'docId' => (int) $r['id'],
+                    'itemId' => (int) $r['item_id'], 'qty' => $qty, 'value' => round($value, 6)];
+            }
+        }
+    }
+    return $sales;
+}
+
+/* The Stock Report's data: the ledger, the damaged stock, the sales prices, and the items and stock points it names. */
 function stock_report(): array
 {
     [$moves, $damaged] = stock_ledger();
@@ -369,7 +428,17 @@ function stock_report(): array
                        FROM items i LEFT JOIN uoms u ON u.id = i.uom_id LEFT JOIN brands b ON b.id = i.brand_id') as $r) {
         $items[(int) $r['id']] = ['code' => $r['item_code'], 'name' => $r['item_name'], 'brand' => (string) $r['brand'], 'unit' => (string) $r['unit'],
             'buyingRate' => (float) $r['buying_rate'], 'sellingPrice' => (float) $r['selling_price'],
-            'minStock' => $r['min_stock_level'] === null || $r['min_stock_level'] === '' ? null : (float) $r['min_stock_level']];
+            'minStock' => $r['min_stock_level'] === null || $r['min_stock_level'] === '' ? null : (float) $r['min_stock_level'],
+            'costs' => []];
+    }
+    // The buying costs set on the item: one per stock point line with a cost, in the item's order.
+    foreach (stk_rows('SELECT ib.item_id, ib.warehouse_id, ib.price_per_unit, s.supplier_name
+                       FROM item_brands ib LEFT JOIN suppliers s ON s.id = ib.supplier_id
+                       WHERE ib.price_per_unit > 0 ORDER BY ib.item_id, ib.sort_order, ib.id') as $r) {
+        if (isset($items[(int) $r['item_id']])) {
+            $items[(int) $r['item_id']]['costs'][] = ['cost' => (float) $r['price_per_unit'], 'supplier' => (string) $r['supplier_name'],
+                'warehouseId' => $r['warehouse_id'] === null ? null : (int) $r['warehouse_id']];
+        }
     }
     $points = [];
     foreach (stk_rows('SELECT id, warehouse_code, warehouse_name FROM warehouses ORDER BY warehouse_code') as $r) {
@@ -377,7 +446,7 @@ function stock_report(): array
     }
     $known = static fn (array $rows) => array_values(array_filter($rows, static fn ($m) => isset($items[$m['itemId']])));
     return ['generatedAt' => date('c'), 'movements' => $known($moves), 'damaged' => $known($damaged),
-        'items' => (object) $items, 'stockPoints' => (object) $points];
+        'sales' => $known(stock_sales()), 'items' => (object) $items, 'stockPoints' => (object) $points];
 }
 
 /*
