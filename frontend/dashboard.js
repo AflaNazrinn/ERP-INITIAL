@@ -3136,12 +3136,17 @@ const ITEM_ROUTE = 'masters/item/new';
 const DECIMAL_3 = /^\d{1,9}(\.\d{1,3})?$/;   // money and quantities: up to 3 decimals (OMR baisa)
 const itemEl = suffix => byId(`item-${suffix}`);
 
-// Footer: Available Stock, the opening stock of every sourcing line added up (22 + 22 = 44), as the server
-// saves it. Updated while typing; a cell that is not a number yet counts as 0.
+// Footer: Available Stock, the stock on hand (opening stock, GRNs, sales, returns … : the server's stockOnHand).
+// A new item has only its opening stock: every sourcing line's added up (22 + 22 = 44). A saved item's figure
+// moves with the opening stock typed: on hand − the saved opening stock + the opening stock now. Updated while
+// typing; a cell that is not a number yet counts as 0.
 const stockNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
+let itemStockBase = null;              // { onHand, opening } of the item being edited; null for a new item
+const itemOpeningTotal = () => [...itemEl('source-body').querySelectorAll('[data-field="openingStock"]')]
+  .reduce((sum, cell) => sum + (DECIMAL_3.test(cell.value.trim()) ? Number(cell.value.trim()) : 0), 0);
 function showItemStock() {
-  const total = [...itemEl('source-body').querySelectorAll('[data-field="openingStock"]')]
-    .reduce((sum, cell) => sum + (DECIMAL_3.test(cell.value.trim()) ? Number(cell.value.trim()) : 0), 0);
+  const opening = itemOpeningTotal();
+  const total = itemStockBase ? itemStockBase.onHand - itemStockBase.opening + opening : opening;
   itemEl('stock').textContent = stockNumber.format(Math.round(total * 1000) / 1000);
 }
 
@@ -3335,6 +3340,7 @@ async function uploadItemFiles(itemId) {
 
 function resetItemForm() {
   itemEditing = null;
+  itemStockBase = null;
   itemEl('form').reset();
   clearLookupIds(itemEl('form'));
   clearFormErrors(itemEl('form'));
@@ -3393,6 +3399,7 @@ async function editItem(id) {
       if (!item.sourcing.some(line => line.openingStock != null)) cell('openingStock').value = item.availableStock ?? '';
     }
   });
+  itemStockBase = { onHand: pbNum(item.stockOnHand ?? item.availableStock), opening: itemOpeningTotal() };
   showItemStock();
   setItemDirty(false);                        // the saved item is the starting point
 }

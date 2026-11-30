@@ -2,7 +2,7 @@
 --
 -- Emptied: Purchase Book (purchase requests, quotation requests, purchase orders, GRNs, purchase entries,
 --          purchase returns and replacements), Sales Book (quotations, sales orders, delivery notes,
---          tax invoices, sales entries, sales returns and replacements), Supply Management (stock
+--          tax, proforma, POS and Souq invoices, sales entries, sales returns and replacements), Supply Management (stock
 --          adjustments, transfers, reservations, damage restocks). Document numbers start again from 1,
 --          and stock goes back to each item's opening stock.
 -- Kept:    items, brands, categories, UOMs, stock points and racks, suppliers, customers (with their
@@ -41,6 +41,12 @@ TRUNCATE TABLE delivery_note_items;
 TRUNCATE TABLE delivery_notes;
 TRUNCATE TABLE tax_invoice_items;
 TRUNCATE TABLE tax_invoices;
+TRUNCATE TABLE proforma_invoice_items;
+TRUNCATE TABLE proforma_invoices;
+TRUNCATE TABLE pos_invoice_items;
+TRUNCATE TABLE pos_invoices;
+TRUNCATE TABLE souq_invoice_items;
+TRUNCATE TABLE souq_invoices;
 TRUNCATE TABLE sales_entry_items;
 TRUNCATE TABLE sales_entries;
 TRUNCATE TABLE sales_return_items;
