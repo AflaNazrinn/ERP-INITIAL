@@ -11991,7 +11991,7 @@ async function loadPurchaseLines(form, lines, toRow) {
 let PB_VAT_RATE = 5;                                // the VAT % a line gets when VAT is enabled: the company's (Create a Company)
 // The documents whose line prices and totals are always in OMR; the Currency field is the party's (supplier's or
 // customer's) currency, and the summary (and the PDF) also gives the Grand Total in it at the fixed SO_RATES_TO_OMR.
-const PRICES_IN_OMR = ['po', 'pe', 'se', 'qt', 'so', 'dn', 'ti', 'pos', 'souq', 'sr', 'prt', 'rp', 'prp'];
+const PRICES_IN_OMR = ['po', 'pe', 'se', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'sr', 'prt', 'rp', 'prp'];
 
 /* Line maths, the same as pb_totals() on the server. */
 function purchaseTotals(rows, kind, vatMode, discount, shipping) {
@@ -13618,101 +13618,109 @@ const dnForm = createSalesForm({
   },
 });
 
-/* Tax Invoice (Transaction Entry; its pages are called Proforma Invoice, its PDF Tax Invoice): an invoice to a customer, in the Transaction Entry teal. Document Title
+/* Tax Invoice (INV-0001) and Proforma Invoice (PI-0001), Transaction Entry › Invoice: the same page, each with its own
+   records. Neither moves stock; only a Tax Invoice is a sale (Sales Entry, the Stock Ledger's Corporate average).
+   An invoice to a customer, in the Transaction Entry teal. Document Title
    (Invoice; Quotation / Sales Order / Delivery Note open that form with what is entered here), Ref ID (a quotation,
    sales order or delivery note picked in its popup: its buyer, terms and lines are copied in), Customer PO Number,
    Purchase Category, Delivery Location, Payment Terms (a list) and, for Credit, Credit Period; lines with Delivery Term, Qty, Unit, Unit Price,
    VAT % and Total Price (VAT Enabled in OMR); the summary: Total Selling Price, Transportation Charge, VAT / Tax
    Total, Discount, Advance Payment, Grand Total. */
-const tiBase = () => byId('ti-currency-id').value || BASE_CURRENCY;
+function createInvoiceForm({ key, route, noun, api }) {
+  const $ = suffix => byId(`${key}-${suffix}`);
+  const base = () => $('currency-id').value || BASE_CURRENCY;
 
-// What is entered on the invoice, as a saved document's shape (for copyFrom into the form its Document Title opens).
-function tiAsDocument() {
-  const value = id => byId(id).value.trim();
-  const items = tiForm.page.rowsOf('items').map(row => {
-    const cell = field => pbCell(row, field)?.value.trim() ?? '';
+  // What is entered on the invoice, as a saved document's shape (for copyFrom into the form its Document Title opens).
+  function asDocument() {
+    const value = suffix => $(suffix).value.trim();
+    const items = form.page.rowsOf('items').map(row => {
+      const cell = field => pbCell(row, field)?.value.trim() ?? '';
+      return {
+        itemId: cell('itemId') || null, itemCode: cell('itemCode'), itemName: cell('itemName'), itemNameHtml: cell('itemNameHtml'),
+        brandId: cell('brandId') || null, brandName: cell('brandName'), uomId: cell('uomId') || null, unit: cell('unit'),
+        deliveryTerm: cell('deliveryTerm'), quantity: cell('quantity'), price: cell('price'), vatRate: cell('vatRate'),
+        discountPct: '0', discountAmount: '0', foc: false,
+      };
+    }).filter(line => line.itemId || line.itemName);
     return {
-      itemId: cell('itemId') || null, itemCode: cell('itemCode'), itemName: cell('itemName'), itemNameHtml: cell('itemNameHtml'),
-      brandId: cell('brandId') || null, brandName: cell('brandName'), uomId: cell('uomId') || null, unit: cell('unit'),
-      deliveryTerm: cell('deliveryTerm'), quantity: cell('quantity'), price: cell('price'), vatRate: cell('vatRate'),
-      discountPct: '0', discountAmount: '0', foc: false,
+      code: value('code') || 'this invoice', customerId: value('customer-id') || null, customerName: value('customer'),
+      contactName: value('contact'), contactNumber: value('contact-number'), currency: base(), deliveryLocation: value('location'),
+      paymentMode: value('payment'), creditPeriod: value('payment') === 'Credit' ? value('credit-period') : '', vatMode: 'exclude', discountAmount: value('discount'), shipping: value('shipping'),
+      customerPo: value('customer-po'), purchaseCategory: value('category'), items,
     };
-  }).filter(line => line.itemId || line.itemName);
-  return {
-    code: value('ti-code') || 'this invoice', customerId: value('ti-customer-id') || null, customerName: value('ti-customer'),
-    contactName: value('ti-contact'), contactNumber: value('ti-contact-number'), currency: tiBase(), deliveryLocation: value('ti-location'),
-    paymentMode: value('ti-payment'), creditPeriod: value('ti-payment') === 'Credit' ? value('ti-credit-period') : '', vatMode: 'exclude', discountAmount: value('ti-discount'), shipping: value('ti-shipping'),
-    customerPo: value('ti-customer-po'), purchaseCategory: value('ti-category'), items,
-  };
+  }
+
+  const form = createSalesForm({
+    key, route, noun, api, dateKey: 'invoiceDate', lookups: [],
+    template: 'pb-line-ti', defaultLocation: false,
+    onShow: () => openLookup($('customer')),          // a new invoice starts by picking the Buyer
+    // A sales order's lines carry no VAT: on the invoice they take VAT as usual (5% in OMR). A line's discount is kept
+    // (in the line's hidden cells), so the invoice totals what the document it came from does.
+    copyLine: values => ({ ...values, vatRate: pbNum(values.vatRate) === 0 && vatInBase(base()) ? PB_VAT_RATE.toFixed(2) : values.vatRate }),
+    fieldNodes: { documentTitle: `${key}-doc-title`, referenceNo: `${key}-reference`, quotationId: `${key}-reference`, salesOrderId: `${key}-reference`,
+      deliveryNoteId: `${key}-reference`, customerPo: `${key}-customer-po`, purchaseCategory: `${key}-category`, advancePayment: `${key}-advance` },
+    header: () => {
+      const [kind, id] = $('reference-id').value.split(':');
+      return {
+        documentTitle: 'Invoice', referenceNo: $('reference').value.trim(),
+        quotationId: kind === 'qt' ? id : null, salesOrderId: kind === 'so' ? id : null, deliveryNoteId: kind === 'dn' ? id : null,
+        customerPo: $('customer-po').value.trim(), purchaseCategory: $('category').value.trim(),
+        advancePayment: $('advance').value.trim() || '0',   // no Send For Approval on this screen: an edit keeps the saved status
+      };
+    },
+    check(errors) {
+      const amount = $('advance').value.trim();
+      if (amount !== '' && !/^\d{1,11}(\.\d{1,3})?$/.test(amount)) errors.push({ node: $('advance'), message: 'Enter an amount with up to 3 decimals.' });
+    },
+    afterRefresh() {
+      for (const label of $('form').querySelectorAll(`[data-${key}-base]`)) label.textContent = BASE_CURRENCY;   // PRICES_IN_OMR
+      $('vat-label').textContent = `VAT / Tax Total (${BASE_CURRENCY})`;
+      $('save-label').textContent = FORM_PAGES[`${route}/new`]?.isEditing?.() ? 'Update Invoice' : 'Save Invoice';
+    },
+    fill(doc) {
+      const kind = doc.deliveryNoteId ? 'dn' : doc.salesOrderId ? 'so' : doc.quotationId ? 'qt' : '';
+      const id = { dn: doc.deliveryNoteId, so: doc.salesOrderId, qt: doc.quotationId }[kind];
+      $('reference').value = doc.referenceNo || '';
+      $('reference-id').value = kind ? `${kind}:${id}` : '';
+      $('customer-po').value = doc.customerPo || '';
+      $('category').value = doc.purchaseCategory || '';
+      $('advance').value = pbMoney(pbNum(doc.advancePayment));
+    },
+    onReset() {
+      $('doc-title').value = 'Invoice';
+    },
+    init(form, sales) {
+      // A document picked in Ref ID: its buyer, terms and lines become the invoice's.
+      $('reference').addEventListener('input', async () => {
+        const [kind, id] = $('reference-id').value.split(':');
+        if (!id) return;
+        const api = { qt: 'quotations', so: 'sales-orders', dn: 'delivery-notes' }[kind];
+        try {
+          const doc = await apiRequest(`api/${api}.php?id=${id}`);
+          if (doc.customerPo && !$('customer-po').value.trim()) $('customer-po').value = doc.customerPo;
+          if (doc.purchaseCategory && !$('category').value.trim()) $('category').value = doc.purchaseCategory;
+          if (pbNum(doc.advancePayment) && !pbNum($('advance').value)) $('advance').value = pbMoney(pbNum(doc.advancePayment));
+          await sales.copyFrom(doc, form);
+        } catch (error) { showToast('The document could not be loaded', error.message, true); }
+      });
+      // Document Title: Quotation, Sales Order or Delivery Note opens that form with what is entered here.
+      $('doc-title').addEventListener('change', async () => {
+        const target = { Quotation: ['qt', qtForm, 'trade/quotation/new'], 'Sales Order': ['so', soForm, 'trade/sales-order/new'],
+          'Delivery Note': ['dn', dnForm, 'trade/delivery-note/new'] }[$('doc-title').value];
+        if (!target) return;
+        const doc = asDocument();
+        $('doc-title').value = 'Invoice';
+        location.hash = `#/${target[2]}`;
+        await new Promise(resolve => setTimeout(resolve, 150));          // the route opens the new, empty form
+        if (doc.customerId || doc.items.length) await SALES_HELPERS[target[0]].copyFrom(doc, target[1]);
+      });
+      $('advance').addEventListener('input', () => form.refresh());
+    },
+  });
+  return form;
 }
-
-const tiForm = createSalesForm({
-  key: 'ti', route: 'entry/tax-invoice', noun: 'Proforma Invoice', api: 'api/tax-invoices.php', dateKey: 'invoiceDate', lookups: [],
-  template: 'pb-line-ti', defaultLocation: false,
-  onShow: () => openLookup(byId('ti-customer')),          // a new invoice starts by picking the Buyer
-  // A sales order's lines carry no VAT: on the invoice they take VAT as usual (5% in OMR). A line's discount is kept
-  // (in the line's hidden cells), so the invoice totals what the document it came from does.
-  copyLine: values => ({ ...values, vatRate: pbNum(values.vatRate) === 0 && vatInBase(tiBase()) ? PB_VAT_RATE.toFixed(2) : values.vatRate }),
-  fieldNodes: { documentTitle: 'ti-doc-title', referenceNo: 'ti-reference', quotationId: 'ti-reference', salesOrderId: 'ti-reference',
-    deliveryNoteId: 'ti-reference', customerPo: 'ti-customer-po', purchaseCategory: 'ti-category', advancePayment: 'ti-advance' },
-  header: () => {
-    const [kind, id] = byId('ti-reference-id').value.split(':');
-    return {
-      documentTitle: 'Invoice', referenceNo: byId('ti-reference').value.trim(),
-      quotationId: kind === 'qt' ? id : null, salesOrderId: kind === 'so' ? id : null, deliveryNoteId: kind === 'dn' ? id : null,
-      customerPo: byId('ti-customer-po').value.trim(), purchaseCategory: byId('ti-category').value.trim(),
-      advancePayment: byId('ti-advance').value.trim() || '0',   // no Send For Approval on this screen: an edit keeps the saved status
-    };
-  },
-  check(errors) {
-    const amount = byId('ti-advance').value.trim();
-    if (amount !== '' && !/^\d{1,11}(\.\d{1,3})?$/.test(amount)) errors.push({ node: byId('ti-advance'), message: 'Enter an amount with up to 3 decimals.' });
-  },
-  afterRefresh() {
-    for (const label of byId('ti-form').querySelectorAll('[data-ti-base]')) label.textContent = BASE_CURRENCY;   // PRICES_IN_OMR
-    byId('ti-vat-label').textContent = `VAT / Tax Total (${BASE_CURRENCY})`;
-    byId('ti-save-label').textContent = FORM_PAGES['entry/tax-invoice/new']?.isEditing?.() ? 'Update Invoice' : 'Save Invoice';
-  },
-  fill(doc) {
-    const kind = doc.deliveryNoteId ? 'dn' : doc.salesOrderId ? 'so' : doc.quotationId ? 'qt' : '';
-    const id = { dn: doc.deliveryNoteId, so: doc.salesOrderId, qt: doc.quotationId }[kind];
-    byId('ti-reference').value = doc.referenceNo || '';
-    byId('ti-reference-id').value = kind ? `${kind}:${id}` : '';
-    byId('ti-customer-po').value = doc.customerPo || '';
-    byId('ti-category').value = doc.purchaseCategory || '';
-    byId('ti-advance').value = pbMoney(pbNum(doc.advancePayment));
-  },
-  onReset() {
-    byId('ti-doc-title').value = 'Invoice';
-  },
-  init(form, sales) {
-    // A document picked in Ref ID: its buyer, terms and lines become the invoice's.
-    byId('ti-reference').addEventListener('input', async () => {
-      const [kind, id] = byId('ti-reference-id').value.split(':');
-      if (!id) return;
-      const api = { qt: 'quotations', so: 'sales-orders', dn: 'delivery-notes' }[kind];
-      try {
-        const doc = await apiRequest(`api/${api}.php?id=${id}`);
-        if (doc.customerPo && !byId('ti-customer-po').value.trim()) byId('ti-customer-po').value = doc.customerPo;
-        if (doc.purchaseCategory && !byId('ti-category').value.trim()) byId('ti-category').value = doc.purchaseCategory;
-        if (pbNum(doc.advancePayment) && !pbNum(byId('ti-advance').value)) byId('ti-advance').value = pbMoney(pbNum(doc.advancePayment));
-        await sales.copyFrom(doc, form);
-      } catch (error) { showToast('The document could not be loaded', error.message, true); }
-    });
-    // Document Title: Quotation, Sales Order or Delivery Note opens that form with what is entered here.
-    byId('ti-doc-title').addEventListener('change', async () => {
-      const target = { Quotation: ['qt', qtForm, 'trade/quotation/new'], 'Sales Order': ['so', soForm, 'trade/sales-order/new'],
-        'Delivery Note': ['dn', dnForm, 'trade/delivery-note/new'] }[byId('ti-doc-title').value];
-      if (!target) return;
-      const doc = tiAsDocument();
-      byId('ti-doc-title').value = 'Invoice';
-      location.hash = `#/${target[2]}`;
-      await new Promise(resolve => setTimeout(resolve, 150));          // the route opens the new, empty form
-      if (doc.customerId || doc.items.length) await SALES_HELPERS[target[0]].copyFrom(doc, target[1]);
-    });
-    byId('ti-advance').addEventListener('input', () => form.refresh());
-  },
-});
+const piForm = createInvoiceForm({ key: 'pi', route: 'entry/proforma-invoice', noun: 'Proforma Invoice', api: 'api/proforma-invoices.php' });
+const tiForm = createInvoiceForm({ key: 'ti', route: 'entry/tax-invoice', noun: 'Tax Invoice', api: 'api/tax-invoices.php' });
 
 /* ---------- POS Invoice (Transaction Entry › Invoice › POS) ----------
    A counter sale (POS-2026-0001). Saving it takes the items out of the stock (the server's stock_ledger,
@@ -14490,9 +14498,9 @@ const rsvForm = createPurchaseForm({
      lists where it comes from.
      Selling Price = the Item master's, Stock Value = Available × Avg Buying Cost.
      Avg Selling Cost = what the item was really sold for in the Period, sales value ÷ quantity, kept apart for Shop
-     (POS Invoices), Souq (Souq Invoices) and Corporate (Proforma Invoices); – where it was not sold. Before VAT and
+     (POS Invoices), Souq (Souq Invoices) and Corporate (Tax Invoices); – where it was not sold. Before VAT and
      after discounts, free lines left out (stock_sales() on the server). It is the item's, the same at each of its
-     stock points: a Proforma Invoice has none. History shows the same for all months.
+     stock points: a Tax Invoice has none. A Proforma Invoice is not a sale. History shows the same for all months.
      Low Stock: at or under the item's minimum stock level (none set: a tenth of what was purchased).
    - Stock Movement Ledger: every movement, newest first.
    - Damaged Stock: every sales return and purchase return line (returns never change the stock on hand), with a
@@ -14595,7 +14603,7 @@ const STK_MOVE_FILTER = {
 const STK_CHANNELS = [
   { key: 'shop', label: 'Shop', from: 'POS Invoice' },
   { key: 'souq', label: 'Souq', from: 'Souq Invoice' },
-  { key: 'corporate', label: 'Corporate', from: 'Proforma Invoice' },
+  { key: 'corporate', label: 'Corporate', from: 'Tax Invoice' },
 ];
 function stkSelling(inScope = () => true) {
   const out = {};
@@ -16480,7 +16488,7 @@ const rpForm = createPurchaseForm({
   },
 });
 
-const PURCHASE_FORMS = [prForm, rfqForm, poForm, grnForm, qtForm, soForm, dnForm, tiForm, posForm, souqForm, peForm, seForm, srForm, rpForm, prtForm, prpForm, saForm, stForm, rsvForm];
+const PURCHASE_FORMS = [prForm, rfqForm, poForm, grnForm, qtForm, soForm, dnForm, piForm, tiForm, posForm, souqForm, peForm, seForm, srForm, rpForm, prtForm, prpForm, saForm, stForm, rsvForm];
 
 /* ---------- GRN line: rejection reason and Stock Transfer ----------
    Rejected is Received - Accepted; while it is more than 0 the line shows a Rejection Reason box under the item name.
@@ -16953,6 +16961,13 @@ const PB_DOC_FILTERS = {
     details: row => [row.customerName || 'No customer', [pbfItems(row), row.referenceNo && `Ref ${row.referenceNo}`, row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
   },
+  // Transaction Entry › Invoice › Proforma Invoice: the same.
+  pi: {
+    tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'Invoice', searchHint: 'customer, reference or creator',
+    parties: pbfCustomerOf, partyTab: 'Party', partyNoun: 'Customer', partyKinds: true, countryPick: true,
+    details: row => [row.customerName || 'No customer', [pbfItems(row), row.referenceNo && `Ref ${row.referenceNo}`, row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
+    employee: { key: 'createdBy', label: 'Created By' },
+  },
   // Transaction Entry › Invoice › POS: the Tax Invoice's filter. Employee: who made the sale.
   pos: {
     tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'POS', searchHint: 'customer, memo, counter or creator',
@@ -17255,8 +17270,9 @@ const dnList = salesList({
     detail({ key: 'vehicleNo', label: 'Vehicle #', group: 'Delivery & Payment' })],
 });
 
-const tiList = salesList({
-  key: 'ti', route: 'entry/tax-invoice', noun: 'Proforma Invoice', nouns: 'Proforma Invoices', api: 'api/tax-invoices.php', form: tiForm, lookups: [],
+// The Tax Invoice and Proforma Invoice lists: the same columns, details and import.
+const invoiceList = cfg => salesList({
+  ...cfg, lookups: [],
   idLabel: 'Invoice ID', referenceLabel: 'Ref ID', reference: r => r.referenceNo, dateKey: 'invoiceDate', dateHeader: 'invoice date',
   details: [detail({ key: 'status', label: 'Status', type: 'pill', group: 'Document' }),
     detail({ key: 'customerPo', label: 'Customer PO No.', group: 'Document' }),
@@ -17264,6 +17280,10 @@ const tiList = salesList({
     detail({ key: 'advancePayment', label: 'Advance Payment', type: 'mono', group: 'Delivery & Payment' })],
   fromApi: r => ({ advancePayment: pbAmount(r.advancePayment) }),
 });
+const piList = invoiceList({ key: 'pi', route: 'entry/proforma-invoice', noun: 'Proforma Invoice', nouns: 'Proforma Invoices',
+  api: 'api/proforma-invoices.php', form: piForm });
+const tiList = invoiceList({ key: 'ti', route: 'entry/tax-invoice', noun: 'Tax Invoice', nouns: 'Tax Invoices',
+  api: 'api/tax-invoices.php', form: tiForm });
 
 // A POS or souq sale's imported line: an Item master item (it leaves the stock); a blank price is its selling price.
 async function saleImportLine(line) {
@@ -17945,7 +17965,7 @@ function clearListFilter(list) {
    priced documents, returns and replacements (Total Refund / Price Difference are their grandTotal), and the stock
    adjustments and transfers (their value at unit cost; an adjustment's is the net difference, so it can be below 0).
    A stock reservation has no prices, so its list has no totals. */
-const LIST_TOTAL_KEYS = new Set(['po', 'grn', 'qt', 'so', 'dn', 'ti', 'pos', 'souq', 'pe', 'se', 'sr', 'rp', 'prt', 'prp', 'sa', 'st']);
+const LIST_TOTAL_KEYS = new Set(['po', 'grn', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'pe', 'se', 'sr', 'rp', 'prt', 'prp', 'sa', 'st']);
 const omrText = n => `${(Number.isFinite(n) ? n : 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} ${BASE_CURRENCY}`;
 
 /* Under every list, always: Export (the rows the list shows, every page of them, as CSV); with a filter on,
@@ -18468,7 +18488,7 @@ const rpList = purchaseList({
     vatRate: line.vatRate || '5', discountPct: '0' }),
 });
 
-const PURCHASE_LISTS = [prList, rfqList, poList, grnList, qtList, soList, dnList, tiList, posList, souqList, peList, seList, srList, rpList, prtList, prpList, saList, stList, rsvList];
+const PURCHASE_LISTS = [prList, rfqList, poList, grnList, qtList, soList, dnList, piList, tiList, posList, souqList, peList, seList, srList, rpList, prtList, prpList, saList, stList, rsvList];
 
 /* ---------- The company letterhead behind every printed page ----------
    The letterhead given on Create a Company (uploaded as a PNG / JPG / PDF, or generated) is printed as the whole
@@ -18614,10 +18634,10 @@ function letterheadBands(source, width, height) {
    details in a grid, the item table, Remarks & Notes beside the totals, then the signatory slots and the seal.
    Ticked "Include Signatory Slots" prints the signatory slots (name and title each); "Attach Seal" prints the company seal. */
 const PB_TITLES = { pr: 'Purchase Request', rfq: 'Request for Quotation', po: 'Purchase Order', grn: 'Goods Received Note',
-  qt: 'Quotation', so: 'Sales Order', dn: 'Delivery Note', ti: 'Tax Invoice', pos: 'POS Invoice', souq: 'Souq Invoice', pe: 'Purchase Invoice', se: 'Sales Invoice', sr: 'Sales Return',
+  qt: 'Quotation', so: 'Sales Order', dn: 'Delivery Note', pi: 'Proforma Invoice', ti: 'Tax Invoice', pos: 'POS Invoice', souq: 'Souq Invoice', pe: 'Purchase Invoice', se: 'Sales Invoice', sr: 'Sales Return',
   rp: 'Sales Replacement', prt: 'Purchase Return', prp: 'Purchase Replacement',
   sa: 'Stock Adjustment', st: 'Stock Transfer', rsv: 'Stock Reservation' };
-const SALES_KEYS = ['qt', 'so', 'dn', 'ti', 'pos', 'souq', 'se', 'sr', 'rp'];       // documents to a customer (Trade Management, Sales Entry)
+const SALES_KEYS = ['qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'se', 'sr', 'rp'];       // documents to a customer (Trade Management, Sales Entry)
 const SUPPLY_KEYS = ['sa', 'st', 'rsv'];                  // Supply Management documents (company and stock points, no supplier)
 let companyProfilePromise = null;
 function companyProfile() {
@@ -18627,11 +18647,11 @@ function companyProfile() {
 
 // Lays the document out in `sheet` (the preview page or the print sheet); resolves once its images have loaded.
 // supplier may be a promise; stillWanted() false (another supplier or document was picked meanwhile) leaves the sheet alone.
-/* A Purchase Order's PDF is in the supplier's currency, a Quotation's, Delivery Note's and Tax Invoice's in the customer's: the document is priced in
+/* A Purchase Order's PDF is in the supplier's currency, a Quotation's, Delivery Note's, Proforma Invoice's and Tax Invoice's in the customer's: the document is priced in
    OMR (PRICES_IN_OMR) and its prices, line totals and totals are converted at the fixed SO_RATES_TO_OMR, with no OMR
    figures printed. The form's summary keeps the OMR Grand Total. A document in OMR, or in a currency without a rate,
    prints as it is (in OMR). */
-const PARTY_CURRENCY_PDF = ['po', 'qt', 'dn', 'ti'];
+const PARTY_CURRENCY_PDF = ['po', 'qt', 'dn', 'pi', 'ti'];
 function inPartyCurrency(spec, doc) {
   const currency = String(doc.currency || BASE_CURRENCY).toUpperCase();
   const rate = rateToBase(currency);
@@ -18889,6 +18909,11 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
       meta: [['Invoice No', doc.code], ['Date', pbDate(doc.invoiceDate)], ['Customer PO No', doc.customerPo], ['Ref ID', doc.referenceNo],
         ['Purchase Category', doc.purchaseCategory], ...terms],
     }),
+    pi: () => ({
+      party: buyer(),
+      meta: [['Invoice No', doc.code], ['Date', pbDate(doc.invoiceDate)], ['Customer PO No', doc.customerPo], ['Ref ID', doc.referenceNo],
+        ['Purchase Category', doc.purchaseCategory], ...terms],
+    }),
     pos: () => ({
       party: buyer(),
       meta: [['Invoice No', doc.code], ['Date', pbDate(doc.invoiceDate)], ['Reference / Memo', doc.referenceNo], ['Counter', doc.warehouseName],
@@ -18991,7 +19016,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     // A sales order: no discount column, and VAT only on a proforma invoice (the buying side is never printed).
     so: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit],
       [`Unit Price (${doc.inPartyCurrency ? doc.currency : BASE_CURRENCY})`, 'num', l => pbAmount(l.price)],
-      ...(proforma || ['ti', 'pos', 'souq'].includes(spec.key) ? [['VAT (%)', 'num', l => pbNum(l.vatRate).toFixed(2)]] : []), ['Total Price', 'num total', l => pbAmount(l.lineTotal)]],
+      ...(proforma || ['pi', 'ti', 'pos', 'souq'].includes(spec.key) ? [['VAT (%)', 'num', l => pbNum(l.vatRate).toFixed(2)]] : []), ['Total Price', 'num total', l => pbAmount(l.lineTotal)]],
     // A purchase entry: quantity × rate, no VAT or line discount.
     pe: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit],
       [`Price (${BASE_CURRENCY})`, 'num', l => pbAmount(l.price)], ['Line Total', 'num total', l => pbAmount(l.lineTotal)]],
@@ -19020,7 +19045,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     st: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'center', l => l.unit], ['Unit Cost', 'num', l => pbAmount(l.unitCost)],
       ['Total', 'num total', l => pbAmount(pbNum(l.quantity) * pbNum(l.unitCost))]],
     rsv: [['Reserved Qty', 'num', l => qty(l.quantity)], ['Unit', 'center', l => l.unit]],
-    }[SUPPLY_KEYS.includes(spec.key) ? spec.key : ['so', 'ti', 'pos', 'souq'].includes(spec.key) ? 'so' : spec.key === 'pe' || spec.key === 'se' ? 'pe' : ['sr', 'rp', 'prt', 'prp'].includes(spec.key) ? spec.key : spec.kind],
+    }[SUPPLY_KEYS.includes(spec.key) ? spec.key : ['so', 'pi', 'ti', 'pos', 'souq'].includes(spec.key) ? 'so' : spec.key === 'pe' || spec.key === 'se' ? 'pe' : ['sr', 'rp', 'prt', 'prp'].includes(spec.key) ? spec.key : spec.kind],
   ];
   const cellClass = kind => kind.split(' ').map(part => `ps-c-${part}`).join(' ');
 
@@ -19132,7 +19157,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   parts.push(box);
 
   parts.push(el('div', 'ps-section-title', { pr: 'Requested Items', rfq: 'Requested Items', po: 'Ordered Items', grn: 'Received & Accepted Items',
-    qt: 'Quoted Items', so: 'Ordered Items', dn: 'Delivered Items', ti: 'Invoiced Items', pe: 'Ordered Items', se: 'Sold Items', sr: 'Returned Items', prt: 'Returned Items', prp: 'Replacement Items',
+    qt: 'Quoted Items', so: 'Ordered Items', dn: 'Delivered Items', pi: 'Invoiced Items', ti: 'Invoiced Items', pe: 'Ordered Items', se: 'Sold Items', sr: 'Returned Items', prt: 'Returned Items', prp: 'Replacement Items',
     sa: 'Adjusted Items', st: 'Transferred Items', rsv: 'Reserved Items' }[spec.key]));
   const table = el('table', `ps-table ps-table-${spec.kind}${noPrices ? ' ps-table-noprices' : ''}${spec.key === 'po' ? ' ps-table-pdoc' : ''}`);
   const thead = el('thead');
@@ -19256,13 +19281,13 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     for (const [label, value, strong] of [[grn ? 'Subtotal (Accepted Net)' : 'Subtotal (Net)', doc.subtotal],
       [doc.vatMode === 'exclude' ? 'Total VAT / Tax' : 'VAT (included)', doc.vatAmount],
       ['Discount', doc.discountAmount],
-      [grn ? 'Shipping / Freight' : ({ qt: 'Delivery Charge', so: 'Transportation Charge', dn: 'Delivery Charge', ti: 'Transportation Charge', pos: 'Transportation Charge', souq: 'Transportation Charge' }[spec.key] || 'Shipping'), doc.shipping],
+      [grn ? 'Shipping / Freight' : ({ qt: 'Delivery Charge', so: 'Transportation Charge', dn: 'Delivery Charge', pi: 'Transportation Charge', ti: 'Transportation Charge', pos: 'Transportation Charge', souq: 'Transportation Charge' }[spec.key] || 'Shipping'), doc.shipping],
       ...(spec.key === 'qt' ? [['Round Off', doc.roundOff]] : []),          // left out when 0
       ...(spec.key === 'sr' ? [['Restocking Fee', doc.restockingFee]] : []),  // left out when 0
       ...(spec.key === 'prt' ? [['Supplier Deduction', doc.supplierDeduction]] : []),
       [{ sr: 'Total Refund', prt: 'Total Return Amount' }[spec.key] || 'Grand Total', doc.grandTotal, true],
       // A sales order's advance (left out when none) and what is still due.
-      ...(['so', 'ti', 'souq'].includes(spec.key) && pbNum(doc.advancePayment) ? [['Advance Payment', doc.advancePayment], ['Balance Due', pbNum(doc.grandTotal) - pbNum(doc.advancePayment)]] : []),
+      ...(['so', 'pi', 'ti', 'souq'].includes(spec.key) && pbNum(doc.advancePayment) ? [['Advance Payment', doc.advancePayment], ['Balance Due', pbNum(doc.grandTotal) - pbNum(doc.advancePayment)]] : []),
       // A POS invoice: what was paid, the change given and (on credit) what is still due; each left out when none.
       ...(spec.key === 'pos' ? [['Advance Payment', doc.advancePayment], ['Amount Received', doc.amountReceived], ['Change Due', doc.changeDue], ['Balance Due', doc.balanceDue]] : [])]) {
       if (!strong && !pbNum(value) && !label.startsWith('Subtotal') && !label.includes('VAT')) continue;   // a zero discount / shipping is left out

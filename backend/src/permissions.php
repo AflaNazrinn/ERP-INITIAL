@@ -48,6 +48,7 @@ const PERMISSION_MODULES = [
         ['key' => 'delivery-note', 'name' => 'Delivery Note'],
     ]],
     ['key' => 'entry', 'name' => 'Transaction Entry', 'subs' => [
+        ['key' => 'proforma-invoice', 'name' => 'Proforma Invoice'],
         ['key' => 'tax-invoice', 'name' => 'Tax Invoice'],
         ['key' => 'pos', 'name' => 'POS Invoice'],
         ['key' => 'souq', 'name' => 'Souq Invoice'],
@@ -94,6 +95,7 @@ const PERMISSION_ENDPOINTS = [
     'quotations'            => 'trade/quotation',
     'sales-orders'          => 'trade/sales-order',
     'delivery-notes'        => 'trade/delivery-note',
+    'proforma-invoices'     => 'entry/proforma-invoice',
     'tax-invoices'          => 'entry/tax-invoice',
     'pos-invoices'          => 'entry/pos',
     'souq-invoices'         => 'entry/souq',

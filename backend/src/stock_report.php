@@ -381,10 +381,10 @@ function stock_check_not_negative(array $before, array $after): void
 
 /*
  * What each item was sold for, from the three kinds of invoice: shop (POS invoices), souq (Souq invoices) and
- * corporate (Proforma Invoices, saved as tax invoices: billing only, so they are not in the ledger). One row per
+ * corporate (tax invoices: billing only, so they are not in the ledger). One row per
  * invoice line of an Item master item. Its value is before VAT, after the line's discount and its share of the
  * invoice's (as pb_totals()), in the company's base currency: every invoice is priced in it, whatever the customer's
- * currency. Free lines are left out. Quotations, orders, delivery notes and sales entries are not sales prices here.
+ * currency. Free lines are left out. Quotations, orders, proforma invoices, delivery notes and sales entries are not sales prices here.
  */
 const STK_SALES = [
     'shop' => ['pos_invoices', 'pos_invoice_items', 'pos_invoice_id', 'pos_date'],

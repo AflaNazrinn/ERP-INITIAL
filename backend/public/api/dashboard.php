@@ -139,6 +139,7 @@ $sources = [
     ['quotations', 'qt_code', "'Quotation to a customer'", 'Quotation', 'Trade', 'salesman'],
     ['sales_orders', 'so_code', "CONCAT(document_title, ', ', status)", 'Sales Order', 'Trade', 'salesman'],
     ['delivery_notes', 'dn_code', "'Goods delivered'", 'Delivery Note', 'Trade', 'salesman'],
+    ['proforma_invoices', 'pi_code', 'document_title', 'Proforma Invoice', 'Transaction Entry', 'salesman'],
     ['tax_invoices', 'ti_code', 'document_title', 'Tax Invoice', 'Transaction Entry', 'salesman'],
     ['pos_invoices', 'pos_code', 'customer_name', 'POS Invoice', 'Transaction Entry', 'salesman'],
     ['souq_invoices', 'souq_code', 'document_title', 'Souq Invoice', 'Transaction Entry', 'salesman'],

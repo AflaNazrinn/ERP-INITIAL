@@ -176,6 +176,7 @@ const MASTER_UNIQUE = [
     'quotations'         => ['quotations', 'qt_code', null, null, 'quotation'],
     'sales-orders'       => ['sales_orders', 'so_code', null, null, 'sales order'],
     'delivery-notes'     => ['delivery_notes', 'dn_code', null, null, 'delivery note'],
+    'proforma-invoices'  => ['proforma_invoices', 'pi_code', null, null, 'proforma invoice'],
     'tax-invoices'       => ['tax_invoices', 'ti_code', null, null, 'tax invoice'],
     'pos-invoices'       => ['pos_invoices', 'pos_code', null, null, 'POS invoice'],
     'souq-invoices'      => ['souq_invoices', 'souq_code', null, null, 'souq invoice'],

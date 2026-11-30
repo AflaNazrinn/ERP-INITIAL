@@ -19,6 +19,8 @@ require_once __DIR__ . '/stock_report.php';      // stock_safe_transaction(): st
  *   tax invoice    (Transaction Entry, INV-0001) document title, Ref ID (the quotation, sales order or delivery note it
  *                  came from), customer PO no, purchase category, free-text payment terms, advance payment and
  *                  Send For Approval (instantly approves it)
+ *   proforma       (Transaction Entry › Invoice › Proforma Invoice, PI-0001) as a tax invoice, with its own records. It is
+ *   invoice        no sale: sales entries and the Stock Ledger's average selling cost use tax invoices only.
  *   POS invoice    (Transaction Entry › Invoice › POS, POS-2026-0001) a counter sale: document title, a memo, the
  *                  counter's stock point (its items leave it when saved, stock_ledger; optional: else each leaves its own), a customer or a
  *                  walk-in, advance payment, the amount received and the change (worked out here). Item master items
@@ -37,6 +39,8 @@ const SB_DOCS = [
         'stem' => 'DN-', 'noun' => 'Delivery note', 'dateKey' => 'deliveryNoteDate', 'dateLabel' => 'Delivery note date'],
     'ti' => ['table' => 'tax_invoices', 'items' => 'tax_invoice_items', 'owner' => 'tax_invoice_id', 'code' => 'ti_code', 'date' => 'ti_date',
         'stem' => 'INV-', 'noun' => 'Tax invoice', 'dateKey' => 'invoiceDate', 'dateLabel' => 'Invoice date'],
+    'pi' => ['table' => 'proforma_invoices', 'items' => 'proforma_invoice_items', 'owner' => 'proforma_invoice_id', 'code' => 'pi_code',
+        'date' => 'pi_date', 'stem' => 'PI-', 'noun' => 'Proforma invoice', 'dateKey' => 'invoiceDate', 'dateLabel' => 'Invoice date'],
     'pos' => ['table' => 'pos_invoices', 'items' => 'pos_invoice_items', 'owner' => 'pos_invoice_id', 'code' => 'pos_code', 'date' => 'pos_date',
         'stem' => 'POS-', 'noun' => 'POS invoice', 'dateKey' => 'invoiceDate', 'dateLabel' => 'Invoice date'],
     'souq' => ['table' => 'souq_invoices', 'items' => 'souq_invoice_items', 'owner' => 'souq_invoice_id', 'code' => 'souq_code', 'date' => 'souq_date',
@@ -53,15 +57,17 @@ const SB_EXTRA_KEYS = [
     'dn' => ['deliveryNoteDate', 'referenceNo', 'salesOrderId', 'quotationId', 'customerPo', 'carrier', 'vehicleNo'],
     'ti' => ['invoiceDate', 'documentTitle', 'referenceNo', 'quotationId', 'salesOrderId', 'deliveryNoteId', 'customerPo',
         'purchaseCategory', 'advancePayment', 'sendForApproval'],
+    'pi' => ['invoiceDate', 'documentTitle', 'referenceNo', 'quotationId', 'salesOrderId', 'deliveryNoteId', 'customerPo',
+        'purchaseCategory', 'advancePayment', 'sendForApproval'],
     'pos' => ['invoiceDate', 'documentTitle', 'referenceNo', 'warehouseId', 'advancePayment', 'amountReceived'],
     'souq' => ['invoiceDate', 'dueDate', 'documentTitle', 'customerContact', 'warehouseId', 'advancePayment'],
 ];
 
 /*
  * Who made a sales document, for the list Filters' Employee: its own salesman, else the Created By of the document it
- * came from. Sales orders and tax invoices have no salesman field, so theirs comes from their source:
- * sales order → its quotation; tax invoice → its delivery note, else its sales order, else its quotation.
- * $kind 'qt', 'so', 'dn' or 'ti'; '' when there is none.
+ * came from. Sales orders and tax / proforma invoices have no salesman field, so theirs comes from their source:
+ * sales order → its quotation; tax / proforma invoice → its delivery note, else its sales order, else its quotation.
+ * $kind 'qt', 'so', 'dn', 'ti' or 'pi'; '' when there is none.
  */
 function sb_creator(string $kind, ?int $id): string
 {
@@ -76,8 +82,8 @@ function sb_creator(string $kind, ?int $id): string
     if (trim((string) $row['salesman']) !== '') {
         return (string) $row['salesman'];
     }
-    $sources = ['qt' => [], 'dn' => [], 'so' => [['qt', 'quotation_id']],
-        'ti' => [['dn', 'delivery_note_id'], ['so', 'sales_order_id'], ['qt', 'quotation_id']]][$kind];
+    $invoice = [['dn', 'delivery_note_id'], ['so', 'sales_order_id'], ['qt', 'quotation_id']];
+    $sources = ['qt' => [], 'dn' => [], 'so' => [['qt', 'quotation_id']], 'ti' => $invoice, 'pi' => $invoice][$kind];
     foreach ($sources as [$source, $column]) {
         $name = sb_creator($source, $row[$column] === null ? null : (int) $row[$column]);
         if ($name !== '') {
@@ -127,7 +133,7 @@ function sb_format(string $kind, array $row): array
             'totalBuying' => $row['total_buying'], 'totalProfit' => $row['total_profit'],
             'profitPercent' => (float) $row['subtotal'] > 0 ? number_format((float) $row['total_profit'] / (float) $row['subtotal'] * 100, 2, '.', '') : '0.00',
             'sendForApproval' => (bool) $row['send_for_approval'], 'status' => $row['status']];
-    } elseif ($kind === 'ti') {
+    } elseif (in_array($kind, SB_INVOICES, true)) {
         $code = static fn (string $table, string $column, $id) => $id === null ? '' : (string) query("SELECT `$column` FROM `$table` WHERE id = ?", [$id])->fetchColumn();
         $qt = $code('quotations', 'qt_code', $row['quotation_id']);
         $so = $code('sales_orders', 'so_code', $row['sales_order_id']);
@@ -137,7 +143,7 @@ function sb_format(string $kind, array $row): array
         // salesman, else its quotation's), else the quotation.
         $doc['vatEnabled'] = pb_vat_enabled($d['items'], $d['owner'], (int) $row['id']);
         $doc['discountPct'] = pb_discount_pct($d['items'], $d['owner'], (int) $row['id'], 'CASE WHEN foc = 1 THEN 0 ELSE quantity * price END', $row);
-        $doc['createdBy'] = sb_creator('ti', (int) $row['id']);
+        $doc['createdBy'] = sb_creator($kind, (int) $row['id']);
         $doc += ['documentTitle' => $row['document_title'],
             'referenceNo' => $row['reference_no'] !== '' ? $row['reference_no'] : ($dn !== '' ? $dn : ($so !== '' ? $so : $qt)),
             'quotationId' => $row['quotation_id'] === null ? null : (int) $row['quotation_id'], 'quotationCode' => $qt,
@@ -267,7 +273,7 @@ function sb_save(string $kind, array $data, ?int $id = null): array
         if ($v['document_title'] !== 'Sales Order' || $v['supplier_mode'] === 'multi') {
             $v['supplier_id'] = null;
         }
-    } elseif ($kind === 'ti') {
+    } elseif (in_array($kind, SB_INVOICES, true)) {
         $v += [
             'document_title' => $in->choice('documentTitle', 'Document title', SB_INVOICE_TITLES, 'Invoice'),
             'reference_no' => $in->text('referenceNo', 'Ref ID', 60),
@@ -398,9 +404,10 @@ function sb_save(string $kind, array $data, ?int $id = null): array
 }
 
 const SB_ORDER_TITLES = ['Sales Order', 'Proforma Invoice'];
-const SB_LINE_KINDS = ['qt' => 'sales', 'so' => 'salesorder', 'dn' => 'deliverynote', 'ti' => 'sales', 'pos' => 'sales', 'souq' => 'sales'];
+const SB_LINE_KINDS = ['qt' => 'sales', 'so' => 'salesorder', 'dn' => 'deliverynote', 'pi' => 'sales', 'ti' => 'sales', 'pos' => 'sales', 'souq' => 'sales'];
 /* The kinds whose Payment Terms are free text ("50% Advance, 50% on Delivery"); the others pick a payment mode. */
-const SB_FREE_TERMS = ['qt' => false, 'so' => true, 'dn' => false, 'ti' => true, 'pos' => true, 'souq' => true];   // SB_POS_TERMS, SB_SOUQ_TERMS
+const SB_FREE_TERMS = ['qt' => false, 'so' => true, 'dn' => false, 'pi' => true, 'ti' => true, 'pos' => true, 'souq' => true];   // SB_POS_TERMS, SB_SOUQ_TERMS
+const SB_INVOICES = ['pi', 'ti'];                  // the same fields and rules
 const SB_INVOICE_TITLES = ['Invoice'];
 
 /* The sales that take their items out of stock when saved: numbered by year, Item master items only. */
@@ -518,7 +525,7 @@ function sb_serve(string $kind): void
     // used, newest first, once each (the lines' Delivery Term suggests them as it is typed).
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['deliveryTerms'])) {
         $terms = [];
-        foreach (['quotation_items', 'sales_order_items', 'delivery_note_items', 'tax_invoice_items', 'pos_invoice_items', 'souq_invoice_items'] as $table) {
+        foreach (['quotation_items', 'sales_order_items', 'delivery_note_items', 'proforma_invoice_items', 'tax_invoice_items', 'pos_invoice_items', 'souq_invoice_items'] as $table) {
             try {
                 foreach (query("SELECT delivery_term AS term, MAX(id) AS last FROM $table WHERE delivery_term <> '' GROUP BY delivery_term")->fetchAll() as $row) {
                     $key = mb_strtoupper(trim((string) $row['term']));

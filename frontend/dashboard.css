@@ -2302,7 +2302,7 @@ body:is([data-page="qt"], [data-page="so"], [data-page="dn"], [data-page="qt-lis
 /* ---------- Transaction Entry pages (Tax Invoice, Purchase Entry; forms and lists) ----------
    The Trade Management layout in the Transaction Entry teal (its Quick Menu colour, #0e7490). */
 .fp-theme-entry,
-body:is([data-page="ti"], [data-page="ti-list"], [data-page="pos"], [data-page="pos-list"], [data-page="souq"], [data-page="souq-list"], [data-page="pe"], [data-page="pe-list"], [data-page="se"], [data-page="se-list"]) {
+body:is([data-page="pi"], [data-page="pi-list"], [data-page="ti"], [data-page="ti-list"], [data-page="pos"], [data-page="pos-list"], [data-page="souq"], [data-page="souq-list"], [data-page="pe"], [data-page="pe-list"], [data-page="se"], [data-page="se-list"]) {
   --accent: #0e7490;
   --accent-hover: #155e75;
   --accent-bar: #0891b2;
@@ -2750,26 +2750,26 @@ input::-webkit-contacts-auto-fill-button {
 :is(body[data-page="qt"], body[data-page="so"], body[data-page="dn"]) .qs .ml-btn-green { background: #2563eb; }
 :is(body[data-page="qt"], body[data-page="so"], body[data-page="dn"]) .qs .ml-btn-green:hover { background: #1d4ed8; }
 /* The same popups on the Tax Invoice, in the Transaction Entry teal. */
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp {
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp {
   --tone-green-bg: #ecfeff; --tone-green-line: #a5f3fc; --tone-green-ink: #155e75;
 }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-icon { background: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-card-title { border-left-color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-name { border-color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-name:not([readonly]) { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .15); }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-name:focus-visible { box-shadow: 0 0 0 3px rgba(8, 145, 178, .2); }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-mini:hover { border-color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-mini[aria-pressed="true"] { background: #0891b2; border-color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-mode > span { color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-editor { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .12); }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-tool:hover { border-color: #0891b2; background: #ecfeff; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-tool:focus { border-color: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-unit-input:focus { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .2); background: #ecfeff; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-rich:focus { background: #f5feff; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp .ml-btn-green { background: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp .ml-btn-green:hover { background: #0e7490; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .qs .ml-btn-green { background: #0891b2; }
-:is(body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .qs .ml-btn-green:hover { background: #0e7490; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-icon { background: #0891b2; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-card-title { border-left-color: #0891b2; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-name { border-color: #0891b2; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-name:not([readonly]) { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .15); }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-name:focus-visible { box-shadow: 0 0 0 3px rgba(8, 145, 178, .2); }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-mini:hover { border-color: #0891b2; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-mini[aria-pressed="true"] { background: #0891b2; border-color: #0891b2; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-mode > span { color: #0891b2; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-editor { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .12); }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-tool:hover { border-color: #0891b2; background: #ecfeff; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-tool:focus { border-color: #0891b2; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-unit-input:focus { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .2); background: #ecfeff; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp-rich:focus { background: #f5feff; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp .ml-btn-green { background: #0891b2; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .idp .ml-btn-green:hover { background: #0e7490; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .qs .ml-btn-green { background: #0891b2; }
+:is(body[data-page="pi"], body[data-page="ti"], body[data-page="pos"], body[data-page="souq"], body[data-page="pe"], body[data-page="se"]) .qs .ml-btn-green:hover { background: #0e7490; }
 /* The same popups on the Supply Management pages (Stock Adjustment, Transfer, Reservation), in their orange. */
 :is(body[data-page="sa"], body[data-page="st"], body[data-page="rsv"]) .idp {
   --tone-green-bg: #fff7ed; --tone-green-line: #fed7aa; --tone-green-ink: #9a3412;
