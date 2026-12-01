@@ -25,14 +25,25 @@ const PB_CERTIFICATIONS = ['N/A', 'Pressure Test', 'COC Certificate', 'MTC Certi
 const PB_CURRENCIES = ['OMR', 'AED', 'SAR', 'QAR', 'KWD', 'BHD', 'USD', 'EUR', 'INR', 'GBP', 'PKR', 'EGP', 'JOD', 'TRY', 'CNY', 'JPY', 'KRW'];
 const PB_VAT_MODES = ['include', 'exclude'];
 
-/* The next document number: PR000001, RFQ000001, PO-0001, GRN000001. Call inside the insert's transaction. */
+/*
+ * The next document number: PR000001, RFQ000001, PO-0001, GRN000001. Call inside the insert's transaction.
+ * It follows the series' own numbers (the stem, then digits only), those of exactly $digits digits first: a number an
+ * import kept from another program (QUO-946182, see import_document_code()) does not move the series on, so the next
+ * quotation is still QUO-0118. Past the last of $digits digits (QUO-9999), the longest number goes on (QUO-10000).
+ */
 function pb_next_code(string $table, string $column, string $stem, int $digits): string
 {
-    $last = query(
-        "SELECT `$column` FROM `$table` WHERE `$column` LIKE ? ORDER BY LENGTH(`$column`) DESC, `$column` DESC LIMIT 1 FOR UPDATE",
-        [addcslashes($stem, '%_\\') . '%']
-    )->fetchColumn();
+    $numbered = "`$column` LIKE ? AND SUBSTRING(`$column`, ?) REGEXP '^[0-9]+$'";
+    $like = addcslashes($stem, '%_\\');
+    $from = strlen($stem) + 1;
+    $last = query("SELECT `$column` FROM `$table` WHERE $numbered ORDER BY `$column` DESC LIMIT 1 FOR UPDATE",
+        [$like . str_repeat('_', $digits), $from])->fetchColumn();
     $number = $last === false ? 1 : ((int) substr((string) $last, strlen($stem))) + 1;
+    if ($number >= 10 ** $digits) {
+        $last = query("SELECT `$column` FROM `$table` WHERE $numbered ORDER BY LENGTH(`$column`) DESC, `$column` DESC LIMIT 1 FOR UPDATE",
+            [$like . '%', $from])->fetchColumn();
+        $number = ((int) substr((string) $last, strlen($stem))) + 1;
+    }
     return $stem . str_pad((string) $number, $digits, '0', STR_PAD_LEFT);
 }
 
@@ -204,7 +215,7 @@ function pb_read_lines(Input $in, string $kind): array
     foreach ($in->rows('items') as $index => $raw) {
         $r = new Input($raw);
         $itemId = $r->id('itemId', 'item', 'items');
-        $name = $r->text('itemName', 'Item name', 200);
+        $name = $r->text('itemName', 'Item name', 500);   // a typed line's description (an Item master name is at most 200)
         if ($itemId === null && $name === '' && trim((string) ($raw['itemCode'] ?? '')) === '') {
             continue;   // blank row
         }
@@ -582,14 +593,19 @@ function purchase_request_delete(int $id): void
     delete_row('purchase_requests', $id, 'Purchase request not found.');
 }
 
-/* Inserts (with the next code) or updates a header row; returns its id. */
+/* Inserts (with the next code, or the number an import keeps, and the signed-in user as its maker) or updates a
+   header row; returns its id. */
 function pb_write_header(string $table, string $codeColumn, ?int $id, array $values, callable $nextCode): int
 {
     if ($id === null) {
-        $values = [$codeColumn => $nextCode()] + $values;
+        $kept = import_document_code();
+        import_document_code(null);              // this document's only: never a second one its save makes
+        $values = [$codeColumn => $kept ?? $nextCode()] + $values;
         $names = implode(', ', array_map(static fn ($c) => "`$c`", array_keys($values)));
         query("INSERT INTO `$table` ($names) VALUES (" . implode(', ', array_fill(0, count($values), '?')) . ')', array_values($values));
-        return (int) db()->lastInsertId();
+        $id = (int) db()->lastInsertId();
+        record_creator($table, $id);
+        return $id;
     }
     $sets = implode(', ', array_map(static fn ($c) => "`$c` = ?", array_keys($values)));
     query("UPDATE `$table` SET $sets WHERE id = ?", [...array_values($values), $id]);

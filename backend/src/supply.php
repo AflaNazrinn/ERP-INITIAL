@@ -83,7 +83,7 @@ function sm_read_lines(Input $in, array $extras, bool $zeroQty, string $qtyLabel
     foreach ($in->rows('items') as $index => $raw) {
         $r = new Input($raw);
         $itemId = $r->id('itemId', 'item', 'items');
-        $name = $r->text('itemName', 'Item name', 200);
+        $name = $r->text('itemName', 'Item name', 500);   // a typed line's description (an Item master name is at most 200)
         if ($itemId === null && $name === '' && trim((string) ($raw['itemCode'] ?? '')) === '') {
             continue;
         }
@@ -269,11 +269,7 @@ function stock_adjustment_save(array $data, ?int $id = null): array
     $v += ['adjustment_type' => $up && $down ? 'Mixed' : ($up ? 'Increase' : ($down ? 'Decrease' : '')),
         'net_quantity' => number_format($net, 3, '.', ''), 'total_value' => pb_money($value)];
     $id = stock_safe_transaction(static function () use ($id, $v, $lines): int {
-        $new = $id === null;
         $id = pb_write_header('stock_adjustments', 'sa_code', $id, $v, 'stock_adjustment_next_code');
-        if ($new) {
-            rr_record_creator('stock_adjustments', $id);   // who made it (Filter › Employee)
-        }
         sm_save_lines('stock_adjustment_items', 'stock_adjustment_id', $id, $lines, SA_EXTRAS);
         return $id;
     });
@@ -366,11 +362,7 @@ function stock_transfer_save(array $data, ?int $id = null): array
     }
     $v['grand_total'] = pb_money($total);
     $id = stock_safe_transaction(static function () use ($id, $v, $lines): int {
-        $new = $id === null;
         $id = pb_write_header('stock_transfers', 'st_code', $id, $v, 'stock_transfer_next_code');
-        if ($new) {
-            rr_record_creator('stock_transfers', $id);   // who made it (Filter › Employee)
-        }
         sm_save_lines('stock_transfer_items', 'stock_transfer_id', $id, $lines, ST_EXTRAS);
         return $id;
     });
@@ -457,11 +449,7 @@ function stock_reservation_save(array $data, ?int $id = null): array
     $lines = sm_read_lines($in, [], false, 'Reserved quantity');
     $in->done();
     $id = transaction(static function () use ($id, $v, $lines): int {
-        $new = $id === null;
         $id = pb_write_header('stock_reservations', 'sr_code', $id, $v, 'stock_reservation_next_code');
-        if ($new) {
-            rr_record_creator('stock_reservations', $id);   // who made it (Filter › Employee)
-        }
         sm_save_lines('stock_reservation_items', 'stock_reservation_id', $id, $lines, []);
         return $id;
     });

@@ -185,11 +185,7 @@ function sales_replacement_save(array $data, ?int $id = null): array
         'discount_amount' => pb_money($discount), 'handling_charge' => pb_money($handling),
         'grand_total' => pb_money($difference - $discount + $handling)];
     $id = stock_safe_transaction(static function () use ($id, $v, $lines): int {
-        $new = $id === null;
         $id = pb_write_header('sales_replacements', 'srp_code', $id, $v, 'sales_replacement_next_code');
-        if ($new) {
-            rr_record_creator('sales_replacements', $id);   // who made it (Filter › Employee)
-        }
         pb_save_lines('sales_replacement_items', 'sales_replacement_id', $id, 'po', $lines);
         foreach ($lines as $order => $line) {
             query('UPDATE sales_replacement_items SET sold_qty = ?, item_condition = ?, old_price = ?, replacement_item_id = ?,
