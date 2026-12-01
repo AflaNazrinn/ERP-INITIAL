@@ -24,6 +24,7 @@ function supplier_format(array $row): array
         'currency'       => $row['currency'],
         'address'        => $row['address'],
         'taxRegNo'       => $row['tax_reg_no'],
+        'crNo'           => $row['cr_no'] ?? '',
         'ownerDetails'   => $row['owner_details'],
         'contactPerson'  => $row['contact_person'],
         'phone'          => $row['phone'],
@@ -76,7 +77,7 @@ function supplier_input(array $s): array
 {
     return [
         'supplierName' => $s['name'], 'accountHead' => $s['accountHead'], 'organizationName' => $s['organizationName'], 'address' => $s['address'], 'country' => $s['country'], 'city' => $s['city'], 'zipCode' => $s['zipCode'], 'currency' => $s['currency'],
-        'taxRegNo' => $s['taxRegNo'], 'remarks' => $s['remarks'], 'ownerDetails' => $s['ownerDetails'], 'phone' => $s['phone'],
+        'taxRegNo' => $s['taxRegNo'], 'crNo' => $s['crNo'], 'remarks' => $s['remarks'], 'ownerDetails' => $s['ownerDetails'], 'phone' => $s['phone'],
         'telephone' => $s['telephone'], 'email' => $s['email'], 'debitLimit' => $s['debitLimit'], 'debitDays' => $s['debitDays'],
         'paymentTerms' => $s['paymentTerms'], 'openingBalance' => $s['openingBalance'], 'accountDetails' => $s['accountDetails'],
         'status' => $s['status'], 'brandIds' => array_column($s['brands'], 'id'),
@@ -84,7 +85,7 @@ function supplier_input(array $s): array
 }
 
 /*
- * Payload: supplierName, accountHead, organizationName, address, country, city, zipCode, currency, taxRegNo, remarks, ownerDetails, phone,
+ * Payload: supplierName, accountHead, organizationName, address, country, city, zipCode, currency, taxRegNo, crNo, remarks, ownerDetails, phone,
  * telephone, email, debitLimit, debitDays, paymentTerms, openingBalance, accountDetails, status,
  * brandIds: [id, …], contacts: [{ name, designation, number, email }, …],
  * quotations: [{ itemName, description, unit, rate, deliveryTime, warranty }, …],
@@ -107,6 +108,7 @@ function supplier_save(array $data, ?int $id = null): array
         'zip_code'        => $in->text('zipCode', 'Zip code', 20),
         'currency'        => $in->choice('currency', 'Currency', PARTY_CURRENCIES, company_base_currency()),
         'tax_reg_no'      => $in->text('taxRegNo', 'Tax reg number', 50),
+        'cr_no'           => $in->text('crNo', 'C.R No', 50),
         'remarks'         => $in->text('remarks', 'Comments', 65535),
         'owner_details'   => $in->text('ownerDetails', 'Owner name', 150),
         'phone'           => $in->phone('phone', 'Mobile number'),
@@ -119,6 +121,9 @@ function supplier_save(array $data, ?int $id = null): array
         'account_details' => $in->text('accountDetails', 'Bank details', 65535),
         'status'          => $in->choice('status', 'Status', PARTY_STATUSES, 'active'),
     ];
+    if (!party_has_cr_no('suppliers')) {
+        unset($row['cr_no']);
+    }
     $brandIds = $in->ids('brandIds', 'brand', 'brands');
     $rows = party_rows_input($in, 'supplier');
     $in->done();

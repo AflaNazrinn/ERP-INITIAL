@@ -22,6 +22,7 @@ function customer_format(array $row): array
         'email'            => $row['email'],
         'ownerDetails'     => $row['owner_details'],
         'taxRegNo'         => $row['tax_reg_no'],
+        'crNo'             => $row['cr_no'] ?? '',
         'salesman'         => $row['salesman'],
         'currency'         => $row['currency'],
         'creditLimit'      => $row['credit_limit'],
@@ -87,7 +88,7 @@ function customer_input(array $c): array
         'city' => $c['city'], 'zipCode' => $c['zipCode'], 'phone' => $c['phone'], 'telephone' => $c['telephone'], 'email' => $c['email'],
         'ownerDetails' => $c['ownerDetails'], 'creditLimit' => $c['creditLimit'], 'creditDays' => $c['creditDays'],
         'paymentTerms' => $c['paymentTerms'], 'openingBalance' => $c['openingBalance'],
-        'discountPercent' => $c['discountPercent'], 'salesman' => $c['salesman'], 'taxRegNo' => $c['taxRegNo'], 'currency' => $c['currency'],
+        'discountPercent' => $c['discountPercent'], 'salesman' => $c['salesman'], 'taxRegNo' => $c['taxRegNo'], 'crNo' => $c['crNo'], 'currency' => $c['currency'],
         'accountDetails' => $c['accountDetails'], 'comments' => $c['comments'], 'status' => $c['status'],
         'poNumber' => $c['poNumber'], 'poDate' => $c['poDate'], 'poDeliveryDate' => $c['poDeliveryDate'], 'poItems' => $c['poItems'],
     ] + party_rows_as_input($c);
@@ -95,7 +96,7 @@ function customer_input(array $c): array
 
 /*
  * Payload: customerName, organizationName, accountHead, address, country, city, zipCode, phone, telephone,
- * email, ownerDetails, creditLimit, creditDays, paymentTerms, openingBalance, discountPercent, salesman, taxRegNo, currency,
+ * email, ownerDetails, creditLimit, creditDays, paymentTerms, openingBalance, discountPercent, salesman, taxRegNo, crNo, currency,
  * accountDetails, comments, status, contacts, quotations, orders, documents (as for suppliers);
  * the customer's purchase order: poNumber, poDate, poDeliveryDate, poItems [{ itemName, description, unit, qty, rate }].
  */
@@ -125,6 +126,7 @@ function customer_save(array $data, ?int $id = null): array
         'discount_percent'  => $in->decimal('discountPercent', 'Discount', 5, 2, false, '100') ?? '0',
         'salesman'          => $in->text('salesman', 'Salesman', 100),
         'tax_reg_no'        => $in->text('taxRegNo', 'Tax registration number', 50),
+        'cr_no'             => $in->text('crNo', 'C.R No', 50),
         'currency'          => $in->choice('currency', 'Currency', PARTY_CURRENCIES, company_base_currency()),
         'account_details'   => $in->text('accountDetails', 'Bank details', 65535),
         'comments'          => $in->text('comments', 'Comments', 65535),
@@ -133,6 +135,9 @@ function customer_save(array $data, ?int $id = null): array
         'po_delivery_date'  => $in->date('poDeliveryDate', 'Delivery date'),
         'status'            => $in->choice('status', 'Status', PARTY_STATUSES, 'active'),
     ];
+    if (!party_has_cr_no('customers')) {
+        unset($row['cr_no']);
+    }
     $rows = party_rows_input($in, 'customer');
     $poItems = customer_po_items_input($in);
     if ($poItems && $row['po_number'] === '') {

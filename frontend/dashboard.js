@@ -6742,7 +6742,7 @@ const partyForm = createFormPage({
     ['supplierName', 'sup-name'], ['customerName', 'cus-name'], ['organizationName', () => `${partyVariant()}-organization`], ['accountHead', () => `${partyVariant()}-head`],
     ['email', () => `${partyVariant()}-email`], ['country', () => `${partyVariant()}-country`], ['address', () => `${partyVariant()}-address`],
     ['phone', () => `${partyVariant()}-mobile`], ['telephone', () => `${partyVariant()}-phone`],
-    ['taxRegNo', () => `${partyVariant()}-tax`], ['debitLimit', 'sup-credit-limit'], ['debitDays', 'sup-credit-days'],
+    ['taxRegNo', () => `${partyVariant()}-tax`], ['crNo', () => `${partyVariant()}-cr`], ['debitLimit', 'sup-credit-limit'], ['debitDays', 'sup-credit-days'],
     ['openingBalance', () => `${partyVariant()}-opening`], ['paymentTerms', () => `${partyVariant()}-terms`], ['currency', () => `${partyVariant()}-currency`], ['brandIds', 'sup-brand-entry'],
     ['creditLimit', 'cus-credit-limit'], ['creditDays', 'cus-credit-days'],
     ['poNumber', 'cpo-number'], ['poDate', 'cpo-date'], ['poDeliveryDate', 'cpo-delivery'],
@@ -6843,7 +6843,7 @@ const partyForm = createFormPage({
     };
     // Mapped onto the suppliers / customers columns of the data model.
     const payload = variant === 'sup' ? {
-      supplierName: d.name, accountHead: d.head, organizationName: d.organization, address: d.address, country: d.country, city: d.city, zipCode: d.zip, currency: d.currency, taxRegNo: d.tax, remarks: d.comments,
+      supplierName: d.name, accountHead: d.head, organizationName: d.organization, address: d.address, country: d.country, city: d.city, zipCode: d.zip, currency: d.currency, taxRegNo: d.tax, crNo: d.cr, remarks: d.comments,
       ownerDetails: d.owner, phone: joinPhone(d['mobile-code'], d.mobile), telephone: joinPhone(d['phone-code'], d.phone), email: d.email,
       debitLimit: d['credit-limit'], debitDays: d['credit-days'], paymentTerms: d.terms, openingBalance: d.opening,
       accountDetails: lines(d.bank && `Bank: ${d.bank}`, d.branch && `Branch: ${d.branch}`, d.iban && `Account / IBAN: ${d.iban}`, d.website && `Website: ${d.website}`),
@@ -6852,7 +6852,7 @@ const partyForm = createFormPage({
       customerName: d.name, accountHead: d.head, organizationName: d.organization, address: d.address, country: d.country, city: d.city, zipCode: d.zip, currency: d.currency,
       phone: joinPhone(d['mobile-code'], d.mobile), telephone: joinPhone(d['phone-code'], d.phone), email: d.email, ownerDetails: d.owner,
       creditLimit: d['credit-limit'], creditDays: d['credit-days'], paymentTerms: d.terms, openingBalance: d.opening,
-      taxRegNo: d.tax,
+      taxRegNo: d.tax, crNo: d.cr,
       accountDetails: lines(d.bank && `Bank: ${d.bank}`, d.branch && `Branch: ${d.branch}`, d.iban && `Account / IBAN: ${d.iban}`, d.website && `Website: ${d.website}`),
       comments: d.comments, ...rowsOfTabs,
       poNumber: partyEl('cpo-number').value.trim(), poDate: partyEl('cpo-date').value, poDeliveryDate: partyEl('cpo-delivery').value,
@@ -6949,6 +6949,7 @@ function fillPartyForm(party) {
   set('city', party.city);
   set('zip', party.zipCode);
   set('tax', party.taxRegNo);
+  set('cr', party.crNo);
   set('owner', party.ownerDetails);
   set('organization', party.organizationName);
   // Account Head: the user who created it (read-only). Saved before that (Sundry Creditors / Debtors): the user saving it.
@@ -6976,8 +6977,12 @@ function fillPartyForm(party) {
     if (prefix) set(labelled[prefix], line.slice(prefix.length)); else other.push(line);
   }
   if (variant === 'sup') {
-    set('comments', party.remarks);
-    if (other.length) set('bank', [partyEl('sup-bank').value, ...other].filter(Boolean).join(' · '));
+    // Lines an import noted there ("C.R No: 1234567, Contact person: …", "Other numbers: …") are not bank details:
+    // they show in Comments (and are kept there once saved); other free text is the bank's.
+    const noted = other.filter(line => PARTY_NOTE_LINE.test(line));
+    set('comments', [party.remarks, ...noted].filter(Boolean).join('\n'));
+    const bankText = other.filter(line => !noted.includes(line));
+    if (bankText.length) set('bank', [partyEl('sup-bank').value, ...bankText].filter(Boolean).join(' · '));
     supplierBrands.set(party.brands);
   } else {
     // Older customers kept free "Other Details 1–3" lines: they move into Comments, so nothing is lost.
@@ -8602,6 +8607,9 @@ const IMPORT_HEADERS = {
   remarks: ['notes', 'note', 'remark', 'remarks', 'comment', 'comments', 'memo'],
   comments: ['notes', 'note', 'remark', 'remarks', 'comment', 'comments', 'memo'],
   description: ['notes', 'note', 'remarks', 'comments', 'memo', 'details'],
+  // Not a bare "CR": in an accounts sheet that is the credit column (Dr / Cr).
+  crNo: ['cr no', 'c r no', 'cr number', 'cr num', 'cr reg no', 'commercial registration', 'commercial registration no', 'commercial registration number',
+    'commercial reg no', 'commercial register', 'company registration no'],
   taxRegNo: ['vat', 'vat no', 'vat reg no', 'vat registration', 'vatin', 'tax id', 'tax no', 'tin', 'gst', 'gstin', 'trn'],
   ownerDetails: ['owner', 'owner name', 'proprietor', 'director', 'owner details'],
   contactPerson: ['contact person', 'contact name', 'attention', 'attn', 'person in charge'],
@@ -9003,7 +9011,12 @@ function splitNameAddress(cell) {
 /* An address cell from an accounts export holds much more than the address, often with its line breaks lost:
    "CR NO: 1023610P.O BOX: 631, P.C: 13099706544AL AZAIBA, SULTANATE OF OMANOM1100293895". Taken apart into
    C.R No 1023610, P.O Box 631, postal code 130, phone 99706544, VAT OM1100293895 and the address "AL AZAIBA" (Oman). */
+// Where an import keeps what a party's cells hold beyond its fields (C.R No, contact person, VAT, other numbers): the
+// record's comments (a supplier's remarks, a customer's comments), else its Bank / Other Details.
+const PARTY_NOTE_FIELDS = ['remarks', 'comments', 'description', 'accountDetails'];
 const ADDRESS_LABEL = String.raw`(?<![A-Za-z])(?:C\.?\s?[RN]\.?(?:\s*NO\.?)?|P\.?\s?O\.?\s*BOX(?:\s*NO\.?)?|P\.?\s?B\.?|POSTAL\s*CODE|PIN\s*CODE|P\.?\s?CODE|P\.?\s?C\.?|MOB(?:ILE)?|TEL(?:EPHONE)?|PH(?:ONE)?|FAX|GSM|E-?MAIL?)\s*[:.\-]`;
+// A line of Bank / Other Details an import wrote as a note, not bank details (see PARTY_NOTE_FIELDS).
+const PARTY_NOTE_LINE = /^(C\.R No|Contact person|VAT|Email( \(incomplete\))?|Details|Other numbers):/i;
 function splitAddressBlob(text) {
   const out = { cr: '', poBox: '', postalCode: '', phones: [], emails: [], vat: '', address: '', websites: [], currency: '', contacts: [] };
   let t = ` ${String(text ?? '')} `;
@@ -9076,7 +9089,8 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
     const written = raw.address || '';
     const blob = splitAddressBlob(source);
     const notes = [];
-    if (blob.cr) notes.push(`C.R No: ${blob.cr}`);
+    // The C.R No to its own field; one the row already has under another number stays in the notes.
+    if (blob.cr) { if (has('crNo') && !raw.crNo) raw.crNo = blob.cr; else if (squash(raw.crNo) !== squash(blob.cr)) notes.push(`C.R No: ${blob.cr}`); }
     for (const name of blob.contacts) notes.push(`Contact person: ${name}`);
     if (blob.currency && has('currency') && !raw.currency) raw.currency = blob.currency;
     for (const site of blob.websites) notes.push(`Website: ${site}`);
@@ -9102,9 +9116,15 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
     // A postcode at the end of a part ("RAJ KOT-360002").
     const pin = /[a-z][\s-]+(\d{5,6})$/i.exec(parts.find(part => /[a-z][\s-]+\d{5,6}$/i.test(part)) || '');
     if (pin && has('zipCode') && !raw.zipCode) raw.zipCode = pin[1];
-    const notesKey = ['accountDetails', 'remarks', 'comments', 'description'].find(has);
-    if (notes.length && notesKey) raw[notesKey] = [raw[notesKey], notes.filter(note => /:/.test(note)).join(', '),
-      notes.some(note => !/:/.test(note)) ? `Other numbers: ${notes.filter(note => !/:/.test(note)).join(', ')}` : ''].filter(Boolean).join('\n');
+    // A website goes to Bank / Other Details (the form's Website field reads it back from there); the rest (C.R No,
+    // contact person, VAT, other numbers) to the record's comments: not to Bank / Other Details, whose other lines the
+    // supplier form shows as the Bank Name.
+    const sites = has('accountDetails') ? notes.filter(note => note.startsWith('Website: ')) : [];
+    if (sites.length) raw.accountDetails = [raw.accountDetails, ...sites].filter(Boolean).join('\n');
+    const rest = notes.filter(note => !sites.includes(note));
+    const notesKey = PARTY_NOTE_FIELDS.find(has);
+    if (rest.length && notesKey) raw[notesKey] = [raw[notesKey], rest.filter(note => /:/.test(note)).join(', '),
+      rest.some(note => !/:/.test(note)) ? `Other numbers: ${rest.filter(note => !/:/.test(note)).join(', ')}` : ''].filter(Boolean).join('\n');
   }
   // "(INDIA)" in the name: the country, as written.
   if (has('country') && !raw.country) {
@@ -9147,10 +9167,11 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
     const value = raw[column.key];
     if (value) raw[column.key] = /^\s*(\+|00)/.test(value) || country ? normalPhone(value, country) : value.replace(/[^\d]/g, '');
   }
-  // A number taken out of the address that is not a valid phone number ("+968-997507"): kept in Other Details.
+  // A number taken out of the address that is not a valid phone number ("+968-997507"): kept in the comments.
+  const numbersKey = PARTY_NOTE_FIELDS.find(has);
   for (const key of extraPhones) {
     if (!raw[key] || !phoneProblem(raw[key], '')) continue;
-    if (has('accountDetails')) raw.accountDetails = [raw.accountDetails, `Other numbers: ${raw[key]}`].filter(Boolean).join('\n');
+    if (numbersKey) raw[numbersKey] = [raw[numbersKey], `Other numbers: ${raw[key]}`].filter(Boolean).join('\n');
     raw[key] = '';
   }
   for (const column of kinds('email')) if (raw[column.key]) raw[column.key] = raw[column.key].replace(/^mailto:/i, '').toLowerCase();
@@ -11109,6 +11130,7 @@ const supplierList = createMasterList({
     detail({ key: 'zipCode', label: 'Zip Code', group: 'Location', headers: ['zip', 'postal code', 'po box', 'pin code'] }),
     detail({ key: 'country', label: 'Country', group: 'Location' }),
     detail({ key: 'taxRegNo', label: 'Tax Reg. No', group: 'Identification', headers: ['vat no', 'vat number', 'tax number', 'trn'] }),
+    detail({ key: 'crNo', label: 'C.R No', group: 'Identification', headers: ['cr no', 'cr number', 'commercial registration'] }),
     detail({ key: 'paymentTerms', label: 'Payment Terms', group: 'Financial Terms', headers: ['terms'], read: readChoice('payment terms', TERMS, TERM_ALIASES) }),
     detail({ key: 'debitLimit', label: `Credit Limit (${BASE_CURRENCY})`, type: 'mono', group: 'Financial Terms', headers: ['debit limit'], read: readAmount('credit limit') }),
     detail({ key: 'debitDays', label: 'Credit Period (Days)', group: 'Financial Terms', headers: ['credit days', 'debit days'], read: readWholeNumber('credit period') }),
@@ -11118,7 +11140,7 @@ const supplierList = createMasterList({
   fromApi: record => ({ ...record, debitDays: record.debitDays ?? '' }),
   toPayload: row => ({
     supplierName: row.name, accountHead: row.accountHead, organizationName: row.organizationName, currency: row.currency, phone: row.phone, email: row.email, city: row.city, status: row.status,
-    ownerDetails: row.ownerDetails, telephone: row.telephone, address: row.address, zipCode: row.zipCode, country: row.country, taxRegNo: row.taxRegNo,
+    ownerDetails: row.ownerDetails, telephone: row.telephone, address: row.address, zipCode: row.zipCode, country: row.country, taxRegNo: row.taxRegNo, crNo: row.crNo,
     paymentTerms: row.paymentTerms, debitLimit: row.debitLimit, debitDays: row.debitDays, openingBalance: row.openingBalance,
     accountDetails: row.accountDetails, remarks: row.remarks,
   }),
@@ -11149,6 +11171,7 @@ const customerList = createMasterList({
     detail({ key: 'paymentTerms', label: 'Payment Terms', group: 'Credit & Sales', headers: ['terms'], read: readChoice('payment terms', TERMS, TERM_ALIASES) }),
     detail({ key: 'openingBalance', label: `Opening Balance (${BASE_CURRENCY})`, type: 'mono', group: 'Credit & Sales', headers: ['opening'], read: readAmount('opening balance') }),
     detail({ key: 'taxRegNo', label: 'Tax Registration No', group: 'Identification', headers: ['vat no', 'vat number', 'tax number', 'trn'] }),
+    detail({ key: 'crNo', label: 'C.R No', group: 'Identification', headers: ['cr no', 'cr number', 'commercial registration'] }),
     detail({ key: 'accountDetails', label: 'Bank / Other Details', type: 'wrap', group: 'Other Details', headers: ['bank details', 'bank account', 'iban', 'other details'] }),
     detail({ key: 'comments', label: 'Comments', type: 'wrap', group: 'Other Details', headers: ['notes', 'remarks'] })],
   fromApi: record => ({ ...record, creditDays: record.creditDays ?? '' }),
@@ -11156,7 +11179,7 @@ const customerList = createMasterList({
     customerName: row.name, accountHead: row.accountHead, phone: row.phone, email: row.email, city: row.city, status: row.status, organizationName: row.organizationName,
     ownerDetails: row.ownerDetails, telephone: row.telephone, address: row.address, zipCode: row.zipCode, country: row.country,
     currency: row.currency, creditLimit: row.creditLimit, creditDays: row.creditDays, paymentTerms: row.paymentTerms, openingBalance: row.openingBalance,
-    taxRegNo: row.taxRegNo, accountDetails: row.accountDetails, comments: row.comments,
+    taxRegNo: row.taxRegNo, crNo: row.crNo, accountDetails: row.accountDetails, comments: row.comments,
   }),
   sample: { name: 'OMAN OIL SERVICES LLC', phone: '+968 2456 1100', email: 'procurement@omanoil.om', city: 'Muscat', country: 'Oman', status: 'active' },
 });
@@ -19542,7 +19565,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   // kept on the document otherwise).
   const buyer = () => ({
     label: 'Buyer', name: customer?.name || doc.customerName,
-    lines: [customer?.address, ['Country', customer?.country], ['VATIN', customer?.taxRegNo], ['E-mail', customer?.email],
+    lines: [customer?.address, ['Country', customer?.country], ['VATIN', customer?.taxRegNo], ['C.R No', customer?.crNo], ['E-mail', customer?.email],
       ['Contact Person', doc.contactName], ['Contact Number', doc.contactNumber]],
   });
   // The supplier's details from the Supplier master, as the Buyer's: address, country, VATIN, e-mail, contact
@@ -19550,7 +19573,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   const supplierLines = (s, contactName = '', contactNumber = '') => {
     const contact = (s?.contacts || []).find(c => filled(c.name) || filled(c.email) || filled(c.number)) || {};
     return [[s?.address, s?.city, filled(s?.zipCode) ? `PC: ${s.zipCode}` : ''].filter(filled).join(', '),   // no postal code: nothing (not "false")
-      ['Country', s?.country], ['VATIN', s?.taxRegNo], ['E-mail', s?.email || contact.email],
+      ['Country', s?.country], ['VATIN', s?.taxRegNo], ['C.R No', s?.crNo], ['E-mail', s?.email || contact.email],
       ['Contact Person', contactName || s?.contactPerson || contact.name],
       ['Contact Number', contactNumber || s?.phone || s?.telephone || contact.number]];
   };
@@ -19625,7 +19648,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
         ['Payment Terms', doc.paymentMode], ['Currency', doc.currency], ['Served By', doc.createdBy]],
     }),
     souq: () => ({
-      party: { ...buyer(), lines: [customer?.address, ['Country', customer?.country], ['VATIN', customer?.taxRegNo], ['Contact', doc.customerContact]] },
+      party: { ...buyer(), lines: [customer?.address, ['Country', customer?.country], ['VATIN', customer?.taxRegNo], ['C.R No', customer?.crNo], ['Contact', doc.customerContact]] },
       meta: [['Invoice No', doc.code], ['Date', pbDate(doc.invoiceDate)], ['Due Date', pbDate(doc.dueDate)], ['Payment Terms', doc.paymentMode],
         ['Stock Point', doc.warehouseName], ['Currency', doc.currency], ['Served By', doc.createdBy]],
     }),

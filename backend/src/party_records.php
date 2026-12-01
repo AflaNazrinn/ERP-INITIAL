@@ -21,6 +21,16 @@ const PARTY_PAYMENT_TERMS = ['Cash', 'Advance', 'Net 15', 'Net 30', 'Net 45', 'N
 const PARTY_CURRENCIES = ['OMR', 'AED', 'SAR', 'QAR', 'KWD', 'BHD', 'USD', 'EUR', 'INR', 'GBP', 'PKR', 'EGP', 'JOD', 'TRY', 'CNY', 'JPY', 'KRW'];
 const PARTY_STATUSES = ['active', 'inactive'];
 
+/*
+ * The C.R No column of suppliers / customers (migration 2026_12_01_003). A server whose database has not had that
+ * migration yet saves the record without it, rather than refusing every save. Asked once per request.
+ */
+function party_has_cr_no(string $table): bool
+{
+    static $has = [];
+    return $has[$table] ??= (bool) query("SHOW COLUMNS FROM `$table` LIKE 'cr_no'")->fetch();
+}
+
 /* Reads each row of $key with $read(Input $row) → clean array, or null for a blank row. Errors name the row. */
 function party_read_rows(Input $in, string $key, string $label, callable $read): array
 {
