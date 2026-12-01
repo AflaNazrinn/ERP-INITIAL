@@ -172,11 +172,7 @@ function purchase_replacement_save(array $data, ?int $id = null): array
         'discount_amount' => pb_money($discount), 'handling_charge' => pb_money($handling),
         'grand_total' => pb_money($difference - $discount + $handling)];
     $id = stock_safe_transaction(static function () use ($id, $v, $lines): int {
-        $new = $id === null;
         $id = pb_write_header('purchase_replacements', 'prp_code', $id, $v, 'purchase_replacement_next_code');
-        if ($new) {
-            rr_record_creator('purchase_replacements', $id);   // who made it (Filter › Employee)
-        }
         pb_save_lines('purchase_replacement_items', 'purchase_replacement_id', $id, 'po', $lines);
         foreach ($lines as $order => $line) {
             query('UPDATE purchase_replacement_items SET received_qty = ?, item_condition = ?, old_price = ?, replacement_item_id = ?,

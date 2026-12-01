@@ -180,13 +180,14 @@ function item_save(array $data, ?int $id = null): array
     if ($id !== null) {
         $data = array_replace(item_input(item_find($id)), $data);
     }
-    // Import: openingStock is the item's whole quantity and sellingPrice its selling price. Both go on the first
+    // Import: openingStock is the item's whole quantity, sellingPrice its selling price and buyingRate its cost. All go on the first
     // sourcing line (a new line at the item's stock point when there is none); the other lines' opening stock is
     // cleared, so the item's stock is that quantity. The lines' brands, suppliers and costs stay as they are.
     $quantity = $data['openingStock'] ?? null;
     $price = $data['sellingPrice'] ?? null;
-    unset($data['openingStock'], $data['sellingPrice']);
-    if (($quantity !== null && $quantity !== '') || ($price !== null && $price !== '')) {
+    $cost = $data['buyingRate'] ?? null;            // the buying rate: the first sourcing line's cost
+    unset($data['openingStock'], $data['sellingPrice'], $data['buyingRate']);
+    if (($quantity !== null && $quantity !== '') || ($price !== null && $price !== '') || ($cost !== null && $cost !== '')) {
         $lines = is_array($data['sourcing'] ?? null) && $data['sourcing'] ? array_values($data['sourcing']) : [['warehouseId' => $data['warehouseId'] ?? null]];
         if ($quantity !== null && $quantity !== '') {
             foreach ($lines as $index => $line) {
@@ -195,6 +196,9 @@ function item_save(array $data, ?int $id = null): array
         }
         if ($price !== null && $price !== '') {
             $lines[0]['sellingPrice'] = $price;
+        }
+        if ($cost !== null && $cost !== '') {
+            $lines[0]['cost'] = $cost;
         }
         $data['sourcing'] = $lines;
     }
@@ -284,6 +288,7 @@ function item_save(array $data, ?int $id = null): array
                 array_values($row)
             );
             $id = (int) db()->lastInsertId();
+            record_creator('items', $id);   // who made it (Audit Trail)
         } else {
             query('UPDATE items SET ' . implode(' = ?, ', array_keys($row)) . ' = ? WHERE id = ?', [...array_values($row), $id]);
             query('DELETE FROM item_brands WHERE item_id = ?', [$id]);      // item_brand_suppliers go with them

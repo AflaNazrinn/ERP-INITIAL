@@ -136,11 +136,7 @@ function sales_return_save(array $data, ?int $id = null): array
     $v += ['subtotal' => $totals['subtotal'], 'vat_amount' => $totals['vatAmount'], 'discount_amount' => $totals['discountAmount'],
         'restocking_fee' => pb_money($fee), 'grand_total' => pb_money((float) $totals['grandTotal'] - $fee)];
     $id = transaction(static function () use ($id, $v, $lines): int {
-        $new = $id === null;
         $id = pb_write_header('sales_returns', 'sr_code', $id, $v, 'sales_return_next_code');
-        if ($new) {
-            rr_record_creator('sales_returns', $id);   // who made it (Filter › Employee)
-        }
         pb_save_lines('sales_return_items', 'sales_return_id', $id, 'po', $lines);
         foreach ($lines as $order => $line) {
             query('UPDATE sales_return_items SET sold_qty = ?, item_condition = ? WHERE sales_return_id = ? AND sort_order = ?',

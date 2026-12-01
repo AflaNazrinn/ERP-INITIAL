@@ -141,8 +141,3 @@ body {
   .login-link { margin-right: 0; }
 }
 
-/* After Create a Company: the new company is ready. */
-.login-success {
-  margin: -14px 0 22px; padding: 12px 14px; border-radius: 10px; border: 1px solid #bbf7d0; background: #f0fdf4;
-  color: #166534; font-size: 14px; font-weight: 600;
-}

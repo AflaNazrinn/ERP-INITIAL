@@ -141,6 +141,7 @@ function supplier_save(array $data, ?int $id = null): array
                 array_values($row)
             );
             $id = (int) db()->lastInsertId();
+            record_creator('suppliers', $id);   // who made it (Audit Trail)
         }
         foreach ($brandIds as $brandId) {
             query('INSERT INTO supplier_brands (supplier_id, brand_id) VALUES (?, ?)', [$id, $brandId]);

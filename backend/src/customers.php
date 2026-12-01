@@ -155,6 +155,7 @@ function customer_save(array $data, ?int $id = null): array
                 array_values($row)
             );
             $id = (int) db()->lastInsertId();
+            record_creator('customers', $id);   // who made it (Audit Trail)
         }
         $removedFiles = party_rows_save('customer', $id, $rows, $isUpdate);
         query('DELETE FROM customer_po_items WHERE customer_id = ?', [$id]);

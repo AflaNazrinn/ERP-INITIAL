@@ -6308,10 +6308,13 @@ async function readQuotationFile(file, spec = QUOTE_SPEC) {
     return;
   }
   if (['xlsx', 'xls', 'csv'].includes(extension)) {
+    const busy = showBusy(document.body, `Reading ${file.name}…`, `Adding the ${spec.noun}'s items`);
     try {
       addParsedQuotations(quotationRowsFromSheet(await readSpreadsheet(file), spec), file.name, spec);
     } catch (error) {
       showToast('Could not read the file', error.message || 'The file could not be read.', true);
+    } finally {
+      busy.done();
     }
     return;
   }
@@ -7066,14 +7069,19 @@ function createMasterList(config) {
   // quiet: a live update (another browser changed the data): no "Loading…", and a failed load keeps the rows shown.
   list.load = async ({ quiet = false } = {}) => {
     if (!quiet) $('empty').textContent = `Loading ${list.many}…`;
+    // What the data looked like as the request left (sync.js): unchanged when the page is opened again, the rows
+    // are still current. Taken before the request, so a change made while it was on its way still counts.
+    const stamp = typeof liveStamp === 'function' ? liveStamp() : null;
     try {
       const records = await apiRequest(`${config.api}?all=1`);
+      list.loadedAt = stamp;
       // createdOn drives the Filter's date range: a document's own date (config.dateOf), else the day it was created.
       list.rows = records.map(record => ({ ...config.fromApi(record), id: record.id, code: record.code, createdOn: config.dateOf?.(record) || record.createdAt || '' }));
       $('empty').textContent = `No ${list.many} match your search.`;
     } catch (error) {
       if (quiet) return;
       list.rows = [];
+      list.loadedAt = null;
       $('empty').textContent = `The ${list.many} could not be loaded: ${error.message}`;
       showToast(`Could not load ${list.many}`, error.message, true);
     }
@@ -7470,15 +7478,22 @@ function createMasterList(config) {
       list.range = { from: '', to: '' };
       config.onReset?.(list);
       if (list.facets) list.facets = pbfEmpty();
-      list.rows = [];
       list.pagedFor = null;
       if (!list.returnTo) list.page = 1;     // a fresh visit starts on page 1; back from a record keeps its page
+      // Opened again: the rows it already has show at once. Nothing saved since they were loaded (here or by anyone:
+      // sync.js) — they are current and nothing is asked for; otherwise they are read again behind them, quietly.
+      // Only the first visit shows "Loading…".
+      const current = list.loaded && list.loadedAt != null && list.loadedAt === (typeof liveStamp === 'function' ? liveStamp() : null);
+      if (!list.loaded) list.rows = [];
       render();
       // Once the rows are in, focus the row last opened (or the first), unless the user has moved on.
-      list.load().then(() => {
+      const focusFirst = () => {
         const active = document.activeElement;
         if (currentPage === page && (active === $('search') && !$('search').value || active === byId('app') || active === document.body)) firstField().focus();
-      });
+      };
+      if (current) focusFirst();
+      else if (list.loaded) { focusFirst(); list.refresh(); }
+      else list.load().then(focusFirst);
     },
     firstField,
   };
@@ -8539,10 +8554,19 @@ async function readSpreadsheet(file) {
 const masterImport = { list: null, rows: [], entries: [], filter: 'all', columns: [], opener: null, busy: false };
 const miEl = suffix => byId(`master-import-${suffix}`);
 const miMode = () => byId('master-import').querySelector('input[name="master-import-mode"]:checked').value;
-// A sheet row that is already a record: by code or name, or the list's own rule (documents: by code only).
-const findMasterRow = (rows, row, list = masterImport.list) => (list?.config.matchRow
-  ? list.config.matchRow(rows, row)
-  : rows.find(existing => (row.code && sameText(existing.code, row.code)) || (squash(row.name) && squash(existing.name) === squash(row.name))));
+// A sheet row that is already a record: by name (the code only for a row without one), or the list's own rule
+// (documents: by number). A code alone is not the same record: the import never saves a sheet's code (each record
+// gets its own), and another program's codes (ITM-2026-0144, CUS-2026-0001) are this one's under other names, so a
+// row whose code is another record's here is a new record, not a duplicate to leave out.
+const findMasterRow = (rows, row, list = masterImport.list) => {
+  if (list?.config.matchRow) return list.config.matchRow(rows, row);
+  const name = squash(row.name);
+  if (name) return rows.find(existing => squash(existing.name) === name);
+  return row.code ? rows.find(existing => sameText(existing.code, row.code)) : undefined;
+};
+// The saved record with this row's code under another name (see findMasterRow), for the preview's note.
+const codeTakenBy = (rows, row, list) => (!list.config.matchRow && row.code && squash(row.name)
+  ? rows.find(existing => sameText(existing.code, row.code) && squash(existing.name) !== squash(row.name)) : undefined);
 
 /* ---------- Import normaliser ----------
    Sheets come from other companies in their own layout. Before a row is checked, each sheet column is
@@ -8592,7 +8616,9 @@ const IMPORT_HEADERS = {
   unit: ['unit', 'units', 'uom', 'measure', 'unit of measure'],
 };
 
-const squash = text => String(text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Letters and digits only, for matching. Fractions are spelt out first (NFKD: "1 ¼" → "1 1⁄4" → "114", as "1-1/4"),
+// so "HOSE 1 ¼”" never matches "HOSE 1”"; accented letters lose their accents ("é" → "e").
+const squash = text => String(text ?? '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
 // Cell text with odd spaces, invisible characters and line breaks tidied ("a\nb" → "a, b").
 const cleanCell = value => String(value ?? '')
   .replace(/[​-‍﻿]/g, '').replace(/[   \t]/g, ' ')
@@ -8920,10 +8946,58 @@ function placeIn(text) {
     const pieces = [words.join(' '), ...words.slice(0, -1).map((word, i) => `${word} ${words[i + 1]}`), ...words];
     for (const piece of pieces) {
       const place = PLACE_CITIES.get(squash(piece.replace(/\d+/g, '')));   // "RAJ KOT-360002" → Rajkot
-      if (place && (!found || place.own || !found.own)) { found = { ...place, written: piece.replace(/[\s-]*\d+$/, '').trim() }; break; }
+      if (place && (!found || place.own || !found.own)) { found = { ...place, written: piece.replace(/[\s-]*\d+$/, '').replace(/[\s\-–—]+$/, '').trim() }; break; }
     }
   }
   return found;
+}
+
+/* A supplier's / customer's name cell that also holds its address, as accounts exports and typed sheets have it:
+     "AL HASHAR & CO. LLC, GHALA, MUSCAT"   "GREAT ENERGY LLC-BOUSHER SOUQ C.R NO: 1522974P.O BOX: 260BOUSHER"
+     "HALA FURNISHING & PROJECTS - GHALA"   "MOHAMMED ALI SULTAN GENERAL TRADING LLCC.R NO: 1543203"   "AL HASHAR & CO. LLCGHALA"
+   { name, rest } where the address starts, or null when the cell is a name only. The address starts at:
+   - a label anywhere, even run into the name: C.R No, P.O Box, P.C / postal code, Mob / Tel / Fax, Email, VATIN;
+     an email address; an Oman VAT number (OM1100…)
+   - after a separator (comma, " - ", " / ", a line break): a building, floor, block, shop, street, road, "near" /
+     "opp", an industrial area, a number like 177/1, or a part that is only a town or a country ("- GHALA", ", OMAN")
+   - a known town right after the company's legal ending: "… CO. LLC GHALA", "… LLCGHALA".
+   Never at a branch that is part of the name ("TRADING - LIZUQUE SOUQ", "TRAD-AZAIBA SOUQ") or at a bare number
+   ("CREDIT CUSTOMERS - COUNTER - 79448617" is a name). */
+const NAME_ADDRESS_LABEL = new RegExp(String.raw`C\.\s?[RN]\.?(?:\s*NO\.?)?\s*[:.\-]?\s*\d|CR\.?\s*NO\b|C[RN]\s*[:.\-]\s*\d|P\.?\s?O\.?\s*BOX`
+  + String.raw`|\bP\.?\s?C\.?\s*[:.]\s*\d|\bP\.\s?CODE\b|\bPOSTAL\s*CODE|\bPIN\s*CODE|\b(?:MOB(?:ILE)?|TEL(?:EPHONE)?|PH(?:ONE)?|FAX|GSM)\s*[:.\-]\s*\+?\d`
+  + String.raw`|\bE-?MAILS?\s*[:.\-]|\bEMAI\s*:|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\bVAT\s*(?:IN|NO|REG)|OM\s?1\d{9}`, 'i');
+const NAME_ADDRESS_PART = /^(?:\d+\s*(?:ST|ND|RD|TH)\b|FLOOR\b|BLOCK\b|BUILDING\b|BLDG\b|SHOP\s*NO|STREET\b|ST\.\s|WAY[\s-]*\d|ROAD\b|NEAR\b|NR\.|OPP\.?\b|IND\.?\s*AREA|INDUSTRIAL\s*AREA|\d+\s*\/\s*\d+|P\.?\s?O\.?\b)|\b(?:STREET|ROAD|HIGHWAY|FLOOR|BLDG)\b/i;
+const LEGAL_ENDING = String.raw`(?:L\.?\s?L\.?\s?C|S\.?P\.?C|S\.?A\.?O\.?[GC]|EST|CO|TRAD(?:ING)?|ENT(?:ERPRISES)?|LTD|INC|W\.?L\.?L|SERVICES|SOLUTIONS|COMPANY|CORPORATION|GROUP|PROJECTS|INTERNATIONAL|LL)\.?`;
+// A part that is a town or a country and nothing else ("GHALA", "AL AZAIBA", "SULTANATE OF OMAN", "DUBAI - U.A.E").
+const onlyPlace = part => {
+  const text = String(part).replace(/[\d\s.,:-]+$/, '').trim();
+  return Boolean(text) && !/\b(souq|branch|br)\b/i.test(text)
+    && (PLACE_CITIES.has(squash(text)) || PLACE_CITIES.has(squash(text.replace(/^al\s+/i, ''))) || Boolean(findCountry(text)));
+};
+function splitNameAddress(cell) {
+  const text = String(cell ?? '');
+  let at = -1;
+  const label = text.match(NAME_ADDRESS_LABEL);
+  if (label && label.index >= 3) at = label.index;
+  // The separators: the address starts at the first part after one that reads as an address or a place.
+  for (const sep of text.matchAll(/\s*[,;|\n]\s*|\s+[-–—/]\s+|\s+[-–—](?=[A-Za-z])|(?<=\))(?=[A-Za-z])/g)) {
+    const start = sep.index + sep[0].length;
+    if (at !== -1 && start >= at) break;
+    const part = text.slice(start).split(/\s*[,;|\n]\s*|\s+[-–—/]\s+/)[0];
+    if (NAME_ADDRESS_PART.test(part) || onlyPlace(part)) { at = sep.index; break; }
+  }
+  // A town (or a phone number) run into, or right after, the legal ending: "AL HASHAR & CO. LLCGHALA", "… LLC GHALA",
+  // also when more address follows ("… LLCGHALA, MUSCAT": the name is what is left before it).
+  const head = text.slice(0, at === -1 ? text.length : at);
+  for (const ending of [...head.matchAll(new RegExp(String.raw`\b${LEGAL_ENDING}`, 'gi'))].reverse()) {
+    const end = ending.index + ending[0].length, tail = head.slice(end).trim();
+    if (/^[-–—]/.test(tail)) continue;          // "… TRAD.- AL-KHOUD": a branch joined on with a dash is the name
+    if (tail && (onlyPlace(tail) || /^\+?\d[\d\s-]{6,}\d$/.test(tail))) { at = end; break; }
+  }
+  if (at === -1) return null;
+  const name = text.slice(0, at).replace(/[\s,;:|/\-–—(]+$/, '').trim();
+  const rest = text.slice(at).replace(/^[\s,;:|/\-–—]+/, '').trim();
+  return /[a-z]{2}/i.test(name) && rest ? { name, rest } : null;
 }
 
 /* An address cell from an accounts export holds much more than the address, often with its line breaks lost:
@@ -9159,19 +9233,145 @@ function sortContacts(columns, raw, cells, sheetColumns, headers, sources = new 
   return from.size ? `contacts read from ${[...from].join(', ')}` : '';
 }
 
+/* The list's own Export (Export, E, or the selection's): one row per document with its number, date, party and
+   totals, and no item lines. Imported back, it adds nothing: a document already saved is a duplicate and is always
+   skipped (Update / Overwrite too: there are no lines to update it from), and a number not saved here is an error
+   that says to use the template. Recognised by its headings: the list's own columns, its number column among them.
+   Null for any other sheet. */
+function rowsFromOwnExport(list, lines) {
+  const { columns } = list.config;
+  const code = columns.find(column => column.key === 'code');
+  if (!code) return null;
+  const labels = new Set(columns.map(column => normalHeader(column.label)));
+  const headAt = lines.slice(0, 10).findIndex(row => {
+    const cells = row.cells.filter(Boolean).map(normalHeader);
+    const known = cells.filter(cell => labels.has(cell)).length;
+    return cells.includes(normalHeader(code.label)) && known >= Math.min(3, columns.length) && known >= cells.length * 0.8;
+  });
+  if (headAt < 0) return null;
+  const headers = lines[headAt].cells;
+  const at = headers.findIndex(cell => normalHeader(cell) === normalHeader(code.label));
+  const rows = [], errors = [];
+  for (const { cells, line } of lines.slice(headAt + 1)) {
+    const docNo = cells[at];
+    if (!docNo) continue;
+    const sheetRaw = { docNo };
+    if (list.config.matchRow(list.rows, { docNo })) {
+      const row = { docNo, code: '', name: docNo, sheetLine: line, sheetRaw, summaryOnly: true };
+      rows.push(Object.assign(row, { lines: [row] }));
+    } else {
+      errors.push({ line, raw: sheetRaw, message: `${docNo} is not saved in ${list.config.nouns}, and this export of the list has no item lines to `
+        + 'import it from. Use Download Template: one item per row.' });
+    }
+  }
+  const mapping = [{ at, header: headers[at], labels: ['Document No'], how: 'heading' }];
+  const ignored = headers.filter((header, index) => header && index !== at);
+  return { rows, errors, columns: list.config.importColumns || columns, mapping, ignored };
+}
+
+/* A document register exported from another program (a "Quotations" / "Sales" report, Tally-style):
+     Date | Particulars | Voucher No. | Reference No. | Salesperson | Terms of Delivery | Quantity | Value | VAT | … | Gross Total
+     2026-11-30 | SOSCO | QUO-946182 | PR-2600956 | JUSTIN | DDP Muscat | 128.00 | 66.475 | 3.324 | … | 69.799   ← the document
+                | ITM-056760 - JUBILEE CLIP 25-35MM |  |  |  |  | 5.00 PCS | 0.919                                ← its items
+   One row per document, then its items with the document's cells blank: Particulars is the customer (supplier) on
+   the document's row and the item on an item's row, Quantity "5.00 PCS" is the quantity and unit, and Value is the
+   line's amount (with VAT when the lines add up to the gross total). Turned here into the usual sheet, one item per
+   row with its document's Document No and details, so the rest of the import reads it as any other.
+   Null when the sheet is not laid out so. */
+const VOUCHER_HEADING = /^(voucher|vch|vou|doc(ument)?|invoice|quotation|bill)\.?\s*(no|number|#|num)\.?$/i;
+function flattenVoucherReport(list, sheet) {
+  const columns = list.config.importColumns || list.config.columns;
+  const party = columns.some(column => column.key === 'customer') ? 'Customer' : columns.some(column => column.key === 'supplier') ? 'Supplier' : '';
+  if (!party) return null;
+  // Cells exported as HTML text ("<span style=…>8'' UPVC END CAP</span>", "&nbsp;"): their text only.
+  const plain = cell => {
+    const text = String(cell ?? '');
+    if (!/<[a-z/][^>]*>|&[a-z#0-9]+;/i.test(text)) return cleanCell(text);
+    return cleanCell(new DOMParser().parseFromString(text.replace(/<(br|\/div|\/p|\/li)\b[^>]*>/gi, ' '), 'text/html').body.textContent);
+  };
+  const rows = sheet.map(cells => cells.map(plain));
+  const headAt = rows.slice(0, 10).findIndex(cells => cells.some(cell => VOUCHER_HEADING.test(cell)) && cells.some(cell => /^particulars?$/i.test(cell)));
+  if (headAt < 0) return null;
+  const head = rows[headAt].map(cell => cell.toLowerCase());
+  const find = test => head.findIndex(cell => test.test(cell));
+  const at = {
+    voucher: head.findIndex(cell => VOUCHER_HEADING.test(cell)), particulars: find(/^particulars?$/), date: find(/^(date|voucher date|doc(ument)? date)$/),
+    qty: find(/^(qty|quantity)$/), value: find(/^(value|amount|subtotal|value \/ subtotal|net amount|taxable value)$/),
+    vat: find(/^(vat|vat amount|tax|tax amount)$/), gross: find(/^(gross total|grand total|total|gross amount|invoice amount)$/),
+    discount: find(/^(discount|discount amount|disc|disc amount)$/), charge: find(/^(delivery charge|shipping|freight|delivery charges)$/),
+  };
+  if (at.particulars < 0 || at.qty < 0) return null;
+  const isDocument = cells => Boolean(cells[at.voucher]);
+  const isItem = cells => !cells[at.voucher] && (at.date < 0 || !cells[at.date]) && cells[at.particulars] && !/^(grand\s+)?total$/i.test(cells[at.particulars]);
+  const body = rows.slice(headAt + 1);
+  if (!body.some(isDocument) || !body.some(isItem)) return null;
+  // The document's own cells carried to each of its items: everything but the item columns and the totals.
+  const totals = new Set([at.particulars, at.qty, at.value, at.vat, at.gross, at.discount, at.charge]);
+  const carried = head.map((_, index) => index).filter(index => !totals.has(index) && index !== at.voucher);
+  const number = text => { const n = Number(String(text || '').replace(/,/g, '').match(/-?\d*\.?\d+/)?.[0]); return Number.isFinite(n) ? n : 0; };
+  const round = (n, places) => String(Math.round(n * 10 ** places) / 10 ** places);
+  const out = [['Document No', ...carried.map(index => rows[headAt][index]), party, 'Discount Amount', 'Delivery Charge',
+    'Item Code', 'Item Name', 'Quantity', 'Unit', 'Price', 'VAT Rate']];
+  let documentRow = null, items = [];
+  const flush = () => {
+    if (!documentRow) return;
+    // VAT is charged after the document's discount: its rate is the VAT over the subtotal less the discount.
+    const subtotal = number(documentRow[at.value]), vat = number(documentRow[at.vat]);
+    const taxed = subtotal - (at.discount >= 0 ? number(documentRow[at.discount]) : 0);
+    // VAT rates are whole percents (5): a report's rounding (0.743 on 15.000: 4.95 %) or a total that does not quite add
+    // up (1.782 on 34.600: 5.15 %) is still 5 %; a rate well apart from a whole one (2.5 %) is kept as it is.
+    const rate = taxed > 0 && vat > 0 ? vat / taxed * 100 : 0;
+    const vatRate = Math.abs(rate - Math.round(rate)) < 0.25 ? Math.round(rate) : Math.round(rate * 100) / 100;
+    // The items' Value with VAT in it when they add up to the subtotal with VAT rather than to the subtotal.
+    const sum = items.reduce((total, cells) => total + number(cells[at.value]), 0);
+    const withVat = vat > 0 && Math.abs(sum - subtotal * (1 + vatRate / 100)) < Math.abs(sum - subtotal);
+    const document = [documentRow[at.voucher], ...carried.map(index => documentRow[index]), documentRow[at.particulars],
+      at.discount >= 0 ? documentRow[at.discount] : '', at.charge >= 0 ? documentRow[at.charge] : ''];
+    if (!items.length) out.push([...document, '', '', '', '', '', '']);
+    for (const cells of items) {
+      // "ITM-056760 - JUBILEE CLIP 25-35MM": the item code, then its name.
+      const text = cells[at.particulars];
+      const coded = text.match(/^([A-Z]{2,}[-/]?\d[\w/-]*)\s+[-–—:]\s+(.+)$/i);
+      const [qty, unit] = [number(cells[at.qty]), String(cells[at.qty]).replace(/^[\s\d.,-]+/, '').trim()];
+      const amount = number(cells[at.value]);
+      const price = qty > 0 ? amount / qty / (withVat ? 1 + vatRate / 100 : 1) : amount;
+      out.push([...document, coded ? coded[1] : '', coded ? coded[2] : text, qty ? round(qty, 3) : '', unit, round(price, 3), String(vatRate)]);
+    }
+  };
+  for (const cells of body) {
+    if (isDocument(cells)) { flush(); documentRow = cells; items = []; }
+    else if (isItem(cells) && documentRow) items.push(cells);
+  }
+  flush();
+  return out;
+}
+
 // Header row: the first of the top five rows naming the required column (the name; a document's Item Name).
 // With none, the first filled row is the headings, unless it already holds data (an email, a number, a date):
 // then the sheet has no headings and every column is matched by its values.
 // Documents read one item line per sheet row; config.groupRows() then joins the lines into documents.
 // Every row keeps its tidied values (sheetRaw) for the preview; a row that cannot be read becomes an error.
 function masterRowsFromSheet(list, sheet) {
+  if (list.config.groupRows) sheet = flattenVoucherReport(list, sheet) || sheet;
   const { noun } = list.config;
   const columns = list.config.importColumns || list.config.columns;
+  // A cell exported as HTML ("<span style=…>8” SS BLIND FLANGE</span>", "JUBILEE CLIP&nbsp;38-54MM") is read as its text.
+  // A line break in a cell is a separator in a supplier's / customer's details, and only a wrap in an item's name.
+  const breaksSeparate = columns.some(column => column.kind === 'phone' || column.kind === 'email' || column.key === 'address');
+  const cellText = cell => {
+    let text = String(cell ?? '');
+    if (/<\/?(?:span|div|p|br|b|i|u|font|strong|em)\b[^>]*>|&(?:nbsp|amp|quot|lt|gt|#\d+);/i.test(text)) {
+      text = new DOMParser().parseFromString(text.replace(/<(?:br|\/div|\/p|\/li)\b[^>]*>/gi, '\n'), 'text/html').body.textContent;
+    }
+    return breaksSeparate ? text : text.replace(/\s*[\r\n]+\s*/g, ' ');
+  };
   const required = list.config.importKey || 'name';
   const requiredLabel = columns.find(column => column.key === required)?.label || `${noun} Name`;
   const matchHeader = headerMatcher(columns, noun);
-  const lines = sheet.map((cells, index) => ({ cells: cells.map(cleanCell), line: index + 1 })).filter(row => row.cells.some(Boolean));
+  const lines = sheet.map((cells, index) => ({ cells: cells.map(cell => cleanCell(cellText(cell))), line: index + 1 })).filter(row => row.cells.some(Boolean));
   if (!lines.length) throw new Error('The sheet is empty.');
+  const ownExport = list.config.groupRows && rowsFromOwnExport(list, lines);
+  if (ownExport) return ownExport;
   // The heading row: of the top ten rows, the one with the most cells that are known headings (a title row such as
   // "SUPPLIER LIST 2026" above it has one filled cell, and is skipped). A row naming the required column wins ties.
   const headingScore = row => {
@@ -9249,7 +9449,12 @@ function masterRowsFromSheet(list, sheet) {
   // On a list with contact / address fields, the contact-looking ones too: one parser reads every label in them
   // ("CR: 1234567" is not a phone number).
   const looseAt = [];
-  for (let at = 0; at < width; at++) if (!sheetColumns[at] && (partyLike || !contactAt.has(at)) && body.some(row => row.cells[at])) looseAt.push(at);
+  // Headings the list leaves out on purpose (config.ignoreHeaders: an item export's Print Name, MRP, Barcode …) are not
+  // sorted into fields: they show as Not imported.
+  const leftOut = new Set((list.config.ignoreHeaders || []).map(normalHeader));
+  for (let at = 0; at < width; at++) {
+    if (!sheetColumns[at] && !leftOut.has(normalHeader(headers[at] ?? '')) && (partyLike || !contactAt.has(at)) && body.some(row => row.cells[at])) looseAt.push(at);
+  }
   if (partyLike) contactAt.clear();
   const looseSet = new Set(looseAt);
   const rows = [], errors = [], sources = new Set();
@@ -9273,7 +9478,12 @@ function masterRowsFromSheet(list, sheet) {
     const mixed = [];
     const nameCell = raw[required] || '';
     const hasEmail = new RegExp(CONTACT_EMAIL.source, 'i').test(nameCell);
-    if (partyLike && nameCell && (hasEmail || /[,;|\n]/.test(nameCell))) {
+    // The address in the name cell itself (see splitNameAddress); the Organization Name column the same.
+    const cut = partyLike && nameCell ? splitNameAddress(nameCell) : null;
+    const orgCut = partyLike && raw.organizationName ? splitNameAddress(raw.organizationName) : null;
+    if (orgCut) { raw.organizationName = orgCut.name; if (!cut || squash(cut.rest) !== squash(orgCut.rest)) mixed.push(orgCut.rest); }
+    if (cut) { raw[required] = cut.name; mixed.push(cut.rest); }
+    else if (partyLike && nameCell && (hasEmail || /[,;|\n]/.test(nameCell))) {
       const [first, ...others] = nameCell.split(hasEmail ? /\s*[,;|\n]\s*|\s+[-–—]\s+/ : /\s*[,;|\n]\s*/).map(part => part.trim()).filter(Boolean);
       const details = others.join(', ');
       const detail = hasEmail || (details.match(CONTACT_PHONE) || []).some(isPhoneToken) || new RegExp(ADDRESS_LABEL, 'i').test(details)
@@ -9301,8 +9511,10 @@ function masterRowsFromSheet(list, sheet) {
       const phone = column.kind === 'phone' && row[column.key] && phoneProblem(row[column.key], '', { allowExtension: (column.headers || []).includes('extension') });
       if (phone) problems.push(`${column.label.toLowerCase()} "${row[column.key]}": ${phone.charAt(0).toLowerCase()}${phone.slice(1).replace(/\.$/, '')}`);
     }
+    const sortNote = raw.__note;
+    delete raw.__note;
     if (problems.length) errors.push({ line, raw, message: problems.join('; ') });
-    else rows.push({ ...row, sheetLine: line, sheetRaw: raw, sheetNote: note });
+    else rows.push({ ...row, sheetLine: line, sheetRaw: raw, sheetNote: [note, sortNote].filter(Boolean).join(' · ') });
   }
   // Columns emails / phones were taken from, and the columns nothing was read from.
   const contactLabels = ['email', 'phone'].map(kind => columns.find(column => column.kind === kind)?.label).filter(Boolean);
@@ -9382,6 +9594,11 @@ function masterImportEntries(list, { rows, errors }) {
     }
     const line = lines[0].sheetLine;
     const existing = findMasterRow(list.rows, row);
+    const taken = existing ? null : codeTakenBy(list.rows, row, list);
+    if (taken) {
+      const note = `code ${row.code} is ${taken.name} here: added with its own code`;
+      row.sheetNote = row.sheetNote ? `${row.sheetNote} · ${note}` : note;
+    }
     const earlier = existing ? null : seen.find(entry => findMasterRow([entry.row], row, list));
     if (!existing && !earlier) seen.push({ row, line });
     entries.push({
@@ -9481,7 +9698,7 @@ function updateMasterImportSummary() {
   const { entries = [], list } = masterImport;
   const overwrite = miMode() === 'overwrite';
   const fresh = entries.filter(entry => entry.status === 'new').length;
-  const updates = overwrite ? entries.filter(entry => entry.status === 'duplicate' && entry.existing).length : 0;
+  const updates = overwrite ? entries.filter(entry => entry.status === 'duplicate' && entry.existing && !entry.row?.summaryOnly).length : 0;
   const skipped = entries.filter(entry => entry.status === 'duplicate').length - updates;
   const errors = entries.filter(entry => entry.status === 'error').length;
   const total = fresh + updates;
@@ -9502,18 +9719,66 @@ function updateMasterImportSummary() {
 
 // Before Import is offered, every row that would be saved is turned into its save payload: that looks up
 // its unit, category, stock point, supplier … so a row naming one that does not exist shows as an error now.
+// A unit or category it would create (items) is noted on the row: "Ready to import · creates unit "BAGS"".
 async function checkImportEntries(list, entries) {
-  for (const entry of entries) {
-    if (entry.status === 'error' || (entry.status === 'duplicate' && !entry.existing)) continue;
-    try {
-      await list.config.toPayload(entry.row);
-    } catch (error) {
-      Object.assign(entry, { status: 'error', details: error.message.charAt(0).toUpperCase() + error.message.slice(1) });
+  importCreates.preview = true;
+  try {
+    for (const entry of entries) {
+      if (entry.status === 'error' || (entry.status === 'duplicate' && !entry.existing) || entry.row.summaryOnly) continue;
+      importCreates.notes = new Set();
+      try {
+        await list.config.toPayload(entry.row);
+        if (importCreates.notes.size) {
+          const note = `creates ${[...importCreates.notes].join(', ')}`;
+          entry.row.sheetNote = entry.row.sheetNote ? `${entry.row.sheetNote} · ${note}` : note;
+          entry.details = `${entry.details} · ${note}`;
+        }
+      } catch (error) {
+        Object.assign(entry, { status: 'error', details: error.message.charAt(0).toUpperCase() + error.message.slice(1) });
+      }
     }
+  } finally {
+    Object.assign(importCreates, { preview: false, notes: null });
   }
 }
 
+/* A row repeated in the file is imported once: the first copy, and the others are left out ("Repeats row N"). When
+   that first copy has an error, the next copy stands in for it (it may well be readable: another unit, a fixed
+   price), so a record is never lost only because the copy that came first could not be read. Checked as the
+   first copies were; repeated until every record has one copy to import or no copy left. */
+async function promoteRepeatsOfErrors(list, entries) {
+  for (;;) {
+    const seen = [], promoted = [];
+    for (const entry of entries) {
+      if (!entry.row || entry.status === 'error' || entry.existing || entry.row.summaryOnly) continue;
+      const earlier = seen.find(other => findMasterRow([other.row], entry.row, list));
+      if (earlier) {
+        Object.assign(entry, { status: 'duplicate', details: `Repeats row ${earlier.line} of this file` });
+        continue;
+      }
+      seen.push(entry);
+      if (entry.status === 'duplicate') {
+        Object.assign(entry, { status: 'new', details: `Ready to import${entry.row.sheetNote ? ` · ${entry.row.sheetNote}` : ''}` });
+        promoted.push(entry);
+      }
+    }
+    if (!promoted.length) return;
+    await checkImportEntries(list, promoted);
+  }
+}
+
+// A file chosen or dropped: read and checked (readMasterImportFile) behind a loading screen.
 async function loadMasterImportFile(file) {
+  if (!file) return;
+  const busy = showBusy(byId('master-import'), `Reading ${file.name}…`, 'Opening the file…', miEl('summary'));
+  try {
+    await readMasterImportFile(file);
+  } finally {
+    busy.done();
+  }
+}
+
+async function readMasterImportFile(file) {
   if (!file) return;
   try {
     const { list } = masterImport;
@@ -9523,6 +9788,7 @@ async function loadMasterImportFile(file) {
     miEl('summary').textContent = 'Checking rows…';
     const entries = masterImportEntries(list, sheet);
     await checkImportEntries(list, entries);
+    await promoteRepeatsOfErrors(list, entries);
     renderMasterImportPreview(file, sheet, entries);
     miEl('start').focus();
     if (miEl('start').disabled) miEl('file').querySelector('[data-si="browse"]').focus();
@@ -9544,6 +9810,12 @@ function clearMasterImportFile() {
 }
 
 function openMasterImport(list) {
+  // An import adds records (create) or updates them (edit, Update / Overwrite): a user who may do neither in this
+  // module (User Setting) is told so here, not row by row once the file has been read. The server checks each row too.
+  if (!canDo(list.config.route, 'create') && !canDo(list.config.route, 'edit')) {
+    showToast('Action denied', `You don't have permission to import ${list.many}. Please contact your manager or admin.`, true);
+    return;
+  }
   Object.assign(masterImport, { list, opener: document.activeElement });
   miEl('title').textContent = `Import ${list.config.nouns}`;
   miEl('sub').textContent = `Add many ${list.many} at once from a spreadsheet`;
@@ -9564,9 +9836,62 @@ function closeMasterImport() {
   (back && document.contains(back) && back !== document.body ? back : masterImport.list.$('import')).focus();
 }
 
+/* A loading screen over an import that takes a moment: a spinner, what is happening and, while rows are saved, how far
+   it has got. host: the import dialog (it sits in the dialog, which is above the page) or the page (document.body).
+   follow: an element whose text tells the progress (the dialog's summary, "Importing… 200 of 691 saved"); its text is
+   shown, and "N of M" fills the bar. Shown only after BUSY_DELAY_MS, so a quick import does not flash it. The work
+   under it is not changed: done() takes it away, whatever the work ended with. */
+const BUSY_DELAY_MS = 250;
+function showBusy(host, title, text, follow = null) {
+  const screen = el('div', `busy${host === document.body ? ' busy-page' : ''}`);
+  screen.setAttribute('role', 'status');
+  screen.setAttribute('aria-live', 'polite');
+  const card = el('div', 'busy-card');
+  const bar = el('span', 'busy-bar');
+  bar.append(el('span'));
+  const line = el('span', 'busy-text', text);
+  card.append(el('span', 'busy-spin'), el('strong', 'busy-title', title), line, bar, el('span', 'busy-note', 'Please keep this window open until it finishes.'));
+  screen.append(card);
+  const show = progress => {
+    if (progress) line.textContent = progress;
+    const [, done, total] = /(\d[\d,]*) of (\d[\d,]*)/.exec(progress || '') || [];
+    if (total && Number(done.replace(/,/g, '')) > 0) {     // "0 of 691": still moving, not an empty bar that looks stuck
+      bar.classList.add('is-known');
+      bar.firstChild.style.width = `${Math.min(100, Math.round(Number(done.replace(/,/g, '')) / Number(total.replace(/,/g, '')) * 100))}%`;
+    }
+  };
+  const watch = follow && new MutationObserver(() => show(follow.textContent.trim()));
+  watch?.observe(follow, { childList: true, characterData: true, subtree: true });
+  host.setAttribute('aria-busy', 'true');
+  const timer = setTimeout(() => {
+    host.append(screen);
+    requestAnimationFrame(() => screen.classList.add('is-on'));
+  }, BUSY_DELAY_MS);
+  return {
+    done() {
+      clearTimeout(timer);
+      watch?.disconnect();
+      screen.remove();
+      host.removeAttribute('aria-busy');
+    },
+  };
+}
+
 const IMPORT_BATCH = 100;                    // rows a bulk request (the server takes up to 200)
 
+/* Start Import: the import (runMasterImport) behind a loading screen, its progress the dialog's own
+   "Importing… 200 of 691 saved". */
 async function startMasterImport() {
+  if (!masterImport.entries.length || masterImport.busy) return;
+  const busy = showBusy(byId('master-import'), `Importing ${masterImport.list.many}…`, 'Getting ready…', miEl('summary'));
+  try {
+    await runMasterImport();
+  } finally {
+    busy.done();
+  }
+}
+
+async function runMasterImport() {
   const { list } = masterImport;
   if (!masterImport.entries.length || masterImport.busy) return;
   const overwrite = miMode() === 'overwrite';
@@ -9583,52 +9908,81 @@ async function startMasterImport() {
   }
   miEl('summary').textContent = `Importing ${miEl('start-label').textContent.replace(/^Import /, '')}…`;
   let added = 0, updated = 0, skipped = 0;
-  const failures = [];
+  const failures = [];          // { row, text }: a row that could not be saved
+  const saved = [];             // rows saved as new records
   const filled = payload => Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== '' && value !== null && value !== undefined
     && !(Array.isArray(value) && value.length === 0)));
   // Only rows the preview passed: errors never, duplicates only as updates (Update / Overwrite), and a
   // record added meanwhile (another tab) is checked again so it is not added twice.
   const added_ = [];
   const jobs = [];
+  // New records carry what makes them a duplicate: the server checks it again against the saved rows,
+  // so two people importing the same file at once never add a record twice. A new document also asks to keep
+  // its Document No as its number when that is a document number ("QUO-946182"; not "1": see bulk_kept_code()).
+  const newJob = async row => ({ row, id: null, data: await list.config.toPayload(row), dedupe: true,
+    match: { code: row.code || row.docNo || '', name: row.name || '' }, ...(list.config.groupRows && row.docNo ? { keepCode: row.docNo } : {}) });
   for (const entry of masterImport.entries) {
     if (entry.status === 'error') continue;
     const { row } = entry;
     const existing = findMasterRow(list.rows, row) || findMasterRow(added_, row);
     if (entry.status === 'duplicate' && !entry.existing) { skipped++; continue; }   // repeats a row of this file
+    if (row.summaryOnly) { skipped++; continue; }                                   // the list's own export: no lines
     if (existing && (!overwrite || !list.rows.includes(existing))) { skipped++; continue; }
     try {
-      const payload = await list.config.toPayload(row);
-      // New records carry what makes them a duplicate: the server checks it again against the saved rows,
-      // so two people importing the same file at once never add a record twice.
-      jobs.push(existing ? { row, id: existing.id, data: filled(payload) }
-        : { row, id: null, data: payload, dedupe: true, match: { code: row.code || row.docNo || '', name: row.name || '' } });
+      jobs.push(existing ? { row, id: existing.id, data: filled(await list.config.toPayload(row)) } : await newJob(row));
       if (!existing) added_.push(row);
     } catch (error) {
-      failures.push(`${row.name}: ${error.message}`);
+      failures.push({ row, text: `${row.name}: ${error.message}` });
     }
   }
   // IMPORT_BATCH rows a request (api ?bulk=1): one round trip per batch instead of one per row.
-  for (let start = 0; start < jobs.length; start += IMPORT_BATCH) {
-    const batch = jobs.slice(start, start + IMPORT_BATCH);
-    miEl('summary').textContent = `Importing… ${start} of ${jobs.length} saved`;
-    let results;
-    try {
-      results = await apiRequest(`${list.config.api}?bulk=1`, { method: 'POST',
-        json: { records: batch.map(({ id, data, dedupe, match }) => ({ id, data, ...(dedupe ? { dedupe, match } : {}) })) } });
-    } catch (error) {
-      failures.push(...batch.map(job => `${job.row.name}: ${error.message}`));
-      continue;
+  const runBatches = async (list_, done = 0, total = list_.length) => {
+    for (let start = 0; start < list_.length; start += IMPORT_BATCH) {
+      const batch = list_.slice(start, start + IMPORT_BATCH);
+      miEl('summary').textContent = `Importing… ${done + start} of ${total} saved`;
+      let results;
+      try {
+        results = await apiRequest(`${list.config.api}?bulk=1`, { method: 'POST',
+          json: { records: batch.map(({ id, data, dedupe, match, keepCode }) => ({ id, data, ...(dedupe ? { dedupe, match } : {}), ...(keepCode ? { keepCode } : {}) })) } });
+      } catch (error) {
+        failures.push(...batch.map(job => ({ row: job.row, text: `${job.row.name}: ${error.message}` })));
+        continue;
+      }
+      results.forEach((result, index) => {
+        const job = batch[index];
+        if (result.duplicate) skipped++;                              // saved meanwhile by someone else
+        else if (!result.ok) failures.push({ row: job.row, text: `${job.row.name}: ${Object.values(result.fields || {})[0] || result.error}` });
+        else if (job.id) updated++;
+        else { added++; saved.push(job.row); }
+      });
     }
-    results.forEach((result, index) => {
-      const job = batch[index];
-      if (result.duplicate) skipped++;                              // saved meanwhile by someone else
-      else if (!result.ok) failures.push(`${job.row.name}: ${Object.values(result.fields || {})[0] || result.error}`);
-      else if (job.id) updated++;
-      else added++;
-    });
+  };
+  await runBatches(jobs);
+  // A record whose row could not be saved is taken from the next row of the file repeating it (left out above as
+  // "Repeats row N"): a repeat is only left out while one copy of the record is saved, never every copy.
+  const tried = new Set();
+  for (;;) {
+    const retry = [];
+    for (const failure of failures) {
+      if (failure.retried) continue;
+      failure.retried = true;
+      const next = masterImport.entries.find(entry => entry.status === 'duplicate' && !entry.existing && entry.row && !tried.has(entry)
+        && entry.row !== failure.row && findMasterRow([failure.row], entry.row, list));
+      if (!next) continue;
+      tried.add(next);
+      skipped--;
+      try { retry.push(await newJob(next.row)); } catch (error) { failures.push({ row: next.row, text: `${next.row.name}: ${error.message}` }); }
+    }
+    if (!retry.length && failures.every(failure => failure.retried)) break;
+    if (retry.length) await runBatches(retry);
   }
+  // A record one of its copies was saved from is not a failure, whichever copies could not be read.
+  const failed = failures.filter(failure => !saved.some(row => findMasterRow([row], failure.row, list))).map(failure => failure.text);
+  failures.length = 0;
+  failures.push(...failed);
   masterImport.busy = false;
   forgetLookups(...list.config.lookups);
+  forgetImportCreated();
   if (!added && !updated && !failures.length) {           // all saved meanwhile by someone else
     await list.load({ quiet: true });
     recheckImportDuplicates();
@@ -10608,6 +10962,8 @@ const readEmail = value => {
 };
 // One of a fixed list. Case, spaces and punctuation are ignored ("net30" is "Net 30"); a start matches
 // ("active" is "ACTIVE / RELEASED"); the same number matches ("30 days" is "Net 30"); aliases add other words.
+// A reason column of an import: one of the options of the form's own <select> (the server allows the same).
+const readSelectChoice = (name, selectId) => value => readChoice(name, [...byId(selectId).options].map(option => option.value).filter(Boolean))(value);
 const readChoice = (name, choices, aliases = {}) => {
   const read = value => {
     if (!value) return '';
@@ -10676,12 +11032,53 @@ function lookupRowNamed(rows, name) {
     || rows.find(other => [other.name, other.code].some(text => lookupForms(text).some(form => wanted.includes(form))));
 }
 // The id of the lookup row named (or coded) `name`, for import; null when blank. rows narrows the search (sub-categories).
-async function importLookupId(kind, name, narrow = rows => rows) {
+// create(name): makes the row when none is named so (see importCreate); without it a missing name is an error.
+async function importLookupId(kind, name, narrow = null, create = null) {
   if (!name) return null;
-  const row = lookupRowNamed(narrow(await loadLookup(kind)), name);
-  if (!row) throw new Error(`there is no ${LOOKUPS[kind].plural.replace(/ies$/, 'y').replace(/s$/, '')} "${name}"`);
-  return row.id;
+  const rows = await loadLookup(kind);
+  const row = lookupRowNamed(narrow ? narrow(rows) : rows, name);
+  if (row) return row.id;
+  const noun = LOOKUPS[kind].plural.replace(/ies$/, 'y').replace(/s$/, '');
+  if (!create) throw new Error(`there is no ${noun} "${name}"`);
+  return importCreate(kind, noun, name, create, !narrow);
 }
+
+/* Units, categories and sub-categories an item import names that do not exist yet.
+   The preview (importCreates.preview) only notes them, so the row says what Start Import will add, and gets a
+   stand-in id; Start Import creates each one once, before the first item naming it, and later rows find it.
+   The new row joins the list already loaded (no fresh copy of the whole list after each one: a quotation file naming
+   50 new customers asked for the customer list 50 times); a list narrowed by another field (sub-categories, by
+   category) is loaded again instead. The lists are read afresh once the import ends (forgetImportCreated). */
+const importCreates = { preview: false, notes: null, made: new Set() };
+async function importCreate(kind, noun, name, create, addToList = true) {
+  const label = `${noun} "${String(name).trim().toUpperCase()}"`;
+  if (importCreates.preview) {
+    importCreates.notes?.add(label);
+    return `new:${kind}:${squash(name)}`;
+  }
+  const id = await create(String(name).trim());
+  if (addToList && lookupCache[kind]) lookupCache[kind] = [...lookupCache[kind], { id, code: '', name: String(name).trim() }];
+  else forgetLookups(kind);
+  importCreates.made.add(kind);
+  return id;
+}
+function forgetImportCreated() {
+  forgetLookups(...importCreates.made);
+  importCreates.made.clear();
+}
+const createImportUnit = async name => (await apiRequest('api/uoms.php', { method: 'POST', json: { unitName: name } })).id;
+const createImportCustomer = async name => (await apiRequest('api/customers.php', { method: 'POST', json: { customerName: name } })).id;
+const createImportCategory = async name => (await apiRequest('api/categories.php', { method: 'POST', json: { categoryName: name } })).id;
+// A sub-category is saved on its category: the category's list with the new name added. Without a category
+// it cannot be made (null: a sub-category no category has stays an error).
+const createImportSubCategory = categoryId => categoryId && (async name => {
+  const category = await apiRequest(`api/categories.php?id=${categoryId}`);
+  const saved = await apiRequest(`api/categories.php?id=${categoryId}`, { method: 'PUT',
+    json: { subcategories: [...category.subcategories.map(sub => sub.name), name] } });
+  const made = saved.subcategories.find(sub => sameText(sub.name, name));
+  if (!made) throw new Error(`sub-category "${name}" could not be added to ${saved.name}`);
+  return made.id;
+});
 
 const codeColumn = (...headers) => ({ key: 'code', label: 'Code', type: 'code', group: 'Identification', headers });
 const nameColumn = (noun, ...headers) => ({ key: 'name', label: `${noun} Name`, type: 'name', group: 'Identification', headers, read: value => value.toUpperCase() });
@@ -10896,7 +11293,14 @@ function splitItemName(name, have) {
   }
   return { name: parts.join('').trim(), ...taken };
 }
+const ITEM_NAME_MAX = 200;   // as item_save() on the server (Item designation)
 function sortItemImportRow(raw, looseCells) {
+  const marks = [];   // what the row's preview says was changed
+  // A negative quantity (sold past zero in the program it came from) is no opening stock: 0, and the row says so.
+  if (/^\s*-\s*\d/.test(raw.quantity || '')) {
+    marks.push(`Quantity ${raw.quantity.trim()} in the sheet: opening stock left at 0`);
+    raw.quantity = '';
+  }
   const fill = found => { for (const [key, field] of Object.entries(ITEM_PART_FIELDS)) if (found[key] && !raw[field]) raw[field] = found[key]; };
   // The Quantity, Unit and Selling Price cells: each keeps its own part, then fills the others that are empty.
   const cells = Object.fromEntries(Object.values(ITEM_PART_FIELDS).map(field => [field, raw[field] || '']));
@@ -10929,6 +11333,16 @@ function sortItemImportRow(raw, looseCells) {
       fill(split);
     }
   }
+  // A name longer than the Item master keeps (ITEM_NAME_MAX): the name is its start, cut at a space or comma, and
+  // the whole text goes in the Comments, so nothing is lost.
+  if ((raw.name || '').length > ITEM_NAME_MAX) {
+    const cut = raw.name.slice(0, ITEM_NAME_MAX + 1);
+    const at = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf(','), cut.lastIndexOf(';'));
+    raw.description = [raw.name, raw.description].filter(Boolean).join(', ');
+    raw.name = cut.slice(0, at > ITEM_NAME_MAX / 2 ? at : ITEM_NAME_MAX).replace(/[\s,;:\-]+$/, '');
+    marks.push(`name shortened to ${ITEM_NAME_MAX} characters, the full text is in Comments`);
+  }
+  if (marks.length) raw.__note = marks.join(' · ');
 }
 // Quantity and Selling Price: a number (commas as thousands); '' when blank.
 const readImportNumber = what => value => {
@@ -10958,26 +11372,35 @@ const itemList = createMasterList({
   // Available Stock: the stock on hand from the documents (the Item page edits the opening stock).
   fromApi: record => ({ ...record, availableStock: record.stockOnHand ?? record.availableStock, stockPoint: record.stockPoints ?? record.warehouseName, rack: record.rackCode ?? '', buyingRate: record.buyingRate ?? '', sellingPrice: record.sellingPrice ?? '' }),
   async toPayload(row) {
-    const categoryId = await importLookupId('category', row.category);
+    // A unit, category or sub-category that does not exist yet is created (see importCreate).
+    const categoryId = await importLookupId('category', row.category, undefined, createImportCategory);
     return {
       itemName: row.name, status: row.status, comments: row.description, categoryId,
-      subCategoryId: await importLookupId('subcategory', row.subCategory, rows => (categoryId ? rows.filter(sub => sub.categoryId === categoryId) : rows)),
-      uomId: await importLookupId('uom', row.unit),
+      subCategoryId: await importLookupId('subcategory', row.subCategory, rows => (categoryId ? rows.filter(sub => sub.categoryId === categoryId) : rows),
+        createImportSubCategory(categoryId)),
+      uomId: await importLookupId('uom', row.unit, undefined, createImportUnit),
       warehouseId: await importLookupId('warehouse', row.stockPoint),
-      openingStock: row.quantity ?? '', sellingPrice: row.sellingPrice ?? '',
+      openingStock: row.quantity ?? '', sellingPrice: row.sellingPrice ?? '', buyingRate: row.buyingRate ?? '',
     };
   },
   sample: { name: 'GATE VALVE 2" CAST IRON', category: 'Pneumatics & Hydraulics', subCategory: 'Ball Valves', unit: 'Pieces', quantity: '25', sellingPrice: '12.500', stockPoint: 'Central WH North', status: 'ACTIVE / RELEASED' },
   // Import: Quantity (the opening stock) in place of Available Stock; the unit and quantity taken apart first.
   importColumns: null,
+  // An item export's other columns: nothing on the Item master takes them (Print Name repeats the name).
+  ignoreHeaders: ['Print Name', 'Item Name (Secondary/Arabic)', 'Secondary Name', 'Arabic Name', 'Account Type', 'Buying Cost', 'Cost',
+    'VAT %', 'VAT', 'Tax %', 'Margin %', 'Margin', 'MRP', 'Damage Qty', 'Damaged Qty', 'Min Stock Level', 'Max Stock Level', 'Reorder Level',
+    'Barcode', 'Manufacture Barcode', 'Other Code', 'Part No', 'Origin', 'Supplier Multi', 'Manufacture', 'Web Link', 'Price Group',
+    'Calculation Method', 'Warranty Period', 'Created At', 'Updated At'],
   beforeImport: async () => { itemImport.units = await loadLookup('uom'); itemImport.currency = BASE_CURRENCY; },
   sortImportRow: sortItemImportRow,
 });
 itemList.config.importColumns = itemList.config.columns.flatMap(column => {
   if (column.key === 'availableStock') {
     return [{ key: 'quantity', label: 'Quantity', type: 'qty', group: 'Storage', inTable: false, read: readImportNumber('quantity'),
-      headers: ['qty', 'quantity', 'opening stock', 'opening qty', 'stock qty', 'closing stock', 'balance qty', 'on hand', 'available stock'] }];
+      headers: ['qty', 'quantity', 'opening stock', 'opening qty', 'stock qty', 'closing stock', 'closing qty', 'balance qty', 'on hand', 'available stock',
+        'available qty', 'available quantity', 'qty available', 'current stock', 'stock', 'qty on hand', 'in stock'] }];
   }
+  if (column.key === 'buyingRate') return [{ ...column, read: readImportNumber('buying rate'), headers: ['buying rate', 'buying price', 'cost price', 'purchase price', 'purchase rate'] }];
   if (column.key === 'sellingPrice') {
     return [{ ...column, read: readImportNumber('selling price'),
       headers: ['selling price', 'sale price', 'sales price', 'selling rate', 'sale rate', 'unit price', 'price', 'rate', 'mrp', 'sp'] }];
@@ -17279,7 +17702,7 @@ function purchaseList(spec) {
     docFilter: PB_DOC_FILTERS[spec.key],
     columns: spec.columns, fromApi: spec.fromApi, sample: {},
     importColumns: [PB_IMPORT_GROUP, ...spec.importColumns], importKey: 'itemName', importSamples: spec.importSamples,
-    importHint: spec.importHint || 'One item per row. Rows with the same Document No become one document; a blank Document No makes a document of one item.',
+    importHint: spec.importHint || 'One item per row. Rows with the same Document No become one document; a blank Document No makes a document of one item. A Document No such as QUO-1234 is kept as the document\'s number.',
     // A Document No that is already a document's number (PR000018) is a duplicate; other rows add new documents.
     matchRow: (rows, group) => (group.docNo ? rows.find(existing => sameText(existing.code, group.docNo)) : undefined),
     groupRows: groupSheetDocuments,
@@ -17490,17 +17913,27 @@ function salesList(cfg) {
     importColumns: cfg.importFields ? [...cfg.importFields, ...priced] : [
       { key: 'date', label: 'Date', headers: ['document date', cfg.dateHeader], read: readSheetDate('Date') },
       { key: 'customer', label: 'Customer', headers: ['customer name', 'buyer', 'client'] },
-      { key: 'salesman', label: 'Salesman', headers: ['created by', 'salesman / created by'] },
-      { key: 'deliveryLocation', label: 'Delivery Location', headers: ['location'] },
+      { key: 'referenceNo', label: 'Reference No', headers: ['reference', 'ref no', 'ref num', 'reference number', 'customer ref', 'customer po', 'customer po no', 'po number'] },
+      { key: 'salesman', label: 'Salesman', headers: ['created by', 'salesman / created by', 'salesperson', 'sales person', 'sales executive'] },
+      // The document's place / terms of delivery ("DDP Muscat Limit", "SOHAR"): one per document, as the form's Delivery
+      // Location; each line's Delivery Term is its lead time ("2-3 DAYS").
+      { key: 'deliveryLocation', label: 'Delivery Location', headers: ['location', 'terms of delivery', 'place of delivery', 'delivery place', 'delivery to'] },
       { key: 'vatMode', label: 'VAT', headers: ['vat mode', 'prices'], read: readVatMode },
+      // The document's own discount and delivery charge (amounts), apart from each line's Disc %.
+      { key: 'discountAmount', label: 'Discount Amount', headers: ['discount value', 'disc amount'], read: readSheetNumber('Discount amount') },
+      { key: 'shipping', label: 'Delivery Charge', headers: ['delivery charges', 'shipping', 'freight', 'shipping charge'], read: readSheetNumber('Delivery charge') },
       ...priced],
     importSamples: cfg.importSamples || [
       { docNo: '1', date: '2026-11-10', customer: 'GULF BUILDERS GROUP', salesman: 'ADMIN', vatMode: 'Exclude', itemName: 'GATE VALVE 2"', deliveryTerm: '2-3 DAYS', quantity: '10', unit: 'Pieces', price: '12.500', vatRate: '5' },
       { docNo: '1', itemName: 'PTFE TAPE', quantity: '25', unit: 'Pieces', price: '0.350', vatRate: '5' },
     ],
     importHeader: cfg.importHeader || (async g => ({
-      [cfg.dateKey]: g.date, customerId: await importLookupId('customer', g.customer), salesman: g.salesman || signedInName.toUpperCase(),
+      // A customer not in the master yet is created (see importCreate).
+      [cfg.dateKey]: g.date, customerId: await importLookupId('customer', g.customer, undefined, createImportCustomer),
+      // Reference No: a sales order keeps it as its Customer PO No. (it has no reference of its own).
+      salesman: g.salesman || signedInName.toUpperCase(), ...(cfg.key === 'so' ? { customerPo: g.referenceNo } : { referenceNo: g.referenceNo }),
       deliveryLocation: g.deliveryLocation, vatMode: g.vatMode || 'exclude',
+      discountAmount: g.discountAmount || '0', shipping: g.shipping || '0',
     })),
     importLine: cfg.importLine || (line => ({ deliveryTerm: line.deliveryTerm || '', quantity: line.quantity || '1', price: line.price || '0',
       vatRate: line.vatRate || '5', discountPct: line.discountPct || '0' })),
@@ -18495,7 +18928,11 @@ const stList = purchaseList({
     ...PB_IMPORT_ITEM, pbImportQty, pbImportUnit, { key: 'unitCost', label: 'Unit Cost', headers: ['cost', 'rate'], read: readSheetNumber('Unit Cost') },
     pbImportRemarks],
   importSamples: [{ docNo: '1', transferDate: '2026-11-20', from: 'Muscat Main Warehouse', to: 'Sohar Branch', itemName: 'GATE VALVE 2"', quantity: '5', unit: 'Pieces', unitCost: '12.500' }],
-  importHeader: async g => ({ transferDate: g.transferDate, fromWarehouseId: await importLookupId('warehouse', g.from), toWarehouseId: await importLookupId('warehouse', g.to) }),
+  async importHeader(g) {
+    const fromWarehouseId = await importLookupId('warehouse', g.from), toWarehouseId = await importLookupId('warehouse', g.to);
+    if (fromWarehouseId && fromWarehouseId === toWarehouseId) throw new Error('the To Stock Point must be a different stock point from the From Stock Point');
+    return { transferDate: g.transferDate, fromWarehouseId, toWarehouseId };
+  },
   importLine: line => ({ quantity: line.quantity || '1', unitCost: line.unitCost || '0' }),
 });
 
@@ -18612,7 +19049,7 @@ const srList = purchaseList({
   importColumns: [{ key: 'returnDate', label: 'Return Date', headers: ['date', 'return date'], read: readSheetDate('Return Date') },
     { key: 'customer', label: 'Buyer', headers: ['buyer name', 'customer', 'customer name', 'client'] },
     { key: 'customerPo', label: 'Customer PO Number', headers: ['customer po', 'po no', 'po number'] },
-    { key: 'returnReason', label: 'Return Reason', headers: ['reason'] },
+    { key: 'returnReason', label: 'Return Reason', headers: ['reason'], read: readSelectChoice('Return reason', 'sr-reason') },
     ...PB_IMPORT_ITEM, pbImportQty, pbImportUnit,
     { key: 'price', label: 'Unit Price', headers: ['price', 'rate'], read: readSheetNumber('Unit Price') },
     { key: 'vatRate', label: 'VAT %', headers: ['vat rate', 'vat percent'], read: readSheetNumber('VAT %', 2) },
@@ -18653,7 +19090,7 @@ const prtList = purchaseList({
   importColumns: [{ key: 'returnDate', label: 'Return Date', headers: ['date', 'return date'], read: readSheetDate('Return Date') },
     { key: 'supplier', label: 'Supplier', headers: ['supplier name', 'vendor', 'creditor'] },
     { key: 'supplierInvoiceNo', label: 'Supplier Invoice No', headers: ['supplier invoice', 'invoice no', 'invoice number'] },
-    { key: 'returnReason', label: 'Return Reason', headers: ['reason'] },
+    { key: 'returnReason', label: 'Return Reason', headers: ['reason'], read: readSelectChoice('Return reason', 'prt-reason') },
     ...PB_IMPORT_ITEM, pbImportQty, pbImportUnit,
     { key: 'price', label: 'Unit Price', headers: ['price', 'rate', 'unit cost'], read: readSheetNumber('Unit Price') },
     { key: 'vatRate', label: 'VAT %', headers: ['vat rate', 'vat percent'], read: readSheetNumber('VAT %', 2) },
@@ -18696,7 +19133,7 @@ const prpList = purchaseList({
   importColumns: [{ key: 'replacementDate', label: 'Replacement Date', headers: ['date', 'replacement date'], read: readSheetDate('Replacement Date') },
     { key: 'supplier', label: 'Supplier', headers: ['supplier name', 'vendor', 'creditor'] },
     { key: 'supplierInvoiceNo', label: 'Supplier Invoice No', headers: ['supplier invoice', 'invoice no', 'invoice number'] },
-    { key: 'replacementReason', label: 'Replacement Reason', headers: ['reason'] },
+    { key: 'replacementReason', label: 'Replacement Reason', headers: ['reason'], read: readSelectChoice('Replacement reason', 'prp-reason') },
     ...PB_IMPORT_ITEM, pbImportQty, pbImportUnit,
     { key: 'oldPrice', label: 'Old Price', headers: ['old price', 'old rate'], read: readSheetNumber('Old Price') },
     { key: 'price', label: 'New Price', headers: ['new price', 'price', 'rate'], read: readSheetNumber('New Price') },
@@ -18740,7 +19177,7 @@ const rpList = purchaseList({
   importColumns: [{ key: 'replacementDate', label: 'Replacement Date', headers: ['date', 'replacement date'], read: readSheetDate('Replacement Date') },
     { key: 'customer', label: 'Buyer', headers: ['buyer name', 'customer', 'customer name', 'client'] },
     { key: 'customerPo', label: 'Customer PO Number', headers: ['customer po', 'po no', 'po number'] },
-    { key: 'replacementReason', label: 'Replacement Reason', headers: ['reason'] },
+    { key: 'replacementReason', label: 'Replacement Reason', headers: ['reason'], read: readSelectChoice('Replacement reason', 'rp-reason') },
     ...PB_IMPORT_ITEM, pbImportQty, pbImportUnit,
     { key: 'oldPrice', label: 'Old Price', headers: ['old price', 'old rate'], read: readSheetNumber('Old Price') },
     { key: 'price', label: 'New Price', headers: ['new price', 'price', 'rate'], read: readSheetNumber('New Price') },

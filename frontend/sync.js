@@ -21,11 +21,13 @@
 */
 
 const LIVE_POLL_MS = 1000;                  // a change shows on every other open screen within about a second
-const live = { versions: null, busy: false, pending: new Set() };
+// writes: this browser's own saves, counted (with versions, what a list page checks before loading its rows again).
+const live = { versions: null, busy: false, pending: new Set(), writes: 0 };
 const endpointName = url => url.split('?')[0].split('/').pop().replace(/\.php$/, '');
 
 // "uoms=42" from this browser's own write: when it is the very next version, nobody else changed it meanwhile.
 function noteOwnChange(header) {
+  live.writes++;
   const [name, value] = header.split('=');
   const version = Number(value);
   if (!live.versions || !name || !version) return;
@@ -52,6 +54,13 @@ const LIVE_DEPENDS = {
   'api/items.php': ['uoms', 'categories', 'sub-categories', 'brands', 'warehouses', 'rack-bins', 'suppliers', 'grns'],
   'api/suppliers.php': ['brands'],
 };
+
+/* What the data looks like now, as far as this browser knows: every endpoint's version and its own saves. A list page
+   opened again with the same stamp as when it last loaded shows its rows as they are (nothing was saved meanwhile,
+   here or anywhere); null before the first poll (always load). */
+function liveStamp() {
+  return live.versions ? `${live.writes}|${JSON.stringify(live.versions)}` : null;
+}
 
 async function applyLiveChanges() {
   const changed = new Set(live.pending);

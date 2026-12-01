@@ -3,8 +3,7 @@
    dashboard). POST api/login.php { username, password } signs in to the company the username belongs to
    (usernames are unique across companies, each company has its own database); then the page opens the
    dashboard's home page (never the screen the user was last on, e.g. a Unit page). The name of
-   the company this browser signed in to last is the heading; ?company=CODE (from Create a Company) says the
-   new company is ready. "Create a company" opens company.html. */
+   the company this browser signed in to last is the heading. "Create a company" opens company.html. */
 
 'use strict';
 
@@ -95,17 +94,12 @@ function post(username, password) {
 }
 
 // The name of the company this browser signed in to last (or just created) as the heading, "Growth Engine"
-// under it. After Create a Company (?company=CODE) a note says the new company is ready.
+// under it.
 function showCompany() {
   const name = recall('ge-company-name');
   if (name) {
     $('login-title').textContent = name;
     $('login-product').textContent = 'Growth Engine';
-  }
-  const fromLink = (new URLSearchParams(location.search).get('company') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
-  if (fromLink) {
-    $('login-created').textContent = `${name || `Company ${fromLink}`} is ready. Sign in with the username and password you chose.`;
-    $('login-created').hidden = false;
   }
 }
 

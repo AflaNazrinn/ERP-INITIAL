@@ -165,11 +165,7 @@ function purchase_return_save(array $data, ?int $id = null): array
     $v += ['subtotal' => $totals['subtotal'], 'vat_amount' => $totals['vatAmount'], 'discount_amount' => $totals['discountAmount'],
         'supplier_deduction' => pb_money($deduction), 'grand_total' => pb_money((float) $totals['grandTotal'] - $deduction)];
     $id = stock_safe_transaction(static function () use ($id, $v, $lines): int {
-        $new = $id === null;
         $id = pb_write_header('purchase_returns', 'prt_code', $id, $v, 'purchase_return_next_code');
-        if ($new) {
-            rr_record_creator('purchase_returns', $id);   // who made it (Filter › Employee)
-        }
         pb_save_lines('purchase_return_items', 'purchase_return_id', $id, 'po', $lines);
         foreach ($lines as $order => $line) {
             query('UPDATE purchase_return_items SET received_qty = ?, item_condition = ? WHERE purchase_return_id = ? AND sort_order = ?',

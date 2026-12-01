@@ -4373,3 +4373,34 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 #pos-form .pos-change dd { font-size: 15px; color: #15803d; }
 #pos-form .pos-change.is-short dd { color: var(--danger); }
 @media (max-width: 640px) { .pos-span-2 { grid-column: auto; } }
+
+/* ---------- Loading screen over an import that takes a moment (showBusy in dashboard.js) ----------
+   Over the import dialog (it fills the dialog) or over the page (.busy-page), the work under it unchanged. */
+.busy {
+  position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 20px;
+  background: rgb(255 255 255 / .78); backdrop-filter: blur(2px); border-radius: inherit;
+  opacity: 0; transition: opacity .15s ease;
+}
+.busy.is-on { opacity: 1; }
+.busy-page { position: fixed; z-index: 1000; border-radius: 0; }
+.busy-card {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(340px, 100%); padding: 24px 28px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 36px rgb(15 23 42 / .16);
+  text-align: center;
+}
+.busy-spin {
+  width: 34px; height: 34px; margin-bottom: 4px; border-radius: 50%;
+  border: 3px solid var(--accent-soft-2); border-top-color: var(--accent); animation: busy-turn .8s linear infinite;
+}
+.busy-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; color: var(--ink-900); }
+.busy-text { min-height: 1.3em; font-size: 13px; color: var(--ink-500); font-variant-numeric: tabular-nums; }
+.busy-bar { position: relative; width: 100%; height: 6px; margin-top: 4px; overflow: hidden; border-radius: 99px; background: var(--surface-sunk); }
+.busy-bar > span { position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: inherit; background: var(--accent-bar); animation: busy-slide 1.2s ease-in-out infinite; }
+.busy-bar.is-known > span { animation: none; transition: width .3s ease; }
+.busy-note { font-size: 12px; color: var(--ink-400); }
+@keyframes busy-turn { to { transform: rotate(360deg); } }
+@keyframes busy-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) {
+  .busy-spin { animation-duration: 2.4s; }
+  .busy-bar > span { animation: none; width: 100%; opacity: .5; }
+}

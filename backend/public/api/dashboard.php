@@ -21,7 +21,8 @@ declare(strict_types=1);
  *   Purchase Return  purchase returns dated in the chosen dates, their Total Return Amount
  *   Return causes    the chosen dates' commonest return reason (sales and purchase returns), and how many returns had it
  *   Activities       the latest records created or changed (documents and masters), by the person each records
- *                    (Requested By / Created By / Salesman); "Not recorded" where a record keeps nobody
+ *                    (the user who created it: their employee, else the user; older records: Requested By / Created By /
+ *                    Salesman); "Not recorded" where an older record keeps nobody
  *   Total Sales      sales entries dated in the chosen dates, grand totals
  *   Quotations       quotations dated in the chosen dates: converted (a sales order made from it), still open
  *                    (30 days or less old) and expired (older, never converted)
@@ -157,15 +158,28 @@ foreach ($sources as [$table, $codeColumn, $detail, $noun, $module, $byColumn]) 
         // The dashboard needs only the newest few of each table; the Audit Trail page lists them all.
         $limit = $auditPage ? '' : ' LIMIT 5';
         $by = $byColumn ? "TRIM($byColumn)" : "''";
-        $rows = query("SELECT $codeColumn AS code, $detail AS detail, $by AS who, created_at, updated_at FROM $table ORDER BY GREATEST(created_at, updated_at) DESC$limit")->fetchAll();
+        $sql = static fn (string $maker) => "SELECT $codeColumn AS code, $detail AS detail, $by AS who, $maker AS maker, created_at, updated_at
+            FROM $table ORDER BY GREATEST(created_at, updated_at) DESC$limit";
+        // The signed-in user who created it: their employee's name, else the user's own name (Administrator).
+        $maker = "(SELECT COALESCE(NULLIF(TRIM(CONCAT(COALESCE(e.first_name, ''), ' ', COALESCE(e.last_name, ''))), ''), NULLIF(TRIM(u.full_name), ''), u.username)
+            FROM users u LEFT JOIN employees e ON e.id = u.employee_id WHERE u.id = $table.created_user_id)";
+        try {
+            $rows = query($sql($maker))->fetchAll();
+        } catch (PDOException) {
+            $rows = query($sql("''"))->fetchAll();   // migration 2026_12_01_001 not run yet: no maker column
+        }
     } catch (PDOException) {
         continue;                                 // a table this company's database does not have yet
     }
     foreach ($rows as $row) {
         $edited = strtotime((string) $row['updated_at']) - strtotime((string) $row['created_at']) > 2;
+        // Who: the user who created it; for older records the name the document keeps (Requested By, Salesman …).
+        $maker = trim((string) $row['maker']);
+        $who = $maker !== '' ? $maker : trim((string) $row['who']);
         $activities[] = [
             'at' => date('c', strtotime((string) ($edited ? $row['updated_at'] : $row['created_at']))),
-            'user' => (string) $row['who'] !== '' ? (string) $row['who'] : 'Not recorded', 'role' => $byColumn === 'requested_by' ? 'Requested By' : ((string) $row['who'] !== '' ? 'Created By' : ''),
+            'user' => $who !== '' ? $who : 'Not recorded',
+            'role' => $who === '' ? '' : ($maker === '' && $byColumn === 'requested_by' ? 'Requested By' : 'Created By'),
             'title' => ($edited ? 'Updated ' : 'Created ') . (preg_match('/^[AEIOU]/', $noun) ? 'an ' : 'a ') . $noun,
             'detail' => trim((string) $row['detail']) . ':', 'ref' => '#' . $row['code'],
             'module' => $module, 'status' => $edited ? 'Updated' : 'Completed',

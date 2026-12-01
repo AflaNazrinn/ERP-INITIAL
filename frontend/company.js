@@ -1373,9 +1373,8 @@ function done({ code, name }) {
   // The sign-in page shows this company's name as its heading.
   try { localStorage.setItem('ge-company', code); localStorage.setItem('ge-company-name', name); } catch { /* private window */ }
   const text = $('cc-done-text');
-  text.replaceChildren(document.createTextNode(`${name} has its own database now (company code `),
-    Object.assign(document.createElement('strong'), { textContent: code }), document.createTextNode('). Sign in with the username and password you chose.'));
-  $('cc-done-link').href = `login.html?company=${encodeURIComponent(code)}`;
+  text.textContent = `${name} has been created. Sign in with the username and password you chose.`;
+  $('cc-done-link').href = 'login.html';
   $('cc-done').hidden = false;
   $('cc-done-link').focus();
 }

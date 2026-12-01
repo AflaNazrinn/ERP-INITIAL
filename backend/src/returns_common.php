@@ -4,24 +4,9 @@ declare(strict_types=1);
 /*
  * Shared by the Return & Replacement documents (sales return, sales replacement, purchase return, purchase replacement)
  * for their lists' Filter:
- *   rr_record_creator()  stores who made a new document (the signed-in user)
  *   rr_list_extras()     the employee who made it (the user's employee; else, on purchase documents, the employee
  *                        named in Created By)
  */
-
-/* The signed-in user's id on a document just created. A database without the column yet is left as it is. */
-function rr_record_creator(string $table, int $id): void
-{
-    $userId = (int) ($_SESSION['user']['id'] ?? 0);
-    if ($userId < 1) {
-        return;
-    }
-    try {
-        query("UPDATE `$table` SET created_user_id = ? WHERE id = ?", [$userId, $id]);
-    } catch (PDOException) {
-        // migration 2026_11_27_001 not run yet: the document saves; the Employee filter just cannot name its maker
-    }
-}
 
 /*
  * { employeeId, employeeCode, employeeName } for a document row. $createdBy: a purchase document's Created By text
