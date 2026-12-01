@@ -14,6 +14,8 @@ From the repository root:
 powershell -ExecutionPolicy Bypass -File deploy/hostinger/build.ps1
 ```
 
+On a Mac (or Linux): `bash deploy/hostinger/build.sh`. It makes the same zip.
+
 This makes `dist/growth-engine-hostinger.zip`:
 
 ```
