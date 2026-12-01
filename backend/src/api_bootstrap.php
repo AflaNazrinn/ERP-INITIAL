@@ -333,6 +333,9 @@ function setup_problem(Throwable $e): ?string
     if ($e instanceof RuntimeException && str_contains($e->getMessage(), 'companyconfig')) {
         return $e->getMessage();
     }
+    if ($e instanceof Error && str_starts_with($e->getMessage(), 'Call to undefined function')) {
+        return 'some of the program files are from an older version: upload the whole package again (public_html, src, migrations, bin, config.php and db.php together).';
+    }
     if (!$e instanceof PDOException) {
         return null;
     }

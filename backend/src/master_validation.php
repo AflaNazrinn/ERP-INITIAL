@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/record_helpers.php';   // record_creator(), import_document_code()
 
 /* Thrown by the modules; api_bootstrap.php turns them into 422 and 404 responses. */
 final class ValidationError extends RuntimeException
