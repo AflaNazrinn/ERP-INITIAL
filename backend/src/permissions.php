@@ -66,6 +66,7 @@ const PERMISSION_MODULES = [
         ['key' => 'stock-adjustment', 'name' => 'Stock Adjustment'],
         ['key' => 'stock-reservation', 'name' => 'Stock Reservation'],
         ['key' => 'stock-report', 'name' => 'Stock Ledger'],
+        ['key' => 'item-report', 'name' => 'Item Report'],
     ]],
     // Employee Management: Employee is for managers; User Setting is the admins' alone, so it is not offered here.
     ['key' => 'employee', 'name' => 'Employee Management', 'subs' => [

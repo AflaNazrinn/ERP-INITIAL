@@ -15482,6 +15482,259 @@ function stkInit() {
   byId('stkr-history').addEventListener('click', event => { if (event.target === byId('stkr-history')) byId('stkr-history').close(); });
 }
 
+/* ---------- Item Report (Supply Management › Item Report, #/supply/item-report) ----------
+   Every item of the Item master in one row, also one with no stock or movement yet, over all its stock points.
+   The data (api/stock-report.php, kept in stk.data) and every cost are the Stock Ledger's own (stkRates, stkSetCosts,
+   stkSelling), so the two pages never differ; this page only adds them up per item, over all dates.
+     Stock In / Out   everything in and out but for transfers, which only move stock between the stock points
+     Available        in − out, as the Stock Ledger's stock points added up; In / Low / Out of Stock by its rule
+     Stock Value      available × Avg Buying Cost at each stock point (one below zero counts as 0, as in the Stock Ledger)
+   View: its name and its buying and selling prices (how they are worked out: the Stock Ledger's History). */
+const ITR_PAGE_SIZE = 12;
+const itr = { page: 1, loading: null, itemId: null };
+const itrEl = suffix => byId(`itr-${suffix}`);
+const itrQty = value => stkQty(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+function itrRows() {
+  const rates = stkRates();
+  const selling = stkSelling();
+  const rows = new Map(Object.keys(stk.data.items).map(id => [id, { id, item: stkItem(id), inQty: 0, outQty: 0, purchased: 0, points: new Map() }]));
+  for (const m of stk.data.movements) {
+    const row = rows.get(String(m.itemId));
+    if (!row) continue;
+    const key = m.warehouseId ?? 0;
+    const at = row.points.get(key) || { warehouseId: m.warehouseId, inQty: 0, outQty: 0 };
+    row.points.set(key, at);
+    const side = m.dir === 'in' ? 'inQty' : 'outQty';
+    at[side] += m.qty;
+    if (!m.type.startsWith('Transfer')) row[side] += m.qty;
+    if (STK_PURCHASE_IN.includes(m.type)) row.purchased += m.qty;
+  }
+  return [...rows.values()].map(row => {
+    const { cost = 0, price = 0, bought } = rates[row.id] || {};
+    const points = [...row.points.values()].map(at => ({ ...at, point: stkPoint(at.warehouseId), available: at.inQty - at.outQty }))
+      .sort((a, b) => a.point.code.localeCompare(b.point.code));
+    const available = points.reduce((sum, at) => sum + at.available, 0);
+    const min = row.item.minStock == null ? 0 : pbNum(row.item.minStock);
+    const status = available <= 0.0005 ? 'out' : (min > 0 ? available <= min : row.purchased > 0 && available <= row.purchased * 0.1) ? 'low' : 'in';
+    return { ...row, points, available, status, cost, price, bought, setCosts: stkSetCosts(row.item), selling: selling[row.id] || {},
+      value: points.reduce((sum, at) => sum + Math.max(at.available, 0), 0) * cost };
+  }).sort((a, b) => a.item.name.localeCompare(b.item.name) || a.item.code.localeCompare(b.item.code));
+}
+
+function itrFiltered(rows) {
+  const q = itrEl('search').value.trim().toLowerCase();
+  const brand = itrEl('brand').value;
+  const status = itrEl('status').value;
+  return rows.filter(row => (!q || stkText(row.item.name, row.item.code, row.item.brand).includes(q))
+    && (!brand || row.item.brand === brand) && (!status || row.status === status));
+}
+
+async function itrLoad() {
+  if (itr.loading) return itr.loading;
+  itrEl('synced').textContent = 'Loading…';
+  itr.loading = (async () => {
+    try {
+      stk.data = await apiRequest('api/stock-report.php');
+      const at = new Date(stk.data.generatedAt);
+      itrEl('synced').textContent = `Last updated: ${at.toLocaleDateString('en-GB')} ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+      // The brands the items have (a choice already made is kept).
+      const select = itrEl('brand');
+      const keep = select.value;
+      const brands = [...new Set(Object.values(stk.data.items).map(item => item.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      select.replaceChildren(new Option('All Brands', ''), ...brands.map(brand => new Option(brand, brand)));
+      select.value = brands.includes(keep) ? keep : '';
+      itrRender();
+      return true;
+    } catch (error) {
+      itrEl('synced').textContent = 'Could not load';
+      showToast('The item report could not be loaded', error.message, true);
+      return false;
+    } finally {
+      itr.loading = null;
+    }
+  })();
+  return itr.loading;
+}
+
+// Money in a cell or a card; – for none (0: no cost or price).
+function itrMoney(node, value) {
+  if (value > 0) node.append(stkMoney(value), el('small', '', ` ${BASE_CURRENCY}`));
+  else node.append(el('span', 'stk-dash', '–'));
+  return node;
+}
+
+function itrRender() {
+  if (!stk.data) return;
+  const all = itrRows();
+  // The cards: every item, whatever the filters.
+  const total = key => all.reduce((sum, row) => sum + row[key], 0);
+  const count = status => all.filter(row => row.status === status).length;
+  itrEl('kpi-items').textContent = all.length.toLocaleString('en-US');
+  itrEl('kpi-items-note').textContent = `${count('in')} in stock · ${count('low')} low · ${count('out')} out of stock`;
+  itrEl('kpi-in').textContent = stkSigned(total('inQty'));
+  itrEl('kpi-out').textContent = stkSigned(-total('outQty'));
+  itrEl('kpi-value').replaceChildren(document.createTextNode(stkMoney(total('value'))), el('small', '', ` ${BASE_CURRENCY}`));
+
+  const rows = itrFiltered(all);
+  const pages = Math.max(1, Math.ceil(rows.length / ITR_PAGE_SIZE));
+  itr.page = Math.min(Math.max(1, itr.page), pages);
+  const start = (itr.page - 1) * ITR_PAGE_SIZE;
+  itrEl('body').replaceChildren(...rows.slice(start, start + ITR_PAGE_SIZE).map((row, i) => {
+    const tr = el('tr');
+    const unit = row.item.unit;
+    const qty = (value, tone) => { const td = el('td', 'num'); td.append(value ? stkUnitQty(stkSigned(tone === 'in' ? value : -value), unit, tone) : el('span', 'stk-dash', '–')); return td; };
+    const available = el('td', 'center');
+    available.append(el('span', `stk-pill is-${row.status}`,
+      `${itrQty(row.available)} ${String(unit || '').toUpperCase()}${{ low: ' (Low)', out: ' (Out)' }[row.status] || ''}`.replace(/\s+/g, ' ')));
+    available.title = row.points.map(at => `${at.point.name}: ${itrQty(at.available)}`).join('\n') || 'No stock movement yet';
+    const average = itrMoney(el('td', 'num stk-money'), row.cost);
+    average.title = stkBoughtTitle(row.bought, row.setCosts, unit).replace('(see History)', '(see History in the Stock Ledger)');
+    const view = el('button', 'stk-act is-history', 'View');
+    view.type = 'button';
+    view.dataset.itrView = row.id;
+    view.setAttribute('aria-label', `View ${row.item.name}`);
+    const action = el('td', 'center');
+    action.append(view);
+    const value = el('td', 'num stk-money stk-strong');
+    value.append(stkMoney(row.value), el('small', '', ` ${BASE_CURRENCY}`));
+    tr.append(el('td', 'stk-mono', String(start + i + 1)), stkItemCell(row.id), el('td', 'stk-brand', row.item.brand || '—'), qty(row.inQty, 'in'), qty(row.outQty, 'out'),
+      available, stkSetCostCell(row.setCosts), average, itrMoney(el('td', 'num stk-money'), row.price),
+      ...STK_CHANNELS.map(channel => stkSellingCell(row.selling[channel.key], channel, unit)), value, action);
+    return tr;
+  }));
+  itrEl('empty').hidden = rows.length > 0;
+  itrEl('empty').textContent = all.length ? 'No items match.' : 'No items yet. Create one in Masters › Item.';
+  itrEl('count').textContent = `Showing ${rows.length ? start + 1 : 0} to ${Math.min(rows.length, start + ITR_PAGE_SIZE)} of ${rows.length} item${rows.length === 1 ? '' : 's'}`;
+  const button = (label, target, disabled) => {
+    const b = el('button', `ml-page${label === String(itr.page) ? ' ml-page-current' : ''}`, label);
+    b.type = 'button';
+    b.disabled = disabled;
+    if (label === String(itr.page)) b.setAttribute('aria-current', 'page');
+    b.addEventListener('click', () => { itr.page = target; itrRender(); itrEl('pager').querySelector('[aria-current]')?.focus(); });
+    return b;
+  };
+  const numbers = auditPageNumbers(pages, itr.page);
+  itrEl('pager').replaceChildren(button('‹ Previous', itr.page - 1, itr.page <= 1),
+    ...numbers.flatMap((n, i) => [...(i && n - numbers[i - 1] > 1 ? [el('span', 'stk-gap', '…')] : []), button(String(n), n, false)]),
+    button('Next ›', itr.page + 1, itr.page >= pages));
+}
+
+function itrOpenView(id) {
+  const row = itrRows().find(entry => entry.id === id);
+  if (!row) return;
+  itr.itemId = id;
+  const unit = String(row.item.unit || '').toUpperCase();
+  const card = (label, value) => {
+    const box = el('div');
+    box.append(el('span', '', label), itrMoney(el('strong'), value));
+    return box;
+  };
+  itrEl('view-title').textContent = row.item.name;
+  itrEl('view-meta').replaceChildren(el('span', '', 'Code: '), el('b', 'stk-mono', row.item.code), el('span', '', `  ·  Brand: ${row.item.brand || '—'}  ·  Unit: ${unit || '—'}`));
+  itrEl('view-costs').replaceChildren(card('Buying Cost', row.setCosts[0]?.cost || 0), card('Avg Buying Cost', row.cost), card('Selling Price', row.price),
+    ...STK_CHANNELS.map(channel => card(`Avg Selling Cost · ${channel.label}`, row.selling[channel.key]?.avg || 0)));
+  const dialog = byId('itr-view');
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector('.stk-hist-body').scrollTop = 0;
+  dialog.querySelector('.stk-hist-foot button').focus();
+}
+
+// Export and Print: every row the filters show, on all the pages.
+function itrTable() {
+  const money = value => (value > 0 ? pbMoney(value) : '');
+  return { title: 'Item Report',
+    head: ['S.No', 'Item Code', 'Item Name', 'Brand', 'Unit', 'Stock In', 'Stock Out', 'Stock Available', 'Status', 'Buying Cost', 'Avg Buying Cost', 'Selling Price',
+      ...STK_CHANNELS.map(channel => `Avg Selling Cost (${channel.label})`), 'Stock Value'],
+    rows: itrFiltered(itrRows()).map((row, i) => [String(i + 1), row.item.code, row.item.name, row.item.brand, row.item.unit, stkQty(row.inQty), stkQty(row.outQty), stkQty(row.available),
+      { in: 'In Stock', low: 'Low Stock', out: 'Out of Stock' }[row.status], money(row.setCosts[0]?.cost), money(row.cost), money(row.price),
+      ...STK_CHANNELS.map(channel => money(row.selling[channel.key]?.avg)), pbMoney(row.value)]) };
+}
+function itrExport() {
+  if (!stk.data) return;
+  const { title, head, rows } = itrTable();
+  downloadXlsx(`Item-Report-${todayInputValue()}.xlsx`, title, head, rows);
+  showToast('Export ready', `${rows.length} item${rows.length === 1 ? '' : 's'} saved as an Excel file.`);
+}
+function itrPrint() {
+  if (!stk.data) return;
+  const { title, head, rows } = itrTable();
+  const esc = value => String(value ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const company = byId('app')?.querySelector('.brand-name')?.textContent || '';
+  const win = window.open('', '_blank');
+  if (!win) { showToast('Print blocked', 'Allow pop-ups for this site to print the report.', true); return; }
+  const textColumns = 5;                                       // S.No to Unit, and Status: the rest are figures, on the right
+  const cell = (tag, value, i) => `<${tag}${i >= textColumns && i !== 8 ? ' class="num"' : ''}>${esc(value)}</${tag}>`;
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+    @page { size: A4 landscape; margin: 10mm; } body { font: 9px/1.4 Arial, sans-serif; color: #0f172a; }
+    h1 { margin: 0 0 2px; font-size: 16px; } p { margin: 0 0 10px; color: #475569; }
+    table { width: 100%; border-collapse: collapse; } th, td { padding: 4px 5px; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+    th { border-color: #dbe4ef; background: #eaf2fc; font-size: 8px; text-transform: uppercase; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .num { text-align: right; } thead { display: table-header-group; } tr { break-inside: avoid; }</style></head><body>
+    <h1>${esc(company)} · ${esc(title)}</h1><p>${rows.length} item${rows.length === 1 ? '' : 's'} · costs and values in ${esc(BASE_CURRENCY)} · printed ${esc(new Date().toLocaleString('en-GB'))}</p>
+    <table><thead><tr>${head.map((h, i) => cell('th', h, i)).join('')}</tr></thead>
+    <tbody>${rows.map(row => `<tr>${row.map((v, i) => cell('td', v, i)).join('')}</tr>`).join('') || `<tr><td colspan="${head.length}">Nothing to show.</td></tr>`}</tbody></table>
+    <script>window.onload = () => { window.print(); };<\/script></body></html>`);
+  win.document.close();
+}
+
+// Refresh: the filters and the page back to the start, with the latest stock and costs.
+async function itrRefresh() {
+  const button = document.querySelector('#itr-page [data-itr="refresh"]');
+  if (button.disabled) return;
+  for (const id of ['search', 'brand', 'status']) itrEl(id).value = '';
+  itr.page = 1;
+  button.disabled = true;
+  button.classList.add('is-busy');
+  try {
+    if (await itrLoad()) showToast('Refreshed', 'Item Report reloaded with the latest stock and costs.');
+  } finally {
+    button.disabled = false;
+    button.classList.remove('is-busy');
+  }
+}
+
+function itrInit() {
+  const page = byId('itr-page');
+  const dialog = byId('itr-view');
+  FORM_PAGES['supply/item-report'] = { page: 'itr', alwaysReset: true, isEditing: () => false, reset: () => { itrLoad(); }, firstField: () => itrEl('search') };
+  FORM_KEY_HANDLERS.itr = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (dialog.open) dialog.close();
+      else if (!event.repeat) location.hash = '#/home';
+      return true;
+    }
+    // Tab goes to the popup's buttons only; ↑ ↓ scroll it on a short screen.
+    if (dialog.open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      dialog.querySelector('.stk-hist-body').scrollBy(0, event.key === 'ArrowDown' ? 60 : -60);
+      return true;
+    }
+    if (event.key === '/' && !dialog.open && !isTextEntry(event.target)) {
+      event.preventDefault();
+      itrEl('search').focus();
+      return true;
+    }
+    return false;
+  };
+  page.addEventListener('click', event => {
+    const view = event.target.closest('[data-itr-view]');
+    if (view) { itrOpenView(view.dataset.itrView); return; }
+    const action = event.target.closest('[data-itr]')?.dataset.itr;
+    if (action === 'refresh') itrRefresh();
+    else if (action === 'back') location.hash = '#/home';
+    else if (action === 'export') itrExport();
+    else if (action === 'print') itrPrint();
+    else if (action === 'close' || event.target === dialog) dialog.close();      // the buttons, or a click beside the popup
+  });
+  // Closed: back on the item's View button.
+  dialog.addEventListener('close', () => itrEl('body').querySelector(`[data-itr-view="${itr.itemId}"]`)?.focus());
+  const again = () => { itr.page = 1; itrRender(); };
+  itrEl('search').addEventListener('input', again);
+  for (const id of ['brand', 'status']) itrEl(id).addEventListener('change', again);
+}
+
 /* ---------- Purchase Entry (Transaction Entry, PUR-0001) ----------
    A supplier's bill recorded in the books: Supplier (+ New makes one in the Supplier master), the supplier's own
    invoice number, the purchase order and / or GRN it is for (a pick fills the supplier, currency and lines), the
@@ -19757,6 +20010,7 @@ function initPurchaseBook() {
   for (const form of PURCHASE_FORMS) form.page.init();
   for (const list of PURCHASE_LISTS) list.init();
   stkInit();                                  // Supply Management › Stock Ledger
+  itrInit();                                  // Supply Management › Item Report
   initSealButtons();
   initPurchasePreview();
   loadPurchaseMasters();

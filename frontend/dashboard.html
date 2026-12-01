@@ -6233,6 +6233,70 @@
   </form>
 </section>
 
+<!-- ITEM REPORT  (#/supply/item-report · Quick Menu › Supply Management). Every item of the Item master in one row: stock in,
+     out and available over all the stock points, its buying and selling costs (the Stock Ledger's figures); View per item. -->
+<section id="itr-page" class="form-page form-page-auto fp-theme-purchase fp-theme-supply stk" aria-labelledby="itr-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3"></path><rect x="9" y="2" width="6" height="4" rx="1"></rect><path d="M8 11h8M8 15h8M8 19h4"></path></svg></div>
+      <div>
+        <h1 id="itr-title" class="fp-title">Item Report</h1>
+        <p class="stk-sub">Every item with its stock, buying cost and selling cost</p>
+      </div>
+    </div>
+    <div class="fp-header-side">
+      <span class="stk-synced" id="itr-synced">Not loaded yet</span>
+      <button type="button" class="ml-btn stk-btn-plain" data-itr="refresh"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path></svg>Refresh</button>
+      <button type="button" class="ml-btn stk-btn-plain" data-itr="back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>Back</button>
+    </div>
+  </header>
+
+  <div class="stk-kpis">
+    <div class="stk-kpi"><div><span class="stk-kpi-label">Total Items</span><strong id="itr-kpi-items">0</strong><span class="stk-kpi-note" id="itr-kpi-items-note">In the Item master</span></div><span class="stk-kpi-icon is-blue" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"></path><path d="M3 8l9 5 9-5M12 13v8"></path></svg></span></div>
+    <div class="stk-kpi"><div><span class="stk-kpi-label">Total Stock In</span><strong id="itr-kpi-in" class="is-in">0</strong><span class="stk-kpi-note">Opening stock, GRN, purchases &amp; other inward</span></div><span class="stk-kpi-icon is-green" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"></path></svg></span></div>
+    <div class="stk-kpi"><div><span class="stk-kpi-label">Total Stock Out</span><strong id="itr-kpi-out" class="is-out">0</strong><span class="stk-kpi-note">Delivery notes, POS, souq, returns &amp; other outward</span></div><span class="stk-kpi-icon is-red" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"></path></svg></span></div>
+    <div class="stk-kpi"><div><span class="stk-kpi-label">Total Stock Value</span><strong id="itr-kpi-value">0.000</strong><span class="stk-kpi-note">Stock available × average buying cost</span></div><span class="stk-kpi-icon is-violet" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6 12h.01M18 12h.01"></path></svg></span></div>
+  </div>
+
+  <div class="fp-card ml-card stk-card">
+    <div class="stk-filters">
+      <div class="stk-heading"><h2>All Items</h2><p>One row per item, all its stock points together – transfers between them are not counted.</p></div>
+      <label class="ml-search stk-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input id="itr-search" type="search" placeholder="Search item, code, brand..." autocomplete="off" aria-label="Search items" aria-keyshortcuts="/"></label>
+      <select id="itr-brand" class="fp-input fp-select stk-select" aria-label="Brand"><option value="">All Brands</option></select>
+      <select id="itr-status" class="fp-input fp-select stk-select stk-select-sm" aria-label="Stock status"><option value="">All Status</option><option value="in">In Stock</option><option value="low">Low Stock</option><option value="out">Out of Stock</option></select>
+      <button type="button" class="ml-btn ml-btn-primary" data-itr="export"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"></path></svg>Export</button>
+      <button type="button" class="ml-btn stk-btn-plain" data-itr="print"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>Print PDF</button>
+    </div>
+    <div class="ml-table-wrap">
+      <table class="ml-table stk-table stk-levels-table">
+        <thead>
+          <tr><th rowspan="2">S.No</th><th rowspan="2">Item Name &amp; Code</th><th rowspan="2">Brand</th><th rowspan="2" class="num">Stock In</th><th rowspan="2" class="num">Stock Out</th><th rowspan="2" class="center">Stock Available</th><th rowspan="2" class="num" title="Set on the item (Item master)">Buying Cost</th><th rowspan="2" class="num" title="What the stock really cost: the cost of all opening stock and goods received ÷ their quantity. Nothing received yet: the average of the costs set on the item">Avg Buying Cost</th><th rowspan="2" class="num" title="Set on the item (Item master)">Selling Price</th><th colspan="3" class="center" title="Sales value ÷ quantity sold, before VAT and after discounts">Avg Selling Cost</th><th rowspan="2" class="num" title="Stock available × average buying cost. A stock point below zero counts as 0, as in the Stock Ledger">Stock Value</th><th rowspan="2" class="center">Action</th></tr>
+          <tr><th class="num" title="From POS Invoices">Shop</th><th class="num" title="From Souq Invoices">Souq</th><th class="num" title="From Tax Invoices">Corporate</th></tr>
+        </thead>
+        <tbody id="itr-body"></tbody>
+      </table>
+      <div id="itr-empty" class="table-state" hidden>No items match.</div>
+    </div>
+    <div class="ml-foot"><span id="itr-count"></span><div class="ml-pager" id="itr-pager"></div></div>
+  </div>
+
+  <!-- View: one item's buying and selling prices (how they are worked out: the Stock Ledger's History). -->
+  <dialog id="itr-view" class="stk-hist" aria-labelledby="itr-view-title">
+    <div class="stk-hist-head">
+      <div>
+        <span class="stk-hist-kicker">Item Report</span>
+        <h2 id="itr-view-title"></h2>
+        <p class="stk-hist-meta" id="itr-view-meta"></p>
+      </div>
+      <button type="button" class="lk-close" data-itr="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="stk-hist-body" tabindex="-1">
+      <div class="stk-hist-kpis stk-hist-costs" id="itr-view-costs"></div>
+    </div>
+    <div class="stk-hist-foot"><button type="button" class="ml-btn stk-btn-plain" data-itr="close">Close</button></div>
+  </dialog>
+</section>
+
 <!-- STOCK LEDGER  (#/supply/stock-report · Quick Menu › Supply Management). Stock on hand worked out from the documents
      (api/stock-report.php): Stock Levels & Valuation, the Stock Movement Ledger and Damaged Stock; History per item. -->
 <section id="stkr-page" class="form-page form-page-auto fp-theme-purchase fp-theme-supply stk" aria-labelledby="stkr-title" hidden>
@@ -8066,6 +8130,12 @@
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M7 16v-4M12 16V8M17 16v-7"></path></svg></span>
         <span class="qm-text"><span class="qm-name">Stock <span class="qm-key">L</span>edger</span><span class="qm-desc">Stock on hand by item and stock point</span></span>
         <kbd class="qm-kbd">L</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/supply/item-report" data-key="i" aria-keyshortcuts="I">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3"></path><rect x="9" y="2" width="6" height="4" rx="1"></rect><path d="M8 11h8M8 15h8M8 19h4"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">I</span>tem Report</span><span class="qm-desc">Every item with its stock, buying and selling costs</span></span>
+        <kbd class="qm-kbd">I</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
     </nav>

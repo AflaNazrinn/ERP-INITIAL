@@ -3182,7 +3182,7 @@ input::-webkit-contacts-auto-fill-button {
 .sm-summary-save { width: 100%; justify-content: center; margin-top: 18px; }
 /* Supply Management colours: orange (forms, lists and their popups). */
 .fp-theme-supply,
-body:is([data-page="sa"], [data-page="sa-list"], [data-page="st"], [data-page="st-list"], [data-page="rsv"], [data-page="rsv-list"], [data-page="stkr"]) {
+body:is([data-page="sa"], [data-page="sa-list"], [data-page="st"], [data-page="st-list"], [data-page="rsv"], [data-page="rsv-list"], [data-page="stkr"], [data-page="itr"]) {
   --accent: #c2410c;
   --accent-hover: #c2410c;
   --accent-bar: #ea580c;
@@ -3410,6 +3410,26 @@ body:is([data-page="sa"], [data-page="sa-list"], [data-page="st"], [data-page="s
 #stkr-page [data-stk="refresh"].is-busy svg { animation: stk-turn .8s linear infinite; }
 #stkr-page [data-stk="refresh"].is-busy { opacity: .75; cursor: progress; }
 /* Stock Ledger › Export (Valuation / Movements / Damaged Stock): green. */
+/* Item Report: its Refresh and Export as the Stock Ledger's. */
+#itr-page [data-itr="refresh"].is-busy { opacity: .75; cursor: progress; }
+#itr-page [data-itr="refresh"].is-busy svg { animation: stk-turn .8s linear infinite; }
+#itr-page .ml-btn[data-itr="export"] { background: #16a34a; border-color: #16a34a; color: #fff; }
+#itr-page .ml-btn[data-itr="export"]:hover { background: #15803d; border-color: #15803d; color: #fff; }
+#itr-page .ml-btn[data-itr="export"]:focus-visible { outline: 2px solid #86efac; outline-offset: 2px; }
+/* Its View popup: only six prices, so smaller than the Stock Ledger's History. */
+#itr-view { width: min(800px, calc(100vw - 32px)); }
+#itr-view .stk-hist-head h2 { overflow-wrap: anywhere; }
+#itr-view .stk-hist-body { padding: 20px 22px; }
+#itr-view .stk-hist-body:focus, #itr-view .stk-hist-body:focus-visible { outline: none; box-shadow: none; }   /* only the buttons show the focus */
+#itr-view .stk-hist-kpis { gap: 14px; margin-bottom: 0; }
+#itr-view .stk-hist-kpis > div { justify-content: center; gap: 8px; min-width: 0; min-height: 84px; padding: 14px 16px; }
+#itr-view .stk-hist-kpis span { font-size: 10px; }
+#itr-view .stk-hist-kpis strong { font-size: 17px; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  #itr-view .stk-hist-body { padding: 14px 16px; }
+  #itr-view .stk-hist-kpis { gap: 10px; }
+  #itr-view .stk-hist-kpis > div { gap: 4px; min-height: 64px; padding: 10px 14px; }
+}
 #stkr-page .ml-btn[data-stk="export"] { background: #16a34a; border-color: #16a34a; color: #fff; }
 #stkr-page .ml-btn[data-stk="export"]:hover { background: #15803d; border-color: #15803d; color: #fff; }
 #stkr-page .ml-btn[data-stk="export"]:focus-visible { outline: 2px solid #86efac; outline-offset: 2px; }
