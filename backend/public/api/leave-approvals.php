@@ -7,6 +7,8 @@ declare(strict_types=1);
  *   GET ?employeeId=N       → that employee's page: { employee, leaves, summary, activities, documents, attendance }
  *   GET ?pending=1[&stage=Manager|HR|Admin] → the Pending requests waiting at that stage (Admin: every Pending one, for
  *                             admins), oldest first: an approver's inbox (Manager / HR / Admin Approval)
+ *   GET ?decided=Approved|Rejected&stage=Manager|HR|Admin → the requests that step approved / rejected, newest first
+ *                             (an approval tab's Approved / Rejected; at most 200)
  *   GET ?counts=1           → { Manager: n, HR: n, Admin: n }: how many wait for this user's decision (stages they see)
  *   GET ?id=N               → one request
  *   POST { employeeId, leaveType, fromDate, toDate, dayPortion, reason } → apply on an employee's behalf; 201 with it
@@ -42,6 +44,9 @@ if (isset($_GET['employees'])) {
 if (isset($_GET['pending'])) {
     $stage = $_GET['stage'] ?? null;
     json_out(leave_pending_requests(is_string($stage) && $stage !== '' ? $stage : null));
+}
+if (isset($_GET['decided'])) {
+    json_out(leave_decided_requests((string) ($_GET['stage'] ?? ''), (string) $_GET['decided']));
 }
 if (isset($_GET['counts'])) {
     json_out(leave_pending_counts());

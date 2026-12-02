@@ -2693,6 +2693,8 @@ async function pickLookupRow({ advance = false } = {}) {
 
 function focusNextField(field) {
   const form = field.closest('form');
+  // A form with an order of its own (Leave Request: its Leave Duration switch is a stop too) moves on itself.
+  if (typeof form?.enterNext === 'function') { form.enterNext(field); return; }
   const order = formEnterOrder(form, form.querySelector('.fp-footer .fp-btn-primary'));
   const next = fieldAfter(order, field);
   if (next) enterField(next); else focusField(field);   // the last field: stay, without reopening its popup
@@ -5071,6 +5073,11 @@ function dcCard(employee) {
   const top = empEl('div', 'dc-card-top');
   const pills = empEl('span', 'lv-pills');
   if (employee.pendingCount) pills.append(empEl('span', 'lv-pending', `${employee.pendingCount} pending`));
+  // Under Approved / Rejected: how many of those this employee has.
+  const shownResult = leaveApproval.result;
+  if (shownResult === 'Approved' || shownResult === 'Rejected') {
+    pills.append(empEl('span', `lv-pending lv-${shownResult.toLowerCase()}`, `${lvCountOf(employee, shownResult)} ${shownResult.toLowerCase()}`));
+  }
   pills.append(empEl('span', `emp-pill emp-pill-${EMP_STATUS_CLASS[employee.status] || 'active'}`, employee.status || 'Active'));
   top.append(empAvatar(employee), pills);
   const foot = empEl('div', 'dc-card-foot');
@@ -5081,7 +5088,18 @@ function dcCard(employee) {
 function renderDcEmployees() {
   const search = dcEl('emp-search').value.trim().toLowerCase();
   const rows = docCenter.employees;
-  const shown = rows.filter(row => !search || [row.name, row.code, row.department, row.designation].some(value => String(value || '').toLowerCase().includes(search)));
+  const matches = rows.filter(row => !search || [row.name, row.code, row.department, row.designation].some(value => String(value || '').toLowerCase().includes(search)));
+  const result = leaveApproval.result;
+  // Those with a pending request first (the server's order already; kept here too), then as they come.
+  const shown = matches.filter(row => result === 'All' || lvCountOf(row, result) > 0)
+    .sort((a, b) => (b.pendingCount > 0) - (a.pendingCount > 0));
+  for (const chip of lvEl('filter').querySelectorAll('.lr-chip')) {
+    const on = chip.dataset.result === result;
+    chip.setAttribute('aria-selected', String(on));
+    chip.tabIndex = on ? 0 : -1;
+    chip.querySelector('.lr-chip-count').textContent = leaveApproval.loaded
+      ? String(chip.dataset.result === 'All' ? matches.length : matches.filter(row => lvCountOf(row, chip.dataset.result) > 0).length) : '';
+  }
   dcEl('emp-grid').replaceChildren(...shown.map(dcCard));
   dcEl('emp-count').textContent = docCenter.employeesLoaded ? String(rows.length) : '';
   const empty = dcEl('emp-empty');
@@ -5554,7 +5572,10 @@ function initDocCenterPage() {
 
 const LEAVE_ROUTE = 'employee/leave-approval';
 const LV_API = 'api/leave-approvals.php';
-const leaveApproval = { employees: [], loaded: false, employee: null, overview: null, deciding: false, seq: 0 };
+const leaveApproval = { employees: [], loaded: false, employee: null, overview: null, deciding: false, seq: 0, result: 'All' };
+// The list's filters: All, or the employees with a Pending / Approved / Rejected request (their count of those).
+const LV_RESULTS = ['All', 'Pending', 'Approved', 'Rejected'];
+const lvCountOf = (employee, result) => ({ Pending: employee.pendingCount, Approved: employee.approvedCount, Rejected: employee.rejectedCount }[result] || 0);
 const lvEl = suffix => byId(`lv-${suffix}`);
 
 async function loadLeaveEmployees() {
@@ -5581,6 +5602,11 @@ function lvCard(employee) {
   const top = empEl('div', 'dc-card-top');
   const pills = empEl('span', 'lv-pills');
   if (employee.pendingCount) pills.append(empEl('span', 'lv-pending', `${employee.pendingCount} pending`));
+  // Under Approved / Rejected: how many of those this employee has.
+  const shownResult = leaveApproval.result;
+  if (shownResult === 'Approved' || shownResult === 'Rejected') {
+    pills.append(empEl('span', `lv-pending lv-${shownResult.toLowerCase()}`, `${lvCountOf(employee, shownResult)} ${shownResult.toLowerCase()}`));
+  }
   pills.append(empEl('span', `emp-pill emp-pill-${EMP_STATUS_CLASS[employee.status] || 'active'}`, employee.status || 'Active'));
   top.append(empAvatar(employee), pills);
   const foot = empEl('div', 'dc-card-foot');
@@ -5593,12 +5619,24 @@ function lvCard(employee) {
 function renderLeaveEmployees() {
   const search = lvEl('search').value.trim().toLowerCase();
   const rows = leaveApproval.employees;
-  const shown = rows.filter(row => !search || [row.name, row.code, row.department, row.designation].some(value => String(value || '').toLowerCase().includes(search)));
+  const matches = rows.filter(row => !search || [row.name, row.code, row.department, row.designation].some(value => String(value || '').toLowerCase().includes(search)));
+  const result = leaveApproval.result;
+  // Those with a pending request first (the server's order already; kept here too), then as they come.
+  const shown = matches.filter(row => result === 'All' || lvCountOf(row, result) > 0)
+    .sort((a, b) => (b.pendingCount > 0) - (a.pendingCount > 0));
+  for (const chip of lvEl('filter').querySelectorAll('.lr-chip')) {
+    const on = chip.dataset.result === result;
+    chip.setAttribute('aria-selected', String(on));
+    chip.tabIndex = on ? 0 : -1;
+    chip.querySelector('.lr-chip-count').textContent = leaveApproval.loaded
+      ? String(chip.dataset.result === 'All' ? matches.length : matches.filter(row => lvCountOf(row, chip.dataset.result) > 0).length) : '';
+  }
   lvEl('grid').replaceChildren(...shown.map(lvCard));
   lvEl('count').textContent = leaveApproval.loaded ? String(rows.length) : '';
   const empty = lvEl('empty');
   empty.hidden = !leaveApproval.loaded || shown.length > 0;
-  empty.textContent = rows.length ? 'No employees match your search.' : 'No employees yet. Employee › Add employee creates them.';
+  empty.textContent = !rows.length ? 'No employees yet. Employee › Add employee creates them.'
+    : result !== 'All' && matches.length ? `No employees have ${result.toLowerCase()} leave requests.` : 'No employees match your search.';
 }
 // Where the keys start: the first card, else the search.
 const lvFocusTarget = () => (leaveApproval.employee ? lvEl('back') : lvEl('grid').querySelector('.dc-card') || lvEl('search'));
@@ -5833,7 +5871,7 @@ function handleLeaveCardKeys(event) {
   const grid = lvEl('grid');
   const cards = [...grid.querySelectorAll('.dc-card')];
   if (!target.classList?.contains('dc-card')) {
-    if (target === lvEl('search') && key === 'ArrowDown' && cards.length) { event.preventDefault(); cards[0].focus(); return true; }
+    if (target === lvEl('search') && key === 'ArrowDown') { event.preventDefault(); lvEl('filter').querySelector('[aria-selected="true"]').focus(); return true; }
     return false;
   }
   if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(key)) return false;
@@ -5845,15 +5883,31 @@ function handleLeaveCardKeys(event) {
   if (key === 'ArrowRight') go(index + 1);
   else if (key === 'ArrowLeft') go(index - 1);
   else if (key === 'ArrowDown') { if (index + columns < cards.length) go(index + columns); else if (Math.floor(index / columns) < Math.floor((cards.length - 1) / columns)) go(cards.length - 1); }
-  else if (key === 'ArrowUp') { if (index - columns >= 0) go(index - columns); else lvEl('search').focus(); }
+  else if (key === 'ArrowUp') { if (index - columns >= 0) go(index - columns); else lvEl('filter').querySelector('[aria-selected="true"]').focus(); }
   else if (key === 'Home') go(0);
   else go(cards.length - 1);
   return true;
+}
+function setLeaveApprovalFilter(result, focus = true) {
+  leaveApproval.result = result;
+  renderLeaveEmployees();
+  if (focus) lvEl('filter').querySelector(`[data-result="${result}"]`).focus();
 }
 function handleLeaveKeys(event) {
   if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
   if (event.ctrlKey || event.altKey || event.metaKey) return false;
   const { key, target } = event;
+  // The All / Pending / Approved / Rejected chips: ←/→ switch, ↓ to the cards, ↑ to the search.
+  if (target.classList?.contains('lr-chip') && target.closest('#lv-filter') && ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(key)) {
+    event.preventDefault();
+    if (key === 'ArrowDown') (lvEl('grid').querySelector('.dc-card') || target).focus();
+    else if (key === 'ArrowUp') lvEl('search').focus();
+    else {
+      const at = LV_RESULTS.indexOf(target.dataset.result);
+      setLeaveApprovalFilter(LV_RESULTS[(at + (key === 'ArrowLeft' ? -1 : 1) + LV_RESULTS.length) % LV_RESULTS.length]);
+    }
+    return true;
+  }
   const search = lvEl('search');
   if (key === 'Escape') {
     event.preventDefault();
@@ -5875,7 +5929,7 @@ function initLeavePage() {
     alwaysReset: true,                     // every visit reads the employees afresh
     isEditing: () => false,
     reset() {
-      Object.assign(leaveApproval, { loaded: false, employee: null });
+      Object.assign(leaveApproval, { loaded: false, employee: null, result: 'All' });
       lvEl('search').value = '';
       lvEl('grid').replaceChildren();
       lvEl('empty').hidden = true;
@@ -5888,6 +5942,7 @@ function initLeavePage() {
   };
   FORM_KEY_HANDLERS.leave = handleLeaveKeys;
   lvEl('search').addEventListener('input', renderLeaveEmployees);
+  lvEl('filter').addEventListener('click', event => { const chip = event.target.closest('.lr-chip'); if (chip) setLeaveApprovalFilter(chip.dataset.result); });
   lvEl('grid').addEventListener('click', event => { const card = event.target.closest('.dc-card'); if (card) openLeaveEmployee(card.dataset.id); });
   lvEl('back').addEventListener('click', closeLeaveEmployee);
   lvEl('employee-body').addEventListener('click', event => {
@@ -5910,17 +5965,21 @@ function initLeavePage() {
 
 const LEAVE_REQUEST_ROUTE = 'employee/leave-request';
 const LR_API = 'api/my-leaves.php';
-const leaveRequest = { data: null, view: 'list', tab: 'mine', approvals: {}, duration: 'single', saving: false, deciding: false, details: null, seq: 0, approvalSeq: {} };
+const leaveRequest = { data: null, view: 'list', tab: 'mine', approvals: {}, decided: {}, result: {}, shown: [], duration: 'single', saving: false, deciding: false, details: null, seq: 0, approvalSeq: {} };
+const LR_RESULTS = ['Pending', 'Approved', 'Rejected'];
 // The approval tabs: Manager and HR, one per stage (employee → Manager → HR: HR's approval is final), and Admin (every
 // pending request: an admin's approval is final at either stage). A tab lists its requests for those who may see it;
 // the others see why it is empty.
 const LR_STAGES = [
   { tab: 'manager', stage: 'Manager', title: 'Manager Approval', can: () => canDo('employee/leave-approval', 'view'),
-    sub: 'Leave requests waiting for the manager. Approving sends them to HR.', none: 'Leave Approval' },
+    sub: 'Leave requests at the manager step. Approving sends them to HR.',
+    own: 'Your leave requests at the manager step: waiting for the manager, approved or rejected by them.' },
   { tab: 'hr', stage: 'HR', title: 'HR Approval', can: () => canDo('employee/leave-hr-approval', 'view'),
-    sub: 'Leave requests the manager approved. Approving approves the leave.', none: 'Leave HR Approval' },
+    sub: 'Leave requests at the HR step (the manager approved them). Approving approves the leave.',
+    own: 'Your leave requests at the HR step: waiting for HR, approved or rejected by HR.' },
   { tab: 'admin', stage: 'Admin', title: 'Admin Approval', can: () => userAccess.admin,
-    sub: 'Every pending leave request, at any step. Your approval approves the leave at once.', none: null },
+    sub: 'Every pending leave request, at any step: your approval approves the leave at once. Approved / Rejected: decided by an admin.',
+    own: 'Your leave requests an admin can approve directly (pending), or that an admin approved or rejected.' },
 ];
 const lrStage = tab => LR_STAGES.find(entry => entry.tab === tab) || null;
 const lrEl = suffix => byId(`lr-${suffix}`);
@@ -5939,6 +5998,13 @@ async function loadLeaveRequests() {
     if (seq !== leaveRequest.seq) return;
     leaveRequest.data = data;
     leaveRequest.unlinked = false;
+    renderLeaveRequests();
+    if (lrStage(leaveRequest.tab)) renderLeaveApprovals();
+    // Opened afresh: the keys start on the first card (or Create a Request), not on nothing.
+    const active = document.activeElement;
+    if (currentPage === 'leave-request' && leaveRequest.view === 'list' && leaveRequest.tab === 'mine'
+      && (!active || active === document.body || active === lrEl('head-create'))) lrFocusTarget().focus();
+    return;
   } catch (error) {
     if (seq !== leaveRequest.seq) return;
     leaveRequest.data = null;
@@ -5956,6 +6022,28 @@ async function loadLeaveRequests() {
   renderLeaveRequests();
 }
 
+// The approval steps on a card: Manager → HR (→ Admin when an admin decided it), each Approved ✓, Rejected ✕,
+// Pending (waiting there now), Waiting (a later step), or Skipped (never reached), with who approved on hover.
+const LR_TRAIL_TEXT = { Approved: 'Approved', Rejected: 'Rejected', Pending: 'Pending', Waiting: 'Waiting', Skipped: 'Not needed' };
+const LR_TRAIL_MARK = { Approved: '✓', Rejected: '✕', Pending: '●', Waiting: '○', Skipped: '–' };
+function lrTrail(r) {
+  const trail = empEl('ol', 'lr-trail');
+  trail.setAttribute('aria-label', 'Approvals');
+  // An admin's decision ends it: only the steps that happened (the manager's approval, if any, and the admin's).
+  const byAdmin = (r.approvals || []).some(step => step.stage === 'Admin');
+  const steps = (r.approvals || []).filter(step => !(byAdmin && step.status === 'Skipped'));
+  for (const step of steps) {
+    const status = r.status === 'Cancelled' && step.status !== 'Approved' ? 'Skipped' : step.status;
+    const item = empEl('li', `lr-step lr-step-${status.toLowerCase()}`);
+    item.append(empEl('span', 'lr-step-mark', LR_TRAIL_MARK[status] || '○'));
+    const text = empEl('span', 'lr-step-text');
+    text.append(empEl('strong', '', step.stage), empEl('span', '', r.status === 'Cancelled' && status === 'Skipped' ? 'Cancelled' : LR_TRAIL_TEXT[status] || status));
+    item.append(text);
+    if (step.by) item.title = `${step.status} by ${step.by}${step.at ? ` on ${lrDate(step.at)}` : ''}${step.note ? ` — ${step.note}` : ''}`;
+    trail.append(item);
+  }
+  return trail;
+}
 function lrCard(r, approval = false) {
   const card = empEl('article', `lr-card lr-card-${r.status.toLowerCase()}`);
   card.tabIndex = 0;
@@ -5984,7 +6072,7 @@ function lrCard(r, approval = false) {
       foot.append(button);
     }
   }
-  card.append(top, title, facts, foot);
+  card.append(top, title, facts, lrTrail(r), foot);
   return card;
 }
 function renderLeaveRequests() {
@@ -5994,48 +6082,79 @@ function renderLeaveRequests() {
   lrEl('empty').hidden = !data || leaves.length > 0;
   showLeaveRequestView();
 }
+// One step's rows for Pending / Approved / Rejected. An approver: everyone's (the server's inbox and decisions). Anyone
+// else: their own requests, by that step's state (Manager Pending: waiting for the manager; HR Pending: not yet decided
+// by HR; Admin Pending: still pending, an admin may approve it).
+function lrStepRows(tab, result) {
+  const stage = lrStage(tab);
+  if (stage.can()) return result === 'Pending' ? leaveRequest.approvals[tab] : leaveRequest.decided[tab]?.[result];
+  const mine = leaveRequest.data?.leaves;
+  if (!mine) return undefined;
+  const step = r => (r.approvals || []).find(entry => entry.stage === stage.stage)?.status;
+  return mine.filter(r => {
+    const state = step(r);
+    if (result !== 'Pending') return state === result;
+    if (tab === 'admin') return r.status === 'Pending';
+    return r.status === 'Pending' && (state === 'Pending' || state === 'Waiting');
+  });
+}
 function renderLeaveApprovals(tab = leaveRequest.tab) {
   const stage = lrStage(tab);
   if (!stage) return;
-  const rows = leaveRequest.approvals[tab];
+  const result = leaveRequest.result[tab] || 'Pending';
+  const approver = stage.can();
   if (tab === leaveRequest.tab) {
+    const rows = lrStepRows(tab, result);
+    leaveRequest.shown = rows || [];
     lrEl('approval-title').textContent = stage.title;
-    lrEl('approval-sub').textContent = stage.sub;
-    lrEl('approval-cards').replaceChildren(...(rows || []).map(r => lrCard(r, true)));
-    const empty = lrEl('approval-empty');
-    if (!stage.can()) {
-      empty.textContent = stage.none
-        ? `You don't have permission for ${stage.title}. Ask your admin to give you ${stage.none} (User Setting).`
-        : 'Only an admin can give Admin Approval.';
-      empty.hidden = false;
-    } else {
-      empty.textContent = `No leave requests are waiting for ${stage.title}.`;
-      empty.hidden = !rows || rows.length > 0;
+    lrEl('approval-sub').textContent = approver ? stage.sub : stage.own;
+    for (const chip of lrEl('approval-filter').querySelectorAll('.lr-chip')) {
+      const on = chip.dataset.result === result;
+      chip.setAttribute('aria-selected', String(on));
+      chip.tabIndex = on ? 0 : -1;
+      const list = lrStepRows(tab, chip.dataset.result);
+      chip.querySelector('.lr-chip-count').textContent = list ? String(list.length) : '';
     }
+    // An approver sees whose request it is; one's own requests show their length instead.
+    lrEl('approval-cards').replaceChildren(...(rows || []).map(r => lrCard(r, approver)));
+    const empty = lrEl('approval-empty');
+    const what = { Pending: 'pending', Approved: 'approved', Rejected: 'rejected' }[result];
+    empty.textContent = approver ? `No ${what} leave requests at ${stage.title}.` : `You have no ${what} leave requests at ${stage.title}.`;
+    empty.hidden = !rows || rows.length > 0;
   }
-  if (rows) {
-    const waiting = rows.filter(r => r.canDecide).length;
-    lrEl(`count-${tab}`).textContent = String(waiting);
-    lrEl(`count-${tab}`).hidden = waiting === 0;
-  }
+  const waiting = approver ? (leaveRequest.approvals[tab] || []).filter(r => r.canDecide).length : 0;
+  lrEl(`count-${tab}`).textContent = String(waiting);
+  lrEl(`count-${tab}`).hidden = waiting === 0;
 }
-// One stage's requests (its tab), or every stage this user may see (the badges).
-async function loadLeaveApprovals(tab = null) {
+// One step's lists (its tab), or every step this user approves at (the badges). An approver's Approved / Rejected load
+// with the tab; anyone else's come from their own requests.
+async function loadLeaveApprovals(tab = null, withDecided = false) {
   const tabs = tab ? [tab] : LR_STAGES.map(entry => entry.tab);
   await Promise.all(tabs.map(async key => {
     const stage = lrStage(key);
     if (!stage.can()) { renderLeaveApprovals(key); return; }
     const seq = leaveRequest.approvalSeq[key] = (leaveRequest.approvalSeq[key] || 0) + 1;
     try {
-      const rows = await apiRequest(`${LV_API}?pending=1&stage=${encodeURIComponent(stage.stage)}`);
+      const base = `${LV_API}?stage=${encodeURIComponent(stage.stage)}`;
+      const [pending, approved, rejected] = await Promise.all([
+        apiRequest(`${base}&pending=1`),
+        withDecided ? apiRequest(`${base}&decided=Approved`) : null,
+        withDecided ? apiRequest(`${base}&decided=Rejected`) : null,
+      ]);
       if (seq !== leaveRequest.approvalSeq[key]) return;
-      leaveRequest.approvals[key] = rows;
+      leaveRequest.approvals[key] = pending;
+      if (withDecided) leaveRequest.decided[key] = { Approved: approved, Rejected: rejected };
     } catch (error) {
       if (seq !== leaveRequest.approvalSeq[key]) return;
       showToast(`${stage.title} could not be loaded`, error.message, true);
     }
     renderLeaveApprovals(key);
   }));
+}
+function setLeaveApprovalResult(result, focus = true) {
+  leaveRequest.result[leaveRequest.tab] = result;
+  renderLeaveApprovals();
+  if (focus) lrEl('approval-filter').querySelector(`[data-result="${result}"]`).focus();
 }
 // Which view shows: the form, else the tab's list. The header's Create a Request hides on the form (as the design).
 function showLeaveRequestView() {
@@ -6050,7 +6169,7 @@ function showLeaveRequestView() {
     lrEl('list-view').hidden = form || approval;
     lrEl('approval-view').hidden = form || !approval;
   }
-  lrEl('head-create').hidden = leaveRequest.view === 'form' || !leaveRequest.data;
+  lrEl('head-create').hidden = leaveRequest.view === 'form' || leaveRequest.unlinked;
   for (const tab of document.querySelectorAll('#leave-request-page .lr-tab')) {
     const on = leaveRequest.view === 'form' ? tab.dataset.tab === 'mine' : tab.dataset.tab === leaveRequest.tab;
     tab.setAttribute('aria-selected', String(on));
@@ -6062,7 +6181,7 @@ function setLeaveRequestTab(tab, focus = true) {
   leaveRequest.tab = tab;
   leaveRequest.view = 'list';
   showLeaveRequestView();
-  if (lrStage(tab)) { renderLeaveApprovals(tab); loadLeaveApprovals(tab); }
+  if (lrStage(tab)) { renderLeaveApprovals(tab); loadLeaveApprovals(tab, true); }
   if (focus) lrFocusTarget().focus();
 }
 const lrCardsEl = () => lrEl(lrStage(leaveRequest.tab) ? 'approval-cards' : 'cards');
@@ -6121,8 +6240,24 @@ function showLeaveRequestErrors(fields = {}) {
   }
   return Object.keys(shown).map(lrEl)[0] || null;
 }
+// The form's stops in Enter order (the Leave Duration stop is its chosen half), and the move to the one after target.
+function lrFormOrder() {
+  const single = leaveRequest.duration === 'single';
+  const duration = lrEl('form').querySelector('.lr-seg[aria-checked="true"]');
+  return [lrEl('type'), duration, ...(single ? [lrEl('date'), lrEl('portion')] : [lrEl('from'), lrEl('to')]), lrEl('reason'), lrEl('submit')];
+}
+function lrFormNext(target) {
+  const order = lrFormOrder();
+  const at = target.classList?.contains('lr-seg') ? 1 : order.indexOf(target);
+  const next = order[at + 1];
+  if (!next) return;
+  if (next.tagName === 'SELECT') enterField(next);   // a dropdown opens its list straight away, as on every form
+  else if (next.tagName === 'INPUT') focusField(next);   // its text selected: typing replaces the date
+  else next.focus();
+}
+
 function openLeaveRequestForm() {
-  if (!leaveRequest.data) return;
+  if (leaveRequest.unlinked) return;
   leaveRequest.view = 'form';
   lrEl('form').reset();
   lrEl('date').value = lrToday();
@@ -6168,7 +6303,7 @@ async function submitLeaveRequest() {
 }
 
 // ---- View Details
-const lrFindRequest = id => [...(leaveRequest.approvals[leaveRequest.tab] || []), ...(leaveRequest.data?.leaves || [])].find(row => String(row.id) === String(id));
+const lrFindRequest = id => [...(lrStage(leaveRequest.tab) ? leaveRequest.shown : []), ...(leaveRequest.data?.leaves || [])].find(row => String(row.id) === String(id));
 function openLeaveRequestDetails(id) {
   const r = lrFindRequest(id);
   if (!r) return;
@@ -6234,8 +6369,7 @@ async function decideLeaveRequest(id, action) {
   } finally {
     leaveRequest.deciding = false;
   }
-  await loadLeaveApprovals();
-  if (leaveRequest.data) loadLeaveRequests();
+  await Promise.all([loadLeaveApprovals(), lrStage(leaveRequest.tab) ? loadLeaveApprovals(leaveRequest.tab, true) : null, loadLeaveRequests()]);
   lrFocusTarget().focus();
 }
 async function cancelLeaveRequest() {
@@ -6273,7 +6407,7 @@ function handleLeaveRequestCardKeys(event) {
   if (key === 'ArrowRight') go(index + 1);
   else if (key === 'ArrowLeft') go(index - 1);
   else if (key === 'ArrowDown') go(index + columns < cards.length ? index + columns : index);
-  else if (key === 'ArrowUp') { if (index - columns >= 0) go(index - columns); else lrEl(leaveRequest.tab === 'approval' ? 'tab-approval' : 'head-create').focus(); }
+  else if (key === 'ArrowUp') { if (index - columns >= 0) go(index - columns); else (lrStage(leaveRequest.tab) ? lrEl('approval-filter').querySelector('[aria-selected="true"]') : lrEl('head-create')).focus(); }
   else if (key === 'Home') go(0);
   else go(cards.length - 1);
   return true;
@@ -6306,16 +6440,29 @@ function handleLeaveRequestKeys(event) {
       setLeaveDuration(key === 'ArrowLeft' ? 'single' : 'multiple', true);
       return true;
     }
-    // Enter: the next field (the reason takes new lines with Shift+Enter; Enter on it submits).
-    if (key === 'Enter' && !event.shiftKey && target.closest?.('#lr-form') && target.tagName !== 'BUTTON') {
+    // Enter, as on the other forms: a dropdown (Leave Category, Day Portion) opens its list, and picking with Enter moves
+    // on; elsewhere Enter goes to the next stop. Leave Category → Leave Duration → Date → Day Portion (or From → To) →
+    // Reason → Submit Leave Request. In the reason Shift+Enter starts a new line.
+    if (key === 'Enter' && !event.shiftKey && target.closest?.('#lr-form')) {
+      if (target.tagName === 'SELECT') {
+        event.preventDefault();
+        if (!event.repeat) openSelectMenu(target);
+        return true;
+      }
+      if (target.tagName === 'BUTTON' && !target.classList.contains('lr-seg')) return false;   // Submit / Cancel: their own click
       event.preventDefault();
-      const single = leaveRequest.duration === 'single';
-      const order = ['type', single ? 'date' : 'from', single ? 'portion' : 'to', 'reason'].map(lrEl);
-      const next = order[order.indexOf(target) + 1];
-      if (next) next.focus(); else submitLeaveRequest();
+      if (!event.repeat) lrFormNext(target);
       return true;
     }
     return false;
+  }
+  // The Pending / Approved / Rejected chips: ←/→ move between them, ↓ to the cards.
+  if (target.classList?.contains('lr-chip') && ['ArrowLeft', 'ArrowRight', 'ArrowDown'].includes(key)) {
+    event.preventDefault();
+    if (key === 'ArrowDown') { lrCardsEl().querySelector('.lr-card')?.focus(); return true; }
+    const at = LR_RESULTS.indexOf(target.dataset.result);
+    setLeaveApprovalResult(LR_RESULTS[(at + (key === 'ArrowLeft' ? -1 : 1) + LR_RESULTS.length) % LR_RESULTS.length]);
+    return true;
   }
   if (target.classList?.contains('lr-tab') && (key === 'ArrowLeft' || key === 'ArrowRight')) {
     event.preventDefault();
@@ -6341,7 +6488,7 @@ function initLeaveRequestPage() {
     alwaysReset: true,
     isEditing: () => false,
     reset() {
-      Object.assign(leaveRequest, { data: null, approvals: {}, view: 'list', tab: 'mine', details: null, unlinked: false });
+      Object.assign(leaveRequest, { data: null, approvals: {}, decided: {}, result: {}, shown: [], view: 'list', tab: 'mine', details: null, unlinked: false });
       lrEl('unlinked').hidden = true;
       lrEl('cards').replaceChildren();
       lrEl('approval-cards').replaceChildren();
@@ -6356,6 +6503,7 @@ function initLeaveRequestPage() {
   FORM_KEY_HANDLERS['leave-request'] = handleLeaveRequestKeys;
   lrEl('head-create').addEventListener('click', openLeaveRequestForm);
   for (const tab of document.querySelectorAll('#leave-request-page .lr-tab')) tab.addEventListener('click', () => setLeaveRequestTab(tab.dataset.tab));
+  lrEl('approval-filter').addEventListener('click', event => { const chip = event.target.closest('.lr-chip'); if (chip) setLeaveApprovalResult(chip.dataset.result); });
   lrEl('approval-cards').addEventListener('click', event => {
     const decide = event.target.closest('[data-decide]');
     const card = event.target.closest('.lr-card');
@@ -6373,6 +6521,17 @@ function initLeaveRequestPage() {
   }
   // A From date fills an empty To date.
   lrEl('from').addEventListener('change', () => { if (!lrEl('to').value && lrEl('from').value) { lrEl('to').value = lrEl('from').value; updateLeaveRequestDays(); } });
+  // A pick with Enter in Leave Category / Day Portion moves on by this form's order (focusNextField asks it).
+  lrEl('form').enterNext = lrFormNext;
+  // The dates (Date, From, To) select their whole date when entered, by click too, so typing 15012027 replaces it
+  // (a full DD/MM/YYYY field takes no more digits). A second click places the caret as usual.
+  for (const id of ['date', 'from', 'to']) {
+    const field = lrEl(id);
+    let entering = false;
+    field.addEventListener('focus', () => { entering = true; field.select(); });
+    field.addEventListener('mouseup', event => { if (entering) { event.preventDefault(); field.select(); } entering = false; });
+    field.addEventListener('keydown', () => { entering = false; });
+  }
   lrEl('cards').addEventListener('click', event => { const card = event.target.closest('.lr-card'); if (card) openLeaveRequestDetails(card.dataset.id); });
   const details = lrEl('details');
   details.addEventListener('cancel', event => { event.preventDefault(); closeLeaveRequestDetails(); });
@@ -7523,10 +7682,10 @@ function setUserAccess(user) {
     keys: new Set(modules.flatMap(module => module.subs.map(sub => `${module.key}/${sub.key}`))),
   };
 }
-// User Setting is the admins' alone (hidden from everyone else, never granted). Dashboard and Employee Management are
-// for managers only: staff never see them.
+// User Setting is the admins' alone (hidden from everyone else, never granted). The Dashboard is not for staff;
+// Employee Management's pages may be given to anyone, staff included (User Setting).
 const ADMIN_ONLY_PAGES = ['employee/user-setting'];
-const MANAGER_ONLY_MODULES = ['dashboard', 'employee'];
+const MANAGER_ONLY_MODULES = ['dashboard'];
 const adminOnlyRoute = route => ADMIN_ONLY_PAGES.some(page => route === page || route.startsWith(`${page}/`));
 // An employee's own pages (Employee Management › Leave Request): open to every login linked to an employee, staff too
 // (for staff they are all of Employee Management), and to nobody else, admins included.
@@ -7535,7 +7694,7 @@ const selfServiceRoute = route => SELF_SERVICE_PAGES.some(page => route === page
 const managerOnlyRoute = route => MANAGER_ONLY_MODULES.includes(route.split('/')[0]) && userAccess.landing === 'modules' && !selfServiceRoute(route);
 // Leave Request: the login's own leave (linked to an employee), or an approver's tabs (Manager, HR, Admin Approval).
 const selfServiceAllowed = () => Boolean(userAccess.employeeId) || userAccess.admin
-  || (userAccess.landing !== 'modules' && ['employee/leave-approval', 'employee/leave-hr-approval'].some(key => userAccess.permissions[key]?.view));
+  || ['employee/leave-approval', 'employee/leave-hr-approval'].some(key => userAccess.permissions[key]?.view);
 const canDo = (key, action = 'view') => (selfServiceRoute(key) ? selfServiceAllowed()
   : userAccess.admin || (!adminOnlyRoute(key) && !managerOnlyRoute(key) && Boolean(userAccess.permissions[key]?.[action])));
 
@@ -7603,10 +7762,11 @@ function applyUserAccess() {
       for (const link of menu.querySelectorAll(`a.qm-item[href="#/${page}"], a.qm-item[href^="#/${page}/"]`)) removeMenuEntry(link);
     }
     if (userAccess.landing === 'modules') {
-      // Staff: Employee Management is only their Leave Request (none at all without an employee).
+      // Staff: Employee Management holds only what they may open: their Leave Request and the pages given to them on
+      // User Setting (none at all when neither).
       const views = [...menu.querySelectorAll('.qm-view[data-view="employee"], .qm-view[data-view^="employee-"]')];
       for (const view of views) {
-        for (const link of view.querySelectorAll('a.qm-item[href^="#/"]')) if (!selfServiceRoute(link.getAttribute('href').slice(2))) removeMenuEntry(link);
+        for (const link of view.querySelectorAll('a.qm-item[href^="#/"]')) if (!routeAllowed(link.getAttribute('href').slice(2))) removeMenuEntry(link);
       }
       if (!menu.querySelector('.qm-view[data-view="employee"] a.qm-item[href^="#/"]')) {
         menu.querySelector('.qm-view[data-view="main"] [data-qm-open="employee"]')?.remove();
@@ -7918,7 +8078,7 @@ function renderUserPerms() {
     cell.append(toggle, name);
     row.append(cell);
     const managersOnly = MANAGER_ONLY_MODULES.includes(module.key) && !USER_ROLES_MANAGERIAL.includes(userEl('role').value);
-    if (managersOnly) { row.classList.add('is-locked'); text.lastChild.textContent = 'Not for staff: Manager, HR, Accounts and Admin'; }
+    if (managersOnly) { row.classList.add('is-locked'); text.lastChild.textContent = 'Not for staff: Manager, HR, Accounts and Admin'; }   // the Dashboard
     for (const action of ['access', ...PERM_ACTIONS]) {
       const td = empEl('td', 'us-col-check');
       const box = userPermCheck({ permModule: module.key, permAction: action }, `${module.name}: ${action}`);
@@ -8306,8 +8466,8 @@ const userForm = createFormPage({
   init() {
     userEl('employee').addEventListener('input', userPicked);
     userEl('active').addEventListener('change', () => { renderUserWho(); userForm.record(); });
-    // Manager, HR and Accounts get the dashboard figures and Employee Management (view); staff have neither, so their
-    // ticks are cleared and locked. HR also gets Leave HR Approval and Loan HR Approval (view and edit); Accounts gets
+    // Manager, HR and Accounts get the dashboard figures (view); staff never have them, so their ticks are cleared and
+    // locked. Employee Management is ticked by hand for any role. HR also gets Leave HR Approval and Loan HR Approval (view and edit); Accounts gets
     // Loan Payment (view and edit: pays loans). Admin needs no ticks.
     userEl('role').addEventListener('change', () => {
       const role = userEl('role').value;
