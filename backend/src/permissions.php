@@ -68,9 +68,12 @@ const PERMISSION_MODULES = [
         ['key' => 'stock-report', 'name' => 'Stock Ledger'],
         ['key' => 'item-report', 'name' => 'Item Report'],
     ]],
-    // Employee Management: Employee is for managers; User Setting is the admins' alone, so it is not offered here.
+    // Employee Management (Employee, Document, Leave Approval, Loan Approval) is for managers; User Setting is the admins' alone, so it is not offered here.
     ['key' => 'employee', 'name' => 'Employee Management', 'subs' => [
         ['key' => 'employee', 'name' => 'Employee'],
+        ['key' => 'document', 'name' => 'Document'],
+        ['key' => 'leave-approval', 'name' => 'Leave Approval'],
+        ['key' => 'loan-approval', 'name' => 'Loan Approval'],
     ]],
 ];
 
