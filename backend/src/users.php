@@ -265,7 +265,7 @@ function user_save(array $data, ?int $id = null): array
     $permissions = permission_clean($data['permissions'] ?? []);
     if ($role === 'admin') {
         $permissions = [];                       // full access: no ticks to keep
-    } elseif (!in_array($role, USER_ROLES_MANAGERIAL, true)) {   // staff have no dashboard and no Employee Management
+    } elseif (!in_array($role, USER_ROLES_MANAGERIAL, true)) {   // staff have no dashboard (Employee Management: as ticked)
         $permissions = array_filter($permissions, static fn ($key) => !in_array(strtok($key, '/'), PERMISSION_MANAGER_MODULES, true), ARRAY_FILTER_USE_KEY);
     }
     $in->done();

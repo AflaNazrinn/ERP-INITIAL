@@ -101,4 +101,4 @@ Applying on an employee's behalf needs *Leave Approval* create.
 | `PUT ?id=N { action: "approve" \| "reject", note?, stage? }` | Decides the request at the step it waits at, and returns it. Send the `stage` you showed: if the request has moved on since, you get **409**. Also **409** if it is no longer Pending, and **403** if the user can't act at that step. |
 | `POST { employeeId, leaveType, fromDate, toDate?, dayPortion?, reason? }` | Applies on the employee's behalf (`source: "web"`) and returns **201** |
 
-Approvers can't approve or reject their own leave (**403**), except an admin.
+Approvers can't approve or reject their own leave (**403**). The person who approved a request as the manager can't approve it again at the HR step (**403**). An admin can do both.

@@ -25,8 +25,8 @@ const USER_ROLES = ['staff', 'manager', 'hr', 'accounts', 'admin'];
 const USER_ROLES_MANAGERIAL = ['manager', 'hr', 'accounts', 'admin'];
 const USER_ROLE_NAMES = ['staff' => 'Staff', 'manager' => 'Manager', 'hr' => 'HR', 'accounts' => 'Accounts', 'admin' => 'Admin'];
 
-/* Modules for managers only: staff are never granted them (a save drops their ticks, can() refuses them). */
-const PERMISSION_MANAGER_MODULES = ['dashboard', 'employee'];
+/* Modules for managers only (the Dashboard): staff are never granted them (a save drops their ticks, can() refuses them). */
+const PERMISSION_MANAGER_MODULES = ['dashboard'];   // Employee Management may be given to any role (User Setting)
 
 const PERMISSION_MODULES = [
     ['key' => 'dashboard', 'name' => 'Dashboard', 'subs' => [
@@ -73,7 +73,7 @@ const PERMISSION_MODULES = [
         ['key' => 'stock-report', 'name' => 'Stock Ledger'],
         ['key' => 'item-report', 'name' => 'Item Report'],
     ]],
-    // Employee Management (Employee, Document, Leave Approval, Loan Approval) is for managers; User Setting is the admins' alone, so it is not offered here.
+    // Employee Management (Employee, Document, Leave / Loan Approval …) may be given to any role, staff included; User Setting is the admins' alone, so it is not offered here.
     ['key' => 'employee', 'name' => 'Employee Management', 'subs' => [
         ['key' => 'employee', 'name' => 'Employee'],
         ['key' => 'document', 'name' => 'Document'],

@@ -2058,6 +2058,12 @@
         <p class="lr-sub" id="lr-approval-sub"></p>
       </div>
     </div>
+    <!-- Pending / Approved / Rejected at this step (with how many). -->
+    <div class="lr-filter" id="lr-approval-filter" role="tablist" aria-label="Show">
+      <button type="button" class="lr-chip" role="tab" data-result="Pending" aria-selected="true">Pending <span class="lr-chip-count"></span></button>
+      <button type="button" class="lr-chip" role="tab" data-result="Approved" aria-selected="false" tabindex="-1">Approved <span class="lr-chip-count"></span></button>
+      <button type="button" class="lr-chip" role="tab" data-result="Rejected" aria-selected="false" tabindex="-1">Rejected <span class="lr-chip-count"></span></button>
+    </div>
     <div id="lr-approval-cards" class="lr-cards"></div>
     <div id="lr-approval-empty" class="emp-empty" hidden>No leave requests are waiting for approval.</div>
   </div>
@@ -2078,7 +2084,7 @@
       <div class="lr-field">
         <label class="lr-label" for="lr-type">Leave Category <span aria-hidden="true">*</span></label>
         <select id="lr-type" class="fp-input" required>
-          <option value="">-- Select Category --</option>
+          <option value="" hidden>-- Select Category --</option>
           <option value="Annual">Annual leave</option>
           <option value="Casual">Casual leave</option>
           <option value="Sick">Sick leave</option>
@@ -2180,6 +2186,13 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
         <input id="lv-search" type="search" placeholder="Search name, team, role or ID" autocomplete="off" aria-label="Search employees" aria-keyshortcuts="/">
       </label>
+    </div>
+    <!-- All / Pending / Approved / Rejected: the employees with requests in that state (how many). -->
+    <div class="lr-filter lv-filter" id="lv-filter" role="tablist" aria-label="Show employees">
+      <button type="button" class="lr-chip" role="tab" data-result="All" aria-selected="true">All <span class="lr-chip-count"></span></button>
+      <button type="button" class="lr-chip" role="tab" data-result="Pending" aria-selected="false" tabindex="-1">Pending <span class="lr-chip-count"></span></button>
+      <button type="button" class="lr-chip" role="tab" data-result="Approved" aria-selected="false" tabindex="-1">Approved <span class="lr-chip-count"></span></button>
+      <button type="button" class="lr-chip" role="tab" data-result="Rejected" aria-selected="false" tabindex="-1">Rejected <span class="lr-chip-count"></span></button>
     </div>
     <div id="lv-grid" class="dc-grid"></div>
     <div id="lv-empty" class="emp-empty" hidden></div>

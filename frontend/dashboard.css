@@ -4964,3 +4964,33 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 /* User Setting: the Admin role has full access, so the permission table gives way to a note. */
 .us-admin-note { margin: 0; padding: 18px 20px; border: 1px dashed var(--accent-line); border-radius: 12px; background: var(--accent-soft); color: var(--accent-ink-deep); font-size: 14px; font-weight: 600; }
 #user-perms-table[hidden] { display: none; }
+
+/* Leave Request cards: the approval steps (Manager → HR → Admin), so the employee sees which approval is pending. */
+.lr-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 10px 12px; list-style: none; border-radius: 12px; background: var(--surface-muted, #f8fafc); border: 1px solid var(--line); }
+.lr-step { display: inline-flex; align-items: center; gap: 8px; }
+.lr-step + .lr-step::before { content: ''; width: 18px; height: 2px; margin-right: 2px; border-radius: 2px; background: var(--line); }
+.lr-step-mark { width: 22px; height: 22px; display: grid; place-items: center; flex: none; border-radius: 50%; font-size: 12px; font-weight: 900; background: var(--lr-step-bg); color: var(--lr-step-ink); }
+.lr-step-text { display: flex; flex-direction: column; line-height: 1.15; }
+.lr-step-text strong { font-size: 12px; font-weight: 800; color: var(--ink-900); }
+.lr-step-text span { font-size: 11px; font-weight: 700; color: var(--lr-step-ink); }
+.lr-step-approved { --lr-step-bg: #d1fae5; --lr-step-ink: #047857; }
+.lr-step-rejected { --lr-step-bg: #fee2e2; --lr-step-ink: #b91c1c; }
+.lr-step-pending { --lr-step-bg: #fef3c7; --lr-step-ink: #b45309; }
+.lr-step-waiting, .lr-step-skipped { --lr-step-bg: #f1f5f9; --lr-step-ink: var(--ink-500); }
+
+/* Leave Request's approval tabs: Pending / Approved / Rejected at that step. */
+.lr-filter { display: inline-flex; gap: 6px; margin: -4px 0 18px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.lr-chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 13px; font-weight: 800; color: var(--ink-700, #334155); cursor: pointer; }
+.lr-chip:hover { background: var(--accent-soft); color: var(--accent); }
+.lr-chip[aria-selected="true"] { background: var(--accent-soft-2); color: var(--accent); }
+.lr-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lr-chip-count { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--surface-muted, #f1f5f9); color: var(--ink-500); font-size: 11px; text-align: center; }
+.lr-chip-count:empty { display: none; }
+.lr-chip[data-result="Pending"][aria-selected="true"] .lr-chip-count { background: #fef3c7; color: #b45309; }
+.lr-chip[data-result="Approved"][aria-selected="true"] .lr-chip-count { background: #d1fae5; color: #047857; }
+.lr-chip[data-result="Rejected"][aria-selected="true"] .lr-chip-count { background: #fee2e2; color: #b91c1c; }
+
+/* Leave Approval's employee list: All / Pending / Approved / Rejected, and a card's approved / rejected count. */
+.lv-filter { margin: 0 0 18px; }
+.lv-pending.lv-approved { background: #d1fae5; color: #047857; }
+.lv-pending.lv-rejected { background: #fee2e2; color: #b91c1c; }

@@ -14,7 +14,8 @@ require_once __DIR__ . '/master_validation.php';
  * Approval runs in two stages (LEAVE_STAGES): Manager (Leave Approval's edit) → HR (Leave HR Approval's edit). A Pending
  * request waits at one stage; the Manager's approval sends it to HR, HR's approval makes it Approved. An admin may approve
  * (or reject) any Pending request directly, at either stage: final. A rejection at any stage makes it Rejected. Nobody
- * decides their own leave (an admin may). Its employee may cancel it while it is Pending (at either stage).
+ * decides their own leave, and the manager who approved a request cannot approve it again as HR (an admin may do any).
+ * Its employee may cancel it while it is Pending (at either stage).
  * Two requests of one employee that are Pending or Approved may not overlap.
  */
 
@@ -124,7 +125,7 @@ function leave_request_out(array $row): array
         'decisionNote' => (string) ($row['decision_note'] ?? ''),
         'cancelledAt'  => $row['cancelled_at'],
         'canCancel'    => $pending && leave_own_employee_id() === (int) $row['employee_id'],
-        'canDecide'    => $pending && leave_may_decide((int) $row['employee_id'], $stage),
+        'canDecide'    => $pending && leave_may_decide((int) $row['employee_id'], $stage, isset($row['manager_user_id']) ? (int) $row['manager_user_id'] : null),
     ];
 }
 
@@ -184,14 +185,20 @@ function leave_may_act_at(string $stage): bool
     return leave_is_admin() || (isset(LEAVE_STAGES[$stage]) && can(LEAVE_STAGES[$stage], 'edit'));
 }
 
-/* Whether the signed-in user may approve / reject this employee's leave at $stage: allowed at the stage, and not their
-   own (an admin may decide their own). */
-function leave_may_decide(int $employeeId, ?string $stage = 'Manager'): bool
+/* Whether the signed-in user may approve / reject this employee's leave at $stage: allowed at the stage, not their own,
+   and at HR not the one who approved it as the manager (two different people approve it); an admin may do any. */
+function leave_may_decide(int $employeeId, ?string $stage = 'Manager', ?int $managerUserId = null): bool
 {
     if ($stage === null || !leave_may_act_at($stage)) {
         return false;
     }
-    return leave_own_employee_id() !== $employeeId || leave_is_admin();
+    if (leave_is_admin()) {
+        return true;
+    }
+    if ($stage === 'HR' && $managerUserId !== null && $managerUserId === leave_user_id()) {
+        return false;
+    }
+    return leave_own_employee_id() !== $employeeId;
 }
 
 /* The inboxes the signed-in user may see: Manager / HR (their permission's view), Admin (admins: every Pending one). */
@@ -305,7 +312,7 @@ function leave_decide(int $id, array $data): array
     $note = $in->text('note', 'Note', 2000);
     $asked = $in->choice('stage', 'Stage', array_keys(LEAVE_STAGES), '');   // the stage it waited at when shown
     $in->done();
-    $row = query('SELECT employee_id, status, stage FROM leave_requests WHERE id = ?', [$id])->fetch();
+    $row = query('SELECT employee_id, status, stage, manager_user_id FROM leave_requests WHERE id = ?', [$id])->fetch();
     if (!$row) {
         throw new NotFound('Leave request not found.');
     }
@@ -319,8 +326,11 @@ function leave_decide(int $id, array $data): array
     if (!leave_may_act_at($stage)) {
         json_error("You cannot approve or reject at the $stage stage. Please contact your admin.", 403);
     }
-    if (!leave_may_decide((int) $row['employee_id'], $stage)) {
-        json_error('You cannot approve or reject your own leave.', 403);
+    $managerUserId = $row['manager_user_id'] !== null ? (int) $row['manager_user_id'] : null;
+    if (!leave_may_decide((int) $row['employee_id'], $stage, $managerUserId)) {
+        json_error($stage === 'HR' && $managerUserId === leave_user_id()
+            ? 'You approved this request as the manager: HR must approve it (another person).'
+            : 'You cannot approve or reject your own leave.', 403);
     }
     // An admin decides for good, whatever the stage (their own columns); a Manager / HR approver at their stage.
     $admin = leave_is_admin();
@@ -420,15 +430,26 @@ function leave_range_text(array $r): string
     return ($r['fromDate'] === $r['toDate'] ? $fmt($r['fromDate']) : $fmt($r['fromDate']) . ' – ' . $fmt($r['toDate'])) . " ($days)";
 }
 
-/* Every employee as a card, with their pending requests: [{ …leave_employee_out, pendingCount }]. Resigned last. */
+/*
+ * Every employee as a card, with how many requests they have Pending, Approved and Rejected:
+ * [{ …leave_employee_out, pendingCount, approvedCount, rejectedCount }]. Those with a pending request first, the
+ * resigned last; then by name.
+ */
 function leave_employees(): array
 {
     $rows = query(
         "SELECT e.id, e.emp_code, e.first_name, e.last_name, e.department, e.designation, e.status, e.photo_path,
-                (SELECT COUNT(*) FROM leave_requests r WHERE r.employee_id = e.id AND r.status = 'Pending') AS pending_count
-           FROM employees e ORDER BY e.status = 'Resigned', e.first_name, e.last_name, e.id"
+                COALESCE(c.pending, 0) AS pending_count, COALESCE(c.approved, 0) AS approved_count, COALESCE(c.rejected, 0) AS rejected_count
+           FROM employees e
+           LEFT JOIN (SELECT employee_id, SUM(status = 'Pending') AS pending, SUM(status = 'Approved') AS approved, SUM(status = 'Rejected') AS rejected
+                        FROM leave_requests GROUP BY employee_id) c ON c.employee_id = e.id
+          ORDER BY COALESCE(c.pending, 0) = 0, e.status = 'Resigned', e.first_name, e.last_name, e.id"
     )->fetchAll();
-    return array_map(static fn (array $row): array => leave_employee_out($row) + ['pendingCount' => (int) $row['pending_count']], $rows);
+    return array_map(static fn (array $row): array => leave_employee_out($row) + [
+        'pendingCount'  => (int) $row['pending_count'],
+        'approvedCount' => (int) $row['approved_count'],
+        'rejectedCount' => (int) $row['rejected_count'],
+    ], $rows);
 }
 
 /*
@@ -457,6 +478,33 @@ function leave_pending_requests(?string $stage = null): array
     }
     $marks = implode(', ', array_fill(0, count($visible), '?'));
     return leave_requests_query("r.status = 'Pending' AND COALESCE(r.stage, 'Manager') IN ($marks)", $visible, 'r.created_at, r.id');
+}
+
+/*
+ * The requests a step has decided, newest first (an approval tab's Approved / Rejected): $stage Manager | HR | Admin,
+ * $result Approved | Rejected. Manager: approved by the manager (moved on to HR), or rejected at the Manager step;
+ * HR: approved by HR, or rejected at the HR step; Admin: decided by an admin directly. 403 for a tab they may not see.
+ */
+const LEAVE_DECIDED_LIMIT = 200;
+function leave_decided_requests(string $stage, string $result): array
+{
+    $inboxes = [...array_keys(LEAVE_STAGES), LEAVE_ADMIN_INBOX];
+    if (!in_array($stage, $inboxes, true) || !in_array($result, ['Approved', 'Rejected'], true)) {
+        throw new ValidationError(['stage' => 'Stage must be one of: ' . implode(', ', $inboxes) . '; result Approved or Rejected.']);
+    }
+    if (!in_array($stage, leave_visible_stages(), true)) {
+        json_error("You don't have permission to see the $stage approvals. Please contact your admin.", 403);
+    }
+    $where = match ("$stage/$result") {
+        'Manager/Approved' => 'r.manager_at IS NOT NULL',
+        'Manager/Rejected' => "r.status = 'Rejected' AND r.manager_at IS NULL AND r.admin_at IS NULL",
+        'HR/Approved'      => 'r.hr_at IS NOT NULL',
+        'HR/Rejected'      => "r.status = 'Rejected' AND r.manager_at IS NOT NULL AND r.hr_at IS NULL AND r.admin_at IS NULL",
+        'Admin/Approved'   => "r.admin_at IS NOT NULL AND r.status = 'Approved'",
+        'Admin/Rejected'   => "r.admin_at IS NOT NULL AND r.status = 'Rejected'",
+    };
+    $at = ['Manager' => 'COALESCE(r.manager_at, r.decided_at)', 'HR' => 'COALESCE(r.hr_at, r.decided_at)', 'Admin' => 'r.admin_at'][$stage];
+    return leave_requests_query($where, [], "$at DESC, r.id DESC", LEAVE_DECIDED_LIMIT);
 }
 
 /* How many requests wait for this user's decision, per inbox they see: { Manager: 2, HR: 0, Admin: 3 }. */
