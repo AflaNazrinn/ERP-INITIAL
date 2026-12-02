@@ -25,6 +25,13 @@ if ($user !== null) {
     $user['landing'] = $access['admin'] || $access['role'] === 'manager' ? 'dashboard' : 'modules';
     $user['permissions'] = $access['admin'] ? null : (object) $access['permissions'];
     $user['modules'] = PERMISSION_MODULES;
+    // The employee this sign-in belongs to (null for none): the header's My Loans shows only with one.
+    try {
+        $employeeId = query('SELECT employee_id FROM users WHERE id = ?', [(int) $user['id']])->fetchColumn();
+        $user['employeeId'] = $employeeId === false || $employeeId === null ? null : (int) $employeeId;
+    } catch (PDOException) {
+        $user['employeeId'] = null;                     // the user-access migration is not run yet
+    }
     // The company's base currency and VAT (Create a Company): the page prices, converts and labels in them.
     $user['baseCurrency'] = company_base_currency();
     $vat = company_vat();

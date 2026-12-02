@@ -5513,7 +5513,8 @@ async function loadDocNotices() {
   }
 }
 function renderDocNotices() {
-  const count = docNotices.soon.length;
+  const loanItems = typeof loanNoticeItems === 'function' ? loanNoticeItems() : [];   // Loan Approval: requests waiting
+  const count = docNotices.soon.length + loanItems.length;
   const bell = byId('doc-bell');
   bell.classList.toggle('has-alerts', count > 0);
   byId('doc-bell-count').hidden = count === 0;
@@ -5522,7 +5523,7 @@ function renderDocNotices() {
   bell.title = 'Notifications';
   const list = byId('doc-bell-list');
   if (!count) { list.replaceChildren(empEl('li', 'doc-bell-empty', 'No notifications')); return; }
-  list.replaceChildren(...docNotices.soon.map(doc => {
+  list.replaceChildren(...loanItems, ...docNotices.soon.map(doc => {
     const li = empEl('li');
     const link = empEl('a', 'doc-bell-item');
     link.href = `#/${DOC_CENTER_ROUTE}`;
@@ -5550,6 +5551,10 @@ function initDocBell() {
   byId('doc-bell-list').addEventListener('click', event => {
     const link = event.target.closest('.doc-bell-item');
     if (!link) return;
+    if (link.classList.contains('ln-bell-item')) {          // a loan entry: Loan Approval opens on its tab
+      toggleDocBell(false);
+      return;
+    }
     docCenter.tab = link.dataset.kind === 'other' ? 'other' : 'company';
     docCenter.findName = link.dataset.name;
     toggleDocBell(false);
@@ -5954,6 +5959,799 @@ const employeeForm = createFormPage({
   },
 });
 
+/* ---------- Loan Approval  (#/employee/loan-approval · Employee Management › Loan Approval; #/my-loans · My Loans) ----------
+   My Requests: the signed-in employee's balance (loans paid out), their requests as cards and Create a Request (at most
+   60% of the basic salary; the installment amount and the number of installments work each other out). A request the
+   manager changed shows "New terms" to accept (agreeing to the terms and the loan policy) or decline; a pending one can
+   be cancelled.
+   Manager Approval (Loan Approval permission): every request by status; Review approves as asked (→ HR), changes
+   the amount / installments / start (→ back to the employee, remarks required) or rejects.
+   HR Approval (Loan HR Approval permission): the same after the manager (approve → Accounts, change terms, reject).
+   Accounts (Loan Payment permission): the requests past HR; Review may change the terms and pays, or rejects.
+   The server checks every step (backend/src/loans.php). Keys: Y / M / H / A the tabs, N Create a Request, / search,
+   Esc back (closes the form or the popup first). */
+
+const LOAN_ROUTE = 'employee/loan-approval';
+const LOAN_MY_ROUTE = 'my-loans';
+const LOAN_HR_KEY = 'employee/loan-hr';
+const LOAN_PAY_KEY = 'employee/loan-payment';
+const LN_API = 'api/loans.php';
+const LN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// The approval steps, in order: their permission, the status they act on, their tab's words.
+const LN_STAGES = {
+  manager: { key: LOAN_ROUTE, pending: 'pending_manager', who: 'manager', title: 'Manager Approval ', action: 'Review', empty: 'No loan requests yet.', tab: 'Manager Approval' },
+  hr: { key: LOAN_HR_KEY, pending: 'pending_hr', who: 'HR', title: 'HR Approval ', action: 'Review', empty: 'No loans have reached HR yet.', tab: 'HR Approval' },
+  accounts: { key: LOAN_PAY_KEY, pending: 'pending_accounts', who: 'accounts', title: 'Accounts: Loans to Pay ', action: 'Review & Pay', empty: 'No loans have reached Accounts yet.', tab: 'Accounts' },
+};
+const LN_QUEUES = Object.keys(LN_STAGES);
+const lnEmptyQueues = () => Object.fromEntries(LN_QUEUES.map(stage => [stage, null]));
+const LN_STATUS = {
+  pending_manager: ['Pending Manager', 'is-amber'],
+  pending_hr: ['Pending HR', 'is-amber'],
+  revised: ['Awaiting Employee', 'is-violet'],
+  pending_accounts: ['Pending Accounts', 'is-blue'],
+  paid: ['Paid', 'is-green'],
+  rejected: ['Rejected', 'is-red'],
+  declined: ['Declined', 'is-grey'],
+  cancelled: ['Cancelled', 'is-grey'],
+};
+// The employee's own words for some of them.
+const LN_STATUS_MINE = {
+  revised: ['New Terms: Your Answer', 'is-violet'], pending_hr: ['Manager Approved · With HR', 'is-amber'], pending_accounts: ['Approved · With Accounts', 'is-blue'],
+};
+const LN_FILTERS = {
+  manager: [['pending_manager', 'Pending'], ['revised', 'With Employee'], ['pending_hr', 'With HR'], ['pending_accounts', 'With Accounts'], ['paid', 'Paid'], ['closed', 'Rejected / Closed'], ['all', 'All']],
+  hr: [['pending_hr', 'Pending'], ['revised', 'With Employee'], ['pending_accounts', 'With Accounts'], ['paid', 'Paid'], ['rejected', 'Rejected'], ['all', 'All']],
+  accounts: [['pending_accounts', 'Pending Payment'], ['paid', 'Paid'], ['rejected', 'Rejected'], ['all', 'All']],
+};
+const LN_CLOSED = ['rejected', 'declined', 'cancelled'];
+const LN_EVENTS = {
+  requested: 'Requested', accepted: 'New terms accepted by employee',
+  declined: 'New terms declined by employee', cancelled: 'Cancelled by employee', paid: 'Paid by accounts',
+};
+// approved / revised / rejected name their step: "Approved by HR".
+const lnEventLabel = event => ({ approved: 'Approved by', revised: 'Terms changed by', rejected: 'Rejected by' }[event.action]
+  ? `${{ approved: 'Approved by', revised: 'Terms changed by', rejected: 'Rejected by' }[event.action]} ${LN_STAGES[event.stage]?.who || event.stage}`
+  : (LN_EVENTS[event.action] || event.action));
+const loanState = {
+  tab: 'mine', mine: null, queue: lnEmptyQueues(), filter: Object.fromEntries(LN_QUEUES.map(stage => [stage, LN_STAGES[stage].pending])),
+  creating: false, review: null, mode: null, busy: false, seq: 0, wantTab: null,
+};
+const lnEl = suffix => byId(`ln-${suffix}`);
+const lnNumber = value => Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+const lnMoney = (value, currency) => `${currency || BASE_CURRENCY} ${lnNumber(value)}`;
+const lnStart = (month, year) => (month && year ? `${LN_MONTHS[month - 1].slice(0, 3)} ${year}` : 'Not set');
+const lnTerms = (amount, installments, per, currency) => `${lnMoney(amount, currency)} in ${installments} installment${installments === 1 ? '' : 's'} of ${lnNumber(per)}`;
+const lnCanSeeQueue = stage => canDo(LN_STAGES[stage].key, 'view');
+const lnCanAct = stage => canDo(LN_STAGES[stage].key, 'edit');
+const lnFirstQueue = () => LN_QUEUES.find(lnCanSeeQueue);
+const lnHasSelf = () => userAccess.employeeId != null;
+// Raising a request for another employee: admins, and managers with Loan Approval's create permission.
+const lnCanRaise = () => canDo(LOAN_ROUTE, 'create');
+const lnCanCreate = () => lnHasSelf() || lnCanRaise();
+let lnEmployees = null;                     // Create a Request › Employee (loaded once a visit)
+
+function lnStatusPill(status, mine = false) {
+  const [label, tone] = (mine && LN_STATUS_MINE[status]) || LN_STATUS[status] || [status, 'is-grey'];
+  return empEl('span', `ln-status ${tone}`, label);
+}
+function lnFillMonths(select) {
+  if (select.options.length > 1) return;
+  LN_MONTHS.forEach((name, index) => select.append(new Option(name, String(index + 1))));
+}
+// Field errors from the server (or the page) under their fields: { amount: '…' } inside root.
+function lnShowErrors(root, fields = {}) {
+  for (const p of root.querySelectorAll('.ln-error')) {
+    const message = fields[p.dataset.for] || '';
+    p.textContent = message;
+    p.hidden = !message;
+    p.closest('.ln-field')?.querySelector('.fp-input')?.classList.toggle('is-invalid', Boolean(message));
+  }
+  const first = root.querySelector('.ln-error:not([hidden])');
+  first?.closest('.ln-field')?.querySelector('.fp-input')?.focus();
+}
+
+/* Tabs */
+function lnShowTab(tab, focus = false) {
+  const allowed = { mine: true, ...Object.fromEntries(LN_QUEUES.map(stage => [stage, lnCanSeeQueue(stage)])) };
+  lnEl('header-new').hidden = !lnCanCreate() || (tab === 'mine' && loanState.creating);
+  if (!allowed[tab]) tab = lnFirstQueue() || 'mine';
+  loanState.tab = tab;
+  for (const button of document.querySelectorAll('#loan-page [data-ln-tab]')) {
+    const on = button.dataset.lnTab === tab;
+    button.hidden = !allowed[button.dataset.lnTab];
+    button.setAttribute('aria-selected', String(on));
+    button.tabIndex = on ? 0 : -1;
+  }
+  lnEl('mine').hidden = tab !== 'mine' || loanState.creating;
+  lnEl('create').hidden = tab !== 'mine' || !loanState.creating;
+  lnEl('queue').hidden = tab === 'mine';
+  if (tab === 'mine') {
+    if (!loanState.mine) loadLnMine(focus); else if (focus) lnFocusTarget().focus();
+  } else {
+    lnEl('queue-title').firstChild.nodeValue = LN_STAGES[tab].title;
+    lnEl('search').value = '';
+    renderLnFilters();
+    if (!loanState.queue[tab]) loadLnQueue(tab, focus); else { renderLnQueue(); if (focus) lnFocusTarget().focus(); }
+  }
+}
+function lnFocusTarget() {
+  if (loanState.tab === 'mine') {
+    if (loanState.creating) return lnEl('f-employee-field').hidden ? byId('ln-f-type') : byId('ln-f-employee');
+    return lnEl('mine-list').querySelector('button') || (lnEl('new').offsetParent ? lnEl('new') : lnEl(`tab-${loanState.tab}`));
+  }
+  return lnEl('rows').querySelector('button') || lnEl('search');
+}
+
+/* My Requests */
+async function loadLnMine(focus = false) {
+  const seq = ++loanState.seq;
+  try {
+    const data = await apiRequest(`${LN_API}?mine=1`);
+    if (seq !== loanState.seq) return;
+    loanState.mine = data;
+  } catch (error) {
+    if (seq !== loanState.seq) return;
+    loanState.mine = { employee: null, loans: [], owed: '0', limit: null, failed: true };
+    showToast('Your loan requests could not be loaded', error.message, true);
+  }
+  renderLnMine();
+  if (loanState.creating) { renderLnLimit(); return; }   // the form is open: its limit, now known
+  if (focus && currentPage === 'loan') lnFocusTarget().focus();
+}
+function renderLnMine() {
+  const data = loanState.mine || { employee: null, loans: [] };
+  const linked = Boolean(data.employee);
+  const shown = linked || Boolean(data.forOthers);      // no employee of their own: the requests they raised for others
+  lnEl('unlinked').hidden = shown;
+  lnEl('unlinked').textContent = data.failed
+    ? 'The loan requests could not be loaded. If Loan Approval is new on this server, run the database migration (php backend/bin/migrate.php) and reload.'
+    : 'Your sign-in is not linked to an employee, so you have no loan requests. An admin can link it on User Setting.';
+  lnEl('mine-body').hidden = !shown;
+  if (!shown) return;
+  lnEl('new').hidden = !lnCanCreate();
+  document.querySelector('#ln-mine .ln-profile').hidden = !linked;
+  document.querySelector('#ln-mine .dc-heading').textContent = linked ? 'My Requests & Active Loans' : 'Requests You Raised';
+  document.querySelector('#ln-mine .ln-bar-sub').textContent = linked ? 'Track the status of your requests and current balances.'
+    : 'Loan and salary advance requests you raised for employees. Create a Request raises a new one.';
+  lnEl('mine-empty').querySelector('span:last-child').textContent = linked ? 'You have not submitted any loan or salary advance requests yet.'
+    : 'You have not raised any loan or salary advance requests yet.';
+  if (linked) {
+    const me = data.employee;
+    lnEl('me-avatar').replaceChildren(empAvatar(me, true));
+    lnEl('me-name').textContent = me.name;
+    lnEl('me-role').textContent = [me.code, me.designation].filter(Boolean).join(' • ');
+    lnEl('me-owed').textContent = lnMoney(data.owed, data.currency);
+  }
+  const cards = data.loans.map(loan => {
+    const card = empEl('article', `ln-card${loan.status === 'revised' ? ' is-action' : ''}`);
+    const top = empEl('div', 'ln-card-top');
+    top.append(empEl('span', 'ln-card-no', loan.loanNo), lnStatusPill(loan.status, true));
+    const type = empEl('h3', 'ln-card-type', loan.loanType);
+    if (loan.employee.id !== data.employee?.id) type.append(empEl('span', 'ln-card-for', ` · for ${loan.employee.name}`));
+    const figures = empEl('dl', 'ln-card-figs');
+    const fig = (label, value) => { const div = empEl('div'); div.append(empEl('dt', '', label), empEl('dd', '', value)); figures.append(div); };
+    fig('Amount', lnMoney(loan.amount, loan.currency));
+    fig('Installments', `${loan.installments} × ${lnNumber(loan.installmentAmount)}`);
+    fig('Deduction Starts', lnStart(loan.startMonth, loan.startYear));
+    fig('Requested On', empDate(loan.requestDate, { day: '2-digit', month: 'short', year: 'numeric' }));
+    card.append(top, type, figures);
+    if (loan.status === 'revised') {
+      const note = empEl('p', 'ln-card-note');
+      note.append(empEl('strong', '', `${loan.revisedStage === 'hr' ? 'HR' : 'Your manager'} changed the terms. `),
+        `You asked ${lnTerms(loan.requested.amount, loan.requested.installments, loan.requested.installmentAmount, loan.currency)}; offered ${lnTerms(loan.amount, loan.installments, loan.installmentAmount, loan.currency)}.`);
+      card.append(note);
+    } else if (loan.status === 'rejected') {
+      const why = loan.accountsRemarks || loan.hrRemarks || loan.managerRemarks;
+      if (why) card.append(empEl('p', 'ln-card-note is-red', `Reason: ${why}`));
+    }
+    const actions = empEl('div', 'ln-card-actions');
+    const button = (label, primary, handler) => {
+      const node = empEl('button', `emp-btn ${primary ? 'emp-btn-primary' : 'emp-btn-plain'}`, label);
+      node.type = 'button';
+      node.addEventListener('click', handler);
+      actions.append(node);
+    };
+    if (loan.status === 'revised') button('Review New Terms', true, () => openLnReview(loan.id));
+    else button('View Details', false, () => openLnReview(loan.id));
+    card.append(actions);
+    return card;
+  });
+  lnEl('mine-list').replaceChildren(...cards);
+  lnEl('mine-empty').hidden = cards.length > 0;
+  const waiting = data.loans.filter(loan => loan.status === 'revised').length;
+  lnTabCount('mine', waiting);
+}
+function lnTabCount(tab, count) {
+  const badge = lnEl(`tab-${tab}-count`);
+  badge.hidden = !count;
+  badge.textContent = count > 99 ? '99+' : String(count || '');
+}
+
+/* Create a Request */
+// Create a Request is a page of its own: #/employee/loan-approval/new (#/my-loans/new for staff and from My Loans), so
+// the button always opens it, Back to List / Cancel / Esc return to the list, and a reload keeps the form.
+const lnIsCreateRoute = route => route === `${LOAN_ROUTE}/new` || route === `${LOAN_MY_ROUTE}/new`;
+const lnListRoute = () => (String(currentRoute || '').startsWith(LOAN_MY_ROUTE) ? LOAN_MY_ROUTE : LOAN_ROUTE);
+function lnStartCreate() {
+  if (!lnCanCreate()) {
+    showToast('Create a Request', 'Your sign-in is not linked to an employee. An admin can link it on User Setting.', true);
+    return;
+  }
+  if (lnIsCreateRoute(currentRoute)) { openLnCreate(); return; }
+  location.hash = `#/${lnListRoute()}/new`;
+}
+// Who the request is for: the signed-in employee, or the employee chosen on the form.
+function lnCreateFor() {
+  const data = loanState.mine;
+  if (lnHasSelf()) return data?.employee ? { name: 'your', basicSalary: data.employee.basicSalary, limit: data.limit } : { name: 'your', pending: !data };
+  const chosen = (lnEmployees || []).find(row => String(row.id) === lnEl('f-employee').value);
+  return chosen ? { name: `${chosen.name}'s`, basicSalary: chosen.basicSalary, limit: chosen.limit } : null;
+}
+function renderLnLimit() {
+  const data = loanState.mine || {};
+  const currency = data.currency || BASE_CURRENCY;
+  const who = lnCreateFor();
+  const limit = lnEl('f-limit');
+  limit.replaceChildren();
+  if (!who) limit.textContent = 'Choose the employee to see their request limit.';
+  else if (who.pending) limit.textContent = 'Reading your request limit…';
+  else if (who.basicSalary === undefined) limit.textContent = '';
+  else if (who.limit !== null && who.limit !== undefined) {
+    limit.append('Maximum request limit: ', empEl('strong', '', lnMoney(who.limit, currency)),
+      ` (${Math.round((data.share || 0.6) * 100)}% of basic salary ${lnMoney(who.basicSalary, currency)})`);
+  } else {
+    limit.textContent = `No basic salary on ${who.name} record: the manager will check the amount.`;
+  }
+}
+// Fills the form afresh and shows it (the requests list may still be loading, or may have failed: the form opens anyway).
+async function openLnCreate() {
+  const data = loanState.mine || {};
+  const form = lnEl('form');
+  form.reset();
+  lnShowErrors(form);
+  const currency = data.currency || BASE_CURRENCY;
+  lnEl('f-currency').replaceChildren(new Option(currency, currency));
+  for (const node of document.querySelectorAll('#loan-page .ln-cur, #ln-review .ln-cur')) node.textContent = currency;
+  lnFillMonths(lnEl('f-month'));
+  const today = new Date();
+  lnEl('f-date').value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  lnEl('f-consent').checked = true;
+  // No employee of their own: choose who the request is for.
+  const picking = !lnHasSelf();
+  lnEl('f-employee-field').hidden = !picking;
+  lnEl('f-employee').value = '';
+  loanState.creating = true;
+  lnShowTab('mine');
+  renderLnLimit();
+  if (!picking) { lnEl('f-type').focus(); return; }
+  lnEl('f-employee').focus();
+  if (!lnEmployees) {
+    try {
+      lnEmployees = await apiRequest(`${LN_API}?employees=1`);
+    } catch (error) {
+      lnEmployees = null;
+      showToast('The employees could not be loaded', error.message, true);
+      return;
+    }
+  }
+  const select = lnEl('f-employee');
+  select.replaceChildren(new Option('-- Select Employee --', ''), ...lnEmployees.map(row => new Option(
+    [row.name, row.code, row.designation].filter(Boolean).join(' · '), String(row.id))));
+  renderLnLimit();
+}
+// Back to List, Cancel, Esc: back to the requests (the list's address).
+function closeLnCreate() {
+  loanState.creating = false;
+  if (lnIsCreateRoute(currentRoute)) {
+    loanState.wantTab = 'mine';
+    // Opened from the list: step back, so Esc on the list does not return to the form.
+    if (routeTrail.at(-1) === lnListRoute()) goBack(); else location.hash = `#/${lnListRoute()}`;
+    return;
+  }
+  lnShowTab('mine', true);
+}
+// The installment amount and the number of installments work each other out from the amount.
+function lnLinkInstallments(amountInput, countInput, perInput, perOut) {
+  const amount = () => Number(amountInput.value.replace(/,/g, ''));
+  const fromCount = () => {
+    const count = Number(countInput.value);
+    const per = amount() > 0 && Number.isInteger(count) && count > 0 ? (amount() / count) : null;
+    if (perInput) perInput.value = per === null ? '' : per.toFixed(3);
+    if (perOut) perOut.textContent = per === null ? '' : `Monthly installment: ${lnNumber(per)}`;
+  };
+  amountInput.addEventListener('input', fromCount);
+  countInput.addEventListener('input', fromCount);
+  perInput?.addEventListener('input', () => {
+    const per = Number(perInput.value.replace(/,/g, ''));
+    if (amount() > 0 && per > 0) countInput.value = String(Math.max(1, Math.ceil(amount() / per - 1e-9)));
+  });
+  return fromCount;
+}
+async function submitLnCreate(event) {
+  event.preventDefault();
+  if (loanState.busy) return;
+  const form = lnEl('form');
+  const payload = {
+    loanType: lnEl('f-type').value, currency: lnEl('f-currency').value, requestDate: lnEl('f-date').value,
+    amount: lnEl('f-amount').value.replace(/,/g, '').trim(), installments: lnEl('f-installments').value.trim(),
+    startMonth: lnEl('f-month').value, startYear: lnEl('f-year').value.trim(), autoDeduct: lnEl('f-consent').checked,
+    reason: lnEl('f-reason').value.trim(),
+  };
+  if (!lnEl('f-employee-field').hidden) {
+    payload.employeeId = lnEl('f-employee').value;
+    if (!payload.employeeId) { lnShowErrors(form, { employeeId: 'Choose the employee this request is for.' }); return; }
+  }
+  const limit = lnCreateFor()?.limit;
+  if (limit !== null && limit !== undefined && Number(payload.amount) > Number(limit)) {
+    lnShowErrors(form, { amount: `The most you may request is ${lnMoney(limit, payload.currency)}.` });
+    return;
+  }
+  loanState.busy = true;
+  lnEl('form-submit').disabled = true;
+  try {
+    const loan = await apiRequest(LN_API, { method: 'POST', json: payload });
+    showToast('Request submitted', loan.raisedByMe && loan.employee.id !== userAccess.employeeId
+      ? `${loan.loanNo} for ${loan.employee.name} has gone to the manager for approval.`
+      : `${loan.loanNo} has gone to your manager for approval.`);
+    loanState.mine = null;
+    loanState.queue.manager = null;
+    closeLnCreate();                       // back to the list, with the new request on it
+    loadLoanNotices();
+  } catch (error) {
+    if (error.status === 422) lnShowErrors(form, error.fields);
+    else showToast('The request could not be submitted', error.message, true);
+  } finally {
+    loanState.busy = false;
+    lnEl('form-submit').disabled = false;
+  }
+}
+
+/* Manager Approval and Accounts */
+async function loadLnQueue(stage, focus = false) {
+  const seq = ++loanState.seq;
+  try {
+    const rows = await apiRequest(`${LN_API}?queue=${stage}`);
+    if (seq !== loanState.seq) return;
+    loanState.queue[stage] = rows;
+  } catch (error) {
+    if (seq !== loanState.seq) return;
+    loanState.queue[stage] = [];
+    showToast('The loan requests could not be loaded', error.message, true);
+  }
+  if (loanState.tab !== stage) return;
+  renderLnFilters();
+  renderLnQueue();
+  if (focus && currentPage === 'loan') lnFocusTarget().focus();
+}
+const lnMatchesFilter = (loan, filter) => filter === 'all' || (filter === 'closed' ? LN_CLOSED.includes(loan.status) : loan.status === filter);
+function renderLnFilters() {
+  const stage = loanState.tab;
+  if (stage === 'mine') return;
+  const rows = loanState.queue[stage] || [];
+  lnEl('filters').replaceChildren(...LN_FILTERS[stage].map(([key, label]) => {
+    const chip = empEl('button', 'ln-chip');
+    chip.type = 'button';
+    chip.dataset.filter = key;
+    chip.setAttribute('aria-pressed', String(loanState.filter[stage] === key));
+    const count = rows.filter(loan => lnMatchesFilter(loan, key)).length;
+    chip.append(label, empEl('span', 'ln-chip-count', loanState.queue[stage] ? String(count) : ''));
+    return chip;
+  }));
+  const pending = rows.filter(loan => loan.status === LN_STAGES[stage].pending).length;
+  lnTabCount(stage, lnCanAct(stage) ? pending : 0);
+}
+function renderLnQueue() {
+  const stage = loanState.tab;
+  if (stage === 'mine') return;
+  const term = lnEl('search').value.trim().toLowerCase();
+  const all = loanState.queue[stage] || [];
+  const rows = all.filter(loan => lnMatchesFilter(loan, loanState.filter[stage])
+    && (!term || [loan.loanNo, loan.employee.name, loan.employee.code, loan.employee.department, loan.loanType].some(value => String(value || '').toLowerCase().includes(term))));
+  lnEl('queue-count').textContent = loanState.queue[stage] ? String(rows.length) : '';
+  lnEl('rows').replaceChildren(...rows.map((loan, index) => {
+    const tr = empEl('tr');
+    const request = empEl('td');
+    request.append(empEl('strong', 'ln-cell-main', loan.loanNo), empEl('span', 'ln-cell-sub', empDate(loan.requestDate, { day: '2-digit', month: 'short', year: 'numeric' })));
+    const who = empEl('td');
+    const person = empEl('div', 'ln-person');
+    const text = empEl('div');
+    text.append(empEl('strong', 'ln-cell-main', loan.employee.name), empEl('span', 'ln-cell-sub', [loan.employee.code, loan.employee.department].filter(Boolean).join(' · ')));
+    person.append(empAvatar(loan.employee), text);
+    who.append(person);
+    const asked = empEl('td', 'ln-num');
+    asked.append(empEl('strong', 'ln-cell-main', lnMoney(loan.requested.amount, loan.currency)), empEl('span', 'ln-cell-sub', `${loan.requested.installments} × ${lnNumber(loan.requested.installmentAmount)}`));
+    const now = empEl('td', 'ln-num');
+    const changed = Number(loan.amount) !== Number(loan.requested.amount) || loan.installments !== loan.requested.installments;
+    now.append(empEl('strong', `ln-cell-main${changed ? ' is-changed' : ''}`, lnMoney(loan.amount, loan.currency)), empEl('span', 'ln-cell-sub', `${loan.installments} × ${lnNumber(loan.installmentAmount)}`));
+    const status = empEl('td');
+    status.append(lnStatusPill(loan.status));
+    const action = empEl('td', 'dc-col-act');
+    const actionable = lnCanAct(stage) && loan.status === LN_STAGES[stage].pending;
+    const button = empEl('button', `emp-btn ${actionable ? 'emp-btn-primary' : 'emp-btn-plain'} ln-row-btn`, actionable ? LN_STAGES[stage].action : 'View');
+    button.type = 'button';
+    button.addEventListener('click', () => openLnReview(loan.id));
+    action.append(button);
+    tr.append(empEl('td', 'dc-col-no', String(index + 1)), request, who, empEl('td', '', loan.loanType), asked, now, status, action);
+    return tr;
+  }));
+  const empty = lnEl('queue-empty');
+  empty.hidden = !loanState.queue[stage] || rows.length > 0;
+  empty.textContent = all.length === 0 ? LN_STAGES[stage].empty
+    : term ? 'No requests match the search.' : 'No requests with this status.';
+}
+
+/* Review popup */
+async function openLnReview(id) {
+  let loan;
+  try {
+    loan = await apiRequest(`${LN_API}?id=${id}`);
+  } catch (error) {
+    showToast('The request could not be opened', error.message, true);
+    return;
+  }
+  const own = loan.raisedByMe || (lnHasSelf() && loan.employee.id === userAccess.employeeId);
+  const tab = loanState.tab;
+  const mode = (tab === 'manager' || tab === 'hr') && loan.status === LN_STAGES[tab].pending && lnCanAct(tab) ? tab
+    : tab === 'accounts' && loan.status === 'pending_accounts' && lnCanAct('accounts') ? 'accounts'
+      : own && tab === 'mine' && loan.status === 'revised' ? 'accept'
+        : own && tab === 'mine' && loan.status === 'pending_manager' ? 'cancel' : 'view';
+  loanState.review = loan;
+  loanState.mode = mode;
+  const dialog = lnEl('review');
+  lnEl('review-title').textContent = `${loan.loanNo} · ${loan.loanType}`;
+  lnEl('review-status').replaceChildren(lnStatusPill(loan.status, own && tab === 'mine'));
+  // Who
+  const who = lnEl('review-who');
+  const whoText = empEl('div');
+  whoText.append(empEl('strong', 'ln-cell-main', loan.employee.name), empEl('span', 'ln-cell-sub', [loan.employee.code, loan.employee.designation, loan.employee.department].filter(Boolean).join(' • ')));
+  who.replaceChildren(empAvatar(loan.employee), whoText);
+  // Facts
+  const facts = lnEl('review-facts');
+  facts.replaceChildren();
+  const fact = (label, value, wide = false) => { const div = empEl('div', wide ? 'is-wide' : ''); div.append(empEl('dt', '', label), empEl('dd', '', value || '—')); facts.append(div); };
+  fact('Request Date', empDate(loan.requestDate, { day: '2-digit', month: 'short', year: 'numeric' }));
+  fact('Asked For', lnTerms(loan.requested.amount, loan.requested.installments, loan.requested.installmentAmount, loan.currency));
+  fact('Terms Now', lnTerms(loan.amount, loan.installments, loan.installmentAmount, loan.currency));
+  fact('Deduction Starts', lnStart(loan.startMonth, loan.startYear));
+  fact('Auto Deduct From Payroll', loan.autoDeduct ? 'Yes, consented' : 'No');
+  if (!own || tab !== 'mine') {
+    const limit = loan.basicSalary !== null ? (Math.floor(Number(loan.basicSalary) * 600) / 1000) : null;
+    fact('Basic Salary (60% Limit)', loan.basicSalary !== null ? `${lnMoney(loan.basicSalary, loan.currency)} (${lnNumber(limit)})` : 'Not on record');
+  }
+  if (loan.paymentReference) fact('Payment Reference', loan.paymentReference);
+  fact('Reason', loan.reason, true);
+  // Changed terms, side by side (the employee's answer)
+  const compare = lnEl('review-compare');
+  compare.hidden = mode !== 'accept';
+  if (mode === 'accept') {
+    const side = (title, amount, installments, per, start, tone) => {
+      const box = empEl('div', `ln-compare-box ${tone}`);
+      box.append(empEl('span', 'ln-compare-title', title), empEl('strong', 'ln-compare-amount', lnMoney(amount, loan.currency)),
+        empEl('span', '', `${installments} installment${installments === 1 ? '' : 's'} × ${lnNumber(per)}`), empEl('span', '', `Starts: ${start}`));
+      return box;
+    };
+    compare.replaceChildren(
+      side('You asked for', loan.requested.amount, loan.requested.installments, loan.requested.installmentAmount, 'as requested', 'is-asked'),
+      side(loan.revisedStage === 'hr' ? 'HR offers' : 'Manager offers', loan.amount, loan.installments, loan.installmentAmount, lnStart(loan.startMonth, loan.startYear), 'is-offer'));
+    const byHr = loan.revisedStage === 'hr';
+    if (byHr ? loan.hrRemarks : loan.managerRemarks) {
+      const quote = empEl('p', 'ln-compare-note');
+      quote.append(empEl('strong', '', `${(byHr ? loan.hrBy : loan.managerBy) || (byHr ? 'HR' : 'Manager')}: `), byHr ? loan.hrRemarks : loan.managerRemarks);
+      compare.append(quote);
+    }
+  }
+  // The step
+  const step = lnEl('step');
+  step.hidden = mode === 'view';
+  lnShowErrors(step);
+  const withTerms = mode === 'manager' || mode === 'hr' || mode === 'accounts';
+  lnEl('step-terms').hidden = !withTerms;
+  lnEl('step-reference').hidden = mode !== 'accounts';
+  lnEl('step-agree').hidden = mode !== 'accept';
+  lnEl('s-agree').checked = false;
+  lnEl('s-remarks').value = '';
+  lnEl('s-reference').value = '';
+  for (const node of dialog.querySelectorAll('.ln-cur')) node.textContent = loan.currency;
+  if (withTerms) {
+    lnFillMonths(lnEl('s-month'));
+    lnEl('s-amount').value = Number(loan.amount).toFixed(3);
+    lnEl('s-installments').value = String(loan.installments);
+    lnEl('s-month').value = loan.startMonth ? String(loan.startMonth) : '';
+    lnEl('s-year').value = loan.startYear ? String(loan.startYear) : '';
+    lnStepPer();
+  }
+  const titles = {
+    manager: ['Manager Decision', 'Approve as asked and it goes to HR. Change the amount, installments or start and it goes back to the employee to accept first.', 'Manager Remarks (required when you change the terms or reject)'],
+    hr: ['HR Decision', 'Approve as asked and it goes to Accounts. Change the amount, installments or start and it goes back to the employee to accept first.', 'HR Remarks (required when you change the terms or reject)'],
+    accounts: ['Accounts: Pay Out', 'Check the terms, change them if needed, and pay. The installments are deducted from the employee\'s salary.', 'Accounts Remarks (required to reject)'],
+    accept: ['Your Answer', 'Accept the new terms to send the request to Accounts for payment, or decline them to close it.', 'Remarks (optional)'],
+    cancel: ['Cancel This Request', 'Your manager has not decided yet. You can withdraw the request.', 'Remarks (optional)'],
+  };
+  if (titles[mode]) {
+    lnEl('step-title').textContent = titles[mode][0];
+    lnEl('step-note').textContent = titles[mode][1];
+    lnEl('s-remarks-label').textContent = titles[mode][2];
+  }
+  // History
+  lnEl('review-history').replaceChildren(...(loan.events || []).map(event => {
+    const li = empEl('li', `ln-event is-${event.action}`);
+    const label = lnEventLabel(event);
+    const head = empEl('div', 'ln-event-head');
+    head.append(empEl('strong', '', label), empEl('span', '', [event.by, dcWhen(event.at)].filter(Boolean).join(' · ')));
+    li.append(head);
+    if (event.amount !== null && event.installments) li.append(empEl('span', 'ln-event-terms', `${lnTerms(event.amount, event.installments, event.installmentAmount, loan.currency)}${event.startMonth ? `, from ${lnStart(event.startMonth, event.startYear)}` : ''}`));
+    if (event.remarks) li.append(empEl('p', 'ln-event-remarks', event.remarks));
+    return li;
+  }));
+  // Buttons
+  const main = lnEl('act-main');
+  const reject = lnEl('act-reject');
+  main.hidden = !['manager', 'hr', 'accounts', 'accept'].includes(mode);
+  reject.hidden = mode === 'view';
+  reject.textContent = { manager: 'Reject', hr: 'Reject', accounts: 'Reject', accept: 'Decline', cancel: 'Cancel Request' }[mode] || 'Reject';
+  if (mode === 'accept') main.textContent = 'Accept & Agree';
+  lnStepLabel();
+  document.documentElement.classList.add('has-modal');
+  if (!dialog.open) dialog.showModal();
+  (withTerms ? lnEl('s-amount') : mode === 'accept' ? lnEl('s-agree') : dialog.querySelector('[data-ln-review="close"]')).focus();
+}
+// The terms as typed in the popup.
+function lnStepTerms() {
+  return {
+    amount: lnEl('s-amount').value.replace(/,/g, '').trim(), installments: lnEl('s-installments').value.trim(),
+    startMonth: lnEl('s-month').value, startYear: lnEl('s-year').value.trim(),
+  };
+}
+function lnStepChanged() {
+  const loan = loanState.review;
+  if (!loan) return false;
+  const terms = lnStepTerms();
+  return Number(terms.amount) !== Number(loan.amount) || Number(terms.installments) !== loan.installments
+    || (terms.startMonth || '') !== (loan.startMonth ? String(loan.startMonth) : '') || (terms.startYear || '') !== (loan.startYear ? String(loan.startYear) : '');
+}
+function lnStepPer() {
+  const terms = lnStepTerms();
+  const count = Number(terms.installments);
+  const per = Number(terms.amount) > 0 && Number.isInteger(count) && count > 0 ? Number(terms.amount) / count : null;
+  lnEl('s-per').textContent = per === null ? '' : `Monthly installment: ${lnMoney(per, loanState.review?.currency)}`;
+}
+// The manager's button says where the request goes next.
+function lnStepLabel() {
+  const main = lnEl('act-main');
+  if (loanState.mode === 'manager' || loanState.mode === 'hr') main.textContent = lnStepChanged() ? 'Send New Terms to Employee' : loanState.mode === 'manager' ? 'Approve & Send to HR' : 'Approve & Send to Accounts';
+  if (loanState.mode === 'accounts') main.textContent = `Pay ${lnMoney(lnStepTerms().amount, loanState.review?.currency)}`;
+}
+function closeLnReview() {
+  const dialog = lnEl('review');
+  if (!dialog.open) return;
+  dialog.close();
+  if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
+  loanState.review = null;
+}
+async function lnAct(kind) {
+  const loan = loanState.review;
+  const mode = loanState.mode;
+  if (!loan || loanState.busy) return;
+  const remarks = lnEl('s-remarks').value.trim();
+  let payload;
+  if (kind === 'main') {
+    if (mode === 'manager' || mode === 'hr') payload = { action: 'approve', ...lnStepTerms(), remarks };
+    else if (mode === 'accounts') payload = { action: 'pay', ...lnStepTerms(), remarks, paymentReference: lnEl('s-reference').value.trim() };
+    else if (mode === 'accept') {
+      if (!lnEl('s-agree').checked) { lnShowErrors(lnEl('step'), { agree: 'Tick that you agree to the terms and the loan policy.' }); lnEl('s-agree').focus(); return; }
+      payload = { action: 'accept', agree: true, remarks };
+    }
+  } else if (mode === 'manager' || mode === 'hr' || mode === 'accounts') {
+    if (!remarks) { lnShowErrors(lnEl('step'), { remarks: 'Give the reason for rejecting: the employee sees it.' }); return; }
+    payload = { action: 'reject', remarks };
+  } else if (mode === 'accept') {
+    if (!await confirmAction({ title: 'Decline the new terms?', message: `${loan.loanNo} will be closed. You can make a new request later.`, confirm: 'Decline' })) return;
+    payload = { action: 'decline', remarks };
+  } else if (mode === 'cancel') {
+    if (!await confirmAction({ title: 'Cancel this request?', message: `${loan.loanNo} will be withdrawn before your manager decides.`, confirm: 'Cancel Request' })) return;
+    payload = { action: 'cancel', remarks };
+  }
+  if (!payload) return;
+  if (mode === 'accounts' && kind === 'main'
+    && !await confirmAction({ title: 'Pay this loan?', message: `${lnMoney(payload.amount, loan.currency)} to ${loan.employee.name}, in ${payload.installments} installment${payload.installments === '1' ? '' : 's'}. This cannot be undone.`, confirm: 'Pay' })) return;
+  loanState.busy = true;
+  for (const button of lnEl('review').querySelectorAll('.emp-profile-foot button')) button.disabled = true;
+  try {
+    const saved = await apiRequest(`${LN_API}?id=${loan.id}`, { method: 'POST', json: payload });
+    const done = {
+      approve: saved.status === 'revised' ? ['New terms sent', `${saved.loanNo} has gone back to ${saved.employee.name} to accept.`] : ['Approved', saved.status === 'pending_hr' ? `${saved.loanNo} has gone to HR for approval.` : `${saved.loanNo} has gone to Accounts for payment.`],
+      pay: ['Paid', `${saved.loanNo}: ${lnMoney(saved.amount, saved.currency)} paid to ${saved.employee.name}.`],
+      reject: ['Rejected', `${saved.loanNo} was rejected.`],
+      accept: ['Accepted', saved.status === 'pending_hr' ? `${saved.loanNo} has gone to HR for approval.` : `${saved.loanNo} has gone to Accounts for payment.`],
+      decline: ['Declined', `${saved.loanNo} is closed.`],
+      cancel: ['Cancelled', `${saved.loanNo} is withdrawn.`],
+    }[payload.action];
+    showToast(...done);
+    closeLnReview();
+    loanState.mine = null;
+    loanState.queue = lnEmptyQueues();
+    lnShowTab(loanState.tab, true);
+    loadLoanNotices();
+  } catch (error) {
+    if (error.status === 422) lnShowErrors(lnEl('step'), error.fields);
+    else {
+      showToast('The step could not be saved', error.message, true);
+      if (error.status === 409) { closeLnReview(); loanState.mine = null; loanState.queue = lnEmptyQueues(); lnShowTab(loanState.tab, true); }
+    }
+  } finally {
+    loanState.busy = false;
+    for (const button of lnEl('review').querySelectorAll('.emp-profile-foot button')) button.disabled = false;
+  }
+}
+
+function handleLoanKeys(event) {
+  if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  if (lnEl('review').open) {
+    if (event.key === 'Escape') { event.preventDefault(); if (!event.repeat) closeLnReview(); return true; }
+    return false;
+  }
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  const { key, target } = event;
+  if (key === 'Escape') {
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (target === lnEl('search') && lnEl('search').value) { lnEl('search').value = ''; renderLnQueue(); return true; }
+    if (loanState.creating) { closeLnCreate(); return true; }
+    goBack();
+    return true;
+  }
+  if (target.matches?.('[data-ln-tab]') && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+    event.preventDefault();
+    const tabs = [...document.querySelectorAll('#loan-page [data-ln-tab]:not([hidden])')].map(button => button.dataset.lnTab);
+    const next = tabs[(tabs.indexOf(target.dataset.lnTab) + (key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    lnEl(`tab-${next}`).click();
+    lnEl(`tab-${next}`).focus();
+    return true;
+  }
+  if (isTextEntry(target) || event.shiftKey || target.tagName === 'SELECT') return false;
+  const letter = key.toLowerCase();
+  const tabKey = { y: 'mine', m: 'manager', h: 'hr', a: 'accounts' }[letter];
+  if (tabKey && !lnEl(`tab-${tabKey}`).hidden) { event.preventDefault(); lnEl(`tab-${tabKey}`).click(); return true; }
+  if (letter === 'n' && !loanState.creating && lnCanCreate()) { event.preventDefault(); if (!event.repeat) lnStartCreate(); return true; }
+  if (key === '/' && loanState.tab !== 'mine') { event.preventDefault(); lnEl('search').focus(); return true; }
+  return false;
+}
+
+/* The header's My Loans and the bell: changed terms to answer (the employee), requests waiting (manager, Accounts). */
+let loanNotices = [];
+let loanNoticeSeq = 0;
+async function loadLoanNotices() {
+  const seq = ++loanNoticeSeq;
+  let waiting = { mine: 0, manager: 0, hr: 0, accounts: 0 };
+  if (lnCanCreate() || LN_QUEUES.some(lnCanAct)) {
+    try { waiting = await apiRequest(`${LN_API}?waiting=1`); } catch { /* e.g. the loans tables are not there yet */ }
+  }
+  if (seq !== loanNoticeSeq) return;
+  const count = byId('header-my-loans-count');
+  count.hidden = !waiting.mine;
+  count.textContent = String(waiting.mine || '');
+  loanNotices = [];
+  if (waiting.mine) loanNotices.push({ tab: 'mine', title: `New loan terms to answer${waiting.mine > 1 ? ` (${waiting.mine})` : ''}`, sub: 'Your manager changed your request · accept or decline', count: waiting.mine });
+  if (waiting.manager) loanNotices.push({ tab: 'manager', title: `${waiting.manager} loan request${waiting.manager === 1 ? '' : 's'} to approve`, sub: 'Loan Approval · Manager Approval', count: waiting.manager });
+  if (waiting.hr) loanNotices.push({ tab: 'hr', title: `${waiting.hr} loan request${waiting.hr === 1 ? '' : 's'} for HR approval`, sub: 'Loan Approval · HR Approval', count: waiting.hr });
+  if (waiting.accounts) loanNotices.push({ tab: 'accounts', title: `${waiting.accounts} loan${waiting.accounts === 1 ? '' : 's'} to pay`, sub: 'Loan Approval · Accounts', count: waiting.accounts });
+  renderDocNotices();
+}
+// The bell's loan entries (renderDocNotices puts them above the documents).
+function loanNoticeItems() {
+  return loanNotices.map(notice => {
+    const li = empEl('li');
+    const link = empEl('a', 'doc-bell-item ln-bell-item');
+    link.href = notice.tab === 'mine' ? `#/${LOAN_MY_ROUTE}` : `#/${LOAN_ROUTE}`;
+    link.dataset.lnTab = notice.tab;
+    const icon = empEl('span', 'doc-bell-icon ln-bell-icon');
+    icon.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle></svg>';
+    const text = empEl('span', 'doc-bell-text');
+    text.append(empEl('strong', '', notice.title), empEl('span', '', notice.sub));
+    link.append(icon, text, empEl('span', 'doc-bell-when ln-bell-when', String(notice.count)));
+    li.append(link);
+    return li;
+  });
+}
+
+function initLoanPage() {
+  const page = {
+    page: 'loan',
+    alwaysReset: true,                     // every visit reads the requests afresh
+    isEditing: () => false,
+    reset() {
+      Object.assign(loanState, { mine: null, queue: { manager: null, accounts: null }, creating: false, review: null });
+      lnEmployees = null;                  // employees added meanwhile show in Create a Request
+      closeLnReview();
+      lnEl('mine-list').replaceChildren();
+      lnEl('rows').replaceChildren();
+      lnEl('mine-empty').hidden = true;
+      lnEl('queue-empty').hidden = true;
+      lnEl('mine-body').hidden = true;
+      lnEl('unlinked').hidden = true;
+      const want = loanState.wantTab;
+      loanState.wantTab = null;
+      const mineOnly = String(currentRoute).startsWith(LOAN_MY_ROUTE) && !lnFirstQueue();
+      lnEl('title').textContent = mineOnly ? 'My Loans' : 'Loan Approval';
+      if (lnIsCreateRoute(currentRoute)) {   // Create a Request: the form straight away
+        if (!lnCanCreate()) { lnShowTab('mine', true); return; }
+        openLnCreate();
+        return;
+      }
+      lnShowTab(want || (currentRoute === LOAN_MY_ROUTE ? 'mine' : lnFirstQueue() || 'mine'), true);
+    },
+    firstField: () => lnFocusTarget(),
+  };
+  FORM_PAGES[LOAN_ROUTE] = page;
+  FORM_PAGES[LOAN_MY_ROUTE] = page;
+  FORM_PAGES[`${LOAN_ROUTE}/new`] = page;
+  FORM_PAGES[`${LOAN_MY_ROUTE}/new`] = page;
+  FORM_KEY_HANDLERS.loan = handleLoanKeys;
+  for (const button of document.querySelectorAll('#loan-page [data-ln-tab]')) {
+    button.addEventListener('click', () => {
+      loanState.creating = false;
+      // From Create a Request: back to the list's address, on that tab.
+      if (lnIsCreateRoute(currentRoute)) { loanState.wantTab = button.dataset.lnTab; location.hash = `#/${lnListRoute()}`; return; }
+      lnShowTab(button.dataset.lnTab, true);
+    });
+  }
+  lnEl('new').addEventListener('click', lnStartCreate);
+  lnEl('header-new').addEventListener('click', lnStartCreate);
+  lnEl('f-employee').addEventListener('change', renderLnLimit);
+  lnEl('create-back').addEventListener('click', closeLnCreate);
+  lnEl('form-cancel').addEventListener('click', closeLnCreate);
+  lnEl('form').addEventListener('submit', submitLnCreate);
+  lnEl('form').addEventListener('input', event => {
+    const field = event.target.closest('.ln-field');
+    const error = field?.querySelector('.ln-error');
+    if (error && !error.hidden) { error.hidden = true; field.querySelector('.fp-input')?.classList.remove('is-invalid'); }
+  });
+  lnLinkInstallments(lnEl('f-amount'), lnEl('f-installments'), lnEl('f-installment'));
+  lnEl('search').addEventListener('input', renderLnQueue);
+  lnEl('filters').addEventListener('click', event => {
+    const chip = event.target.closest('.ln-chip');
+    if (!chip || loanState.tab === 'mine') return;
+    loanState.filter[loanState.tab] = chip.dataset.filter;
+    renderLnFilters();
+    renderLnQueue();
+    lnEl('filters').querySelector(`[data-filter="${chip.dataset.filter}"]`)?.focus();
+  });
+  // Review popup
+  const dialog = lnEl('review');
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeLnReview(); });
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) { closeLnReview(); return; }
+    const action = event.target.closest('[data-ln-review]')?.dataset.lnReview;
+    if (action === 'close') closeLnReview(); else if (action === 'main' || action === 'reject') lnAct(action);
+  });
+  for (const id of ['s-amount', 's-installments', 's-month', 's-year']) {
+    lnEl(id).addEventListener('input', () => { lnStepPer(); lnStepLabel(); });
+  }
+  lnEl('step').addEventListener('input', event => {
+    const field = event.target.closest('.ln-field, .ln-agree');
+    const error = field?.classList.contains('ln-agree') ? field.nextElementSibling : field?.querySelector('.ln-error');
+    if (error && !error.hidden) { error.hidden = true; field.querySelector('.fp-input')?.classList.remove('is-invalid'); }
+  });
+  // The header's My Loans, for a sign-in with an employee.
+  byId('header-my-loans').hidden = !lnCanCreate();
+  byId('header-my-loans-divider').hidden = !lnCanCreate();
+  // The bell's loan entries open their tab.
+  byId('doc-bell-list').addEventListener('click', event => {
+    const link = event.target.closest('.ln-bell-item');
+    if (!link) return;
+    loanState.wantTab = link.dataset.lnTab;
+    if (currentPage === 'loan' && location.hash === link.getAttribute('href')) {   // already here: no route change
+      loanState.wantTab = null;
+      loanState.creating = false;
+      loanState.mine = null;
+      loanState.queue = lnEmptyQueues();
+      lnShowTab(link.dataset.lnTab, true);
+    }
+  }, true);
+  loadLoanNotices();
+}
+
 /* =====================================================================
    Access (Employee Management › User Setting): what the signed-in user may open and do.
    api/session.php sends admin, permissions ({ "module/submodule": { view, create, edit, delete } }) and the modules.
@@ -5969,6 +6767,7 @@ function setUserAccess(user) {
   userAccess = {
     admin: user.admin !== false,
     userId: user.id ?? null,
+    employeeId: user.employeeId ?? null,      // the employee this sign-in belongs to (My Loans)
     landing: user.landing || 'dashboard',
     permissions: user.permissions || {},
     modules,
@@ -5992,6 +6791,8 @@ function routePermission(route) {
   if (!match) return null;
   const key = `${match[1]}/${match[2]}`;
   if (!userAccess.keys.has(key)) return null;
+  // Loan Approval opens for the manager (Loan Approval), HR (Loan HR Approval) and Accounts (Loan Payment) alike.
+  if (key === 'employee/loan-approval') return { keys: [key, 'employee/loan-hr', 'employee/loan-payment'], action: 'view' };
   const rest = match[3] || '';
   return { keys: [key], action: rest === 'new' ? 'create' : rest.startsWith('edit') ? 'edit' : 'view' };
 }
@@ -9232,6 +10033,13 @@ async function readZipEntries(buffer) {
   };
 }
 
+// A number cell as Excel shows it (15 digits): the file holds 93.37 as 93.36999999999999, and 96892221356 may be 9.6892221356E10.
+function xlsxNumber(text) {
+  if (!/^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(text) || !/[.e]/i.test(text)) return text;
+  const number = String(Number(Number(text).toPrecision(15)));
+  return /e/i.test(number) ? text : number;
+}
+
 // First worksheet of an .xlsx file. Cell references (B7) place each value in its column, so empty cells keep their gap.
 async function parseXlsx(buffer) {
   const read = await readZipEntries(buffer);
@@ -9248,7 +10056,7 @@ async function parseXlsx(buffer) {
       const raw = c.getElementsByTagName('v')[0]?.textContent ?? '';
       const value = type === 's' ? shared[Number(raw)] ?? ''
         : type === 'inlineStr' ? [...c.getElementsByTagName('t')].map(t => t.textContent).join('')
-        : raw;
+        : !type || type === 'n' ? xlsxNumber(raw) : raw;
       cells[c.getAttribute('r') ? column(c.getAttribute('r')) : index] = value;
     });
     return Array.from(cells, value => value ?? '');
@@ -9367,6 +10175,9 @@ function editDistance(a, b) {
 // Quality: 3 exact, 2 contains, 1 typo; a better match for the same field wins over a weaker one.
 function headerMatcher(columns, noun = '') {
   const exact = new Map();
+  // "VAT %" (the rate) is not "VAT" (Include / Exclude): a heading with a % is one of our own with a % first.
+  const withPercent = text => String(text).toLowerCase().replace(/[^a-z%]/g, '');
+  const percent = new Map(columns.filter(column => String(column.label).includes('%')).map(column => [withPercent(column.label), column]));
   const add = (word, column) => { const key = normalHeader(word); if (key && !exact.has(key)) exact.set(key, column); };
   for (const column of columns) for (const word of [column.key, column.label, ...(column.headers || [])]) add(word, column);
   const code = columns.find(column => column.key === 'code');
@@ -9378,6 +10189,7 @@ function headerMatcher(columns, noun = '') {
   return text => {
     const full = normalHeader(text);
     if (!full) return [undefined, 0];
+    if (percent.has(withPercent(text))) return [percent.get(withPercent(text)), 3];
     for (const candidate of [full, normalHeader(String(text).replace(/\(.*?\)|\[.*?\]/g, ''))]) {
       if (exact.has(candidate)) return [exact.get(candidate), 3];
     }
@@ -9788,7 +10600,7 @@ function splitAddressBlob(text) {
     return true;
   }).join(', ');
   out.address = [...new Set(t.split(/\s*[,;]\s*/).map(part => part.replace(/^[\s\-:.]+|[\s\-:.]+$/g, '').trim())
-    .filter(part => part && /[a-z]/i.test(part)))].join(', ');
+    .filter(part => /[a-z]/i.test(part) || /^\d{1,6}(\s*[/-]\s*\d{1,6})*$/.test(part)))].join(', ');   // "177/1": a building's number
   return out;
 }
 
@@ -9826,8 +10638,10 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
       if (column) { raw[column.key] = phone; extraPhones.add(column.key); } else notes.push(phone);
     }
     // What is left is the address: the P.O Box first, without the country written in it (it has its own field).
-    const parts = blob.address.split(', ').filter(part => !(findCountry(part) && !PLACE_CITIES.has(squash(part))));
-    const where = countryIn(blob.address) || (/sultanate\s*of\s*oman/i.test(source) ? { country: findCountry('Oman'), city: '' } : null);
+    // A part that is only a number ("177/1") is never a country (a calling code).
+    const worded = part => /[a-z]/i.test(part);
+    const parts = blob.address.split(', ').filter(part => part && !(worded(part) && findCountry(part) && !PLACE_CITIES.has(squash(part))));
+    const where = countryIn(blob.address.split(', ').filter(worded).join(', ')) || (/sultanate\s*of\s*oman/i.test(source) ? { country: findCountry('Oman'), city: '' } : null);
     if (where && has('country') && !raw.country) raw.country = where.country.name;
     leftover = [blob.poBox && `P.O. Box ${blob.poBox}`, ...parts].filter(Boolean).join(', ');
     // The address field gets what is left; a list without one keeps it in its notes.
@@ -9863,7 +10677,7 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
   }
   const place = has('address') ? raw.address || '' : leftover;
   const parts = place.split(/\s*[,;\n]\s*|\s+-\s+/).map(part => part.trim()).filter(Boolean);
-  const addressCountry = parts.length > 1 ? findCountry(parts[parts.length - 1]) : null;
+  const addressCountry = parts.length > 1 && /[a-z]/i.test(parts[parts.length - 1]) ? findCountry(parts[parts.length - 1]) : null;
   const fromRest = rest.map(text => countryIn(text)).find(Boolean) || null;
   if (has('country') && !raw.country) {
     country = addressCountry || fromRest?.country || null;
@@ -11809,6 +12623,7 @@ function forgetImportCreated() {
 }
 const createImportUnit = async name => (await apiRequest('api/uoms.php', { method: 'POST', json: { unitName: name } })).id;
 const createImportCustomer = async name => (await apiRequest('api/customers.php', { method: 'POST', json: { customerName: name } })).id;
+const createImportBrand = async name => (await apiRequest('api/brands.php', { method: 'POST', json: { brandName: name } })).id;
 const createImportCategory = async name => (await apiRequest('api/categories.php', { method: 'POST', json: { categoryName: name } })).id;
 // A sub-category is saved on its category: the category's list with the new name added. Without a category
 // it cannot be made (null: a sub-category no category has stays an error).
@@ -12087,12 +12902,13 @@ function sortItemImportRow(raw, looseCells) {
   }
   if (marks.length) raw.__note = marks.join(' · ');
 }
-// Quantity and Selling Price: a number (commas as thousands); '' when blank.
-const readImportNumber = what => value => {
+// Quantity, Buying Rate and Selling Price: a number (commas as thousands), rounded to the decimals the item keeps (a
+// longer one would be refused, and the item with it); '' when blank.
+const readImportNumber = (what, decimals = 3) => value => {
   const text = String(value ?? '').replace(/,/g, '').trim();
   if (!text) return '';
   if (!/^\d*\.?\d+$/.test(text)) throw new Error(`${what} "${value}" is not a number`);
-  return text;
+  return (text.split('.')[1] || '').length > decimals ? String(Number(Number(text).toFixed(decimals))) : text;
 };
 
 const itemList = createMasterList({
@@ -12118,7 +12934,10 @@ const itemList = createMasterList({
     // A unit, category or sub-category that does not exist yet is created (see importCreate).
     const categoryId = await importLookupId('category', row.category, undefined, createImportCategory);
     return {
-      itemName: row.name, status: row.status, comments: row.description, categoryId,
+      itemName: row.name, status: row.status, categoryId,
+      // No field takes the HSN Code: it is kept in the Comments.
+      comments: [row.description, row.hsnCode && `HSN Code: ${row.hsnCode}`].filter(Boolean).join(', '),
+      importBrandId: await importLookupId('brand', row.brand, undefined, createImportBrand),
       subCategoryId: await importLookupId('subcategory', row.subCategory, rows => (categoryId ? rows.filter(sub => sub.categoryId === categoryId) : rows),
         createImportSubCategory(categoryId)),
       uomId: await importLookupId('uom', row.unit, undefined, createImportUnit),
@@ -12143,7 +12962,12 @@ itemList.config.importColumns = itemList.config.columns.flatMap(column => {
       headers: ['qty', 'quantity', 'opening stock', 'opening qty', 'stock qty', 'closing stock', 'closing qty', 'balance qty', 'on hand', 'available stock',
         'available qty', 'available quantity', 'qty available', 'current stock', 'stock', 'qty on hand', 'in stock'] }];
   }
-  if (column.key === 'buyingRate') return [{ ...column, read: readImportNumber('buying rate'), headers: ['buying rate', 'buying price', 'cost price', 'purchase price', 'purchase rate'] }];
+  // The brand goes on the item's first sourcing line (one not in the Brand master yet is created); the HSN Code to Comments.
+  if (column.key === 'subCategory') {
+    return [column, detail({ key: 'brand', label: 'Brand', group: 'Classification', headers: ['brand name', 'make', 'item brand'] }),
+      detail({ key: 'hsnCode', label: 'HSN Code', group: 'Classification', headers: ['hsn', 'hsn no', 'hsn sac', 'hs code'] })];
+  }
+  if (column.key === 'buyingRate') return [{ ...column, read: readImportNumber('buying rate', 4), headers: ['buying rate', 'buying price', 'cost price', 'purchase price', 'purchase rate'] }];
   if (column.key === 'sellingPrice') {
     return [{ ...column, read: readImportNumber('selling price'),
       headers: ['selling price', 'sale price', 'sales price', 'selling rate', 'sale rate', 'unit price', 'price', 'rate', 'mrp', 'sp'] }];
@@ -18452,7 +19276,7 @@ function purchaseList(spec) {
     async toPayload(group) {
       const items = [];
       for (const line of group.lines) items.push({ ...await importItemLine(line), ...await spec.importLine(line) });
-      return { ...await spec.importHeader(group), remarks: group.remarks, items };
+      return { ...await spec.importHeader(group), remarks: spec.importRemarks ? spec.importRemarks(group) : group.remarks, items };
     },
   });
 }
@@ -18652,7 +19476,7 @@ function salesList(cfg) {
       ...cfg.details,
     ],
     fromApi: r => ({ ...r, reference: cfg.reference(r) || '', grandTotal: pbAmount(r.grandTotal), ...cfg.fromApi?.(r) }),
-    importHint: cfg.importHint,
+    importHint: cfg.importHint, importRemarks: cfg.importRemarks,
     importColumns: cfg.importFields ? [...cfg.importFields, ...priced] : [
       { key: 'date', label: 'Date', headers: ['document date', cfg.dateHeader], read: readSheetDate('Date') },
       { key: 'customer', label: 'Customer', headers: ['customer name', 'buyer', 'client'] },
@@ -18665,7 +19489,7 @@ function salesList(cfg) {
       // The document's own discount and delivery charge (amounts), apart from each line's Disc %.
       { key: 'discountAmount', label: 'Discount Amount', headers: ['discount value', 'disc amount'], read: readSheetNumber('Discount amount') },
       { key: 'shipping', label: 'Delivery Charge', headers: ['delivery charges', 'shipping', 'freight', 'shipping charge'], read: readSheetNumber('Delivery charge') },
-      ...priced],
+      ...(cfg.importExtra || []), ...priced],
     importSamples: cfg.importSamples || [
       { docNo: '1', date: '2026-11-10', customer: 'GULF BUILDERS GROUP', salesman: 'ADMIN', vatMode: 'Exclude', itemName: 'GATE VALVE 2"', deliveryTerm: '2-3 DAYS', quantity: '10', unit: 'Pieces', price: '12.500', vatRate: '5' },
       { docNo: '1', itemName: 'PTFE TAPE', quantity: '25', unit: 'Pieces', price: '0.350', vatRate: '5' },
@@ -18676,14 +19500,67 @@ function salesList(cfg) {
       // Reference No: a sales order keeps it as its Customer PO No. (it has no reference of its own).
       salesman: g.salesman || signedInName.toUpperCase(), ...(cfg.key === 'so' ? { customerPo: g.referenceNo } : { referenceNo: g.referenceNo }),
       deliveryLocation: g.deliveryLocation, vatMode: g.vatMode || 'exclude',
-      discountAmount: g.discountAmount || '0', shipping: g.shipping || '0',
+      discountAmount: g.discountAmount || '0', shipping: g.shipping || '0', ...await cfg.importExtraHeader?.(g),
     })),
     importLine: cfg.importLine || (line => ({ deliveryTerm: line.deliveryTerm || '', quantity: line.quantity || '1', price: line.price || '0',
       vatRate: line.vatRate || '5', discountPct: line.discountPct || '0' })),
   });
 }
 
+/* Quotation import: the form's other fields. Payment Terms is one of the form's As usual / Cash / Credit: "Net 30",
+   "30 Days Credit" is Credit with 30 Credit Days; any other wording ("50% ADVANCE") is kept in the Remarks. */
+const QT_CERTIFICATIONS = ['N/A', 'Pressure Test', 'COC Certificate', 'MTC Certificate', 'TPI Certificate'];   // as PB_CERTIFICATIONS on the server
+function qtImportTerms(g) {
+  const text = String(g.paymentMode || '').trim(), key = squash(text);
+  const daysIn = value => /(?<![\d.])(\d{1,4})(?![\d.%])/.exec(String(value || ''))?.[1] || '';
+  if (!key) return daysIn(g.creditPeriod) ? { paymentMode: 'Credit', days: daysIn(g.creditPeriod) } : { paymentMode: '', days: '' };
+  if (['cash', 'cod', 'cashondelivery', 'cashpayment'].includes(key)) return { paymentMode: 'Cash', days: '' };
+  if (['asusual', 'asagreed', 'usual'].includes(key)) return { paymentMode: 'As usual', days: '' };
+  if (/^credit$/i.test(text) || /^(net\s*)?\d{1,4}\s*(days?)?(\s*(net|credit))?(\s*days?)?$/i.test(text) || /^credit\W*\d{1,4}\s*(days?)?$/i.test(text)) {
+    return { paymentMode: 'Credit', days: daysIn(text) || daysIn(g.creditPeriod) };
+  }
+  return { paymentMode: '', days: '', other: text };
+}
+// Certifications the form has, and the ones it does not (kept in the Remarks).
+function qtImportCertifications(g) {
+  const parts = String(g.certifications || '').split(/\s*[,;/|]\s*(?!A\b)|\s+(?:and|&)\s+/i).map(part => part.trim()).filter(Boolean);
+  const known = part => QT_CERTIFICATIONS.find(name => squash(name) === squash(part) || squash(name) === squash(`${part} Certificate`));
+  return { picked: [...new Set(parts.map(known).filter(Boolean))], other: parts.filter(part => !known(part)) };
+}
+
 const qtList = salesList({
+  importExtra: [
+    { key: 'contactName', label: 'Contact Person', headers: ['contact person name', 'contact name', 'attention', 'attn', 'kind attention', 'kind attn'] },
+    { key: 'contactNumber', label: 'Contact Number', headers: PHONE_HEADERS.filter(header => header !== 'contact number') },
+    { key: 'currency', label: 'Currency', headers: ['currency code', 'curr'], read: value => findCurrency(value) || '' },   // else the customer's
+    { key: 'paymentMode', label: 'Payment Terms', headers: ['payment', 'payment term', 'payment mode', 'mode of payment', 'terms of payment', 'mode terms of payment'] },
+    { key: 'creditPeriod', label: 'Credit Period', headers: ['credit days', 'payment days'] },
+    { key: 'offerValidity', label: 'Offer Validity', headers: ['validity', 'offer valid', 'quotation validity', 'quote validity'],
+      read: value => (/^\d{1,4}$/.test(value) ? `${value} Days` : /^\d{1,4}\s*days?$/i.test(value) ? `${parseInt(value, 10)} Days` : value) },
+    { key: 'certifications', label: 'Certification Required', headers: ['certification', 'certifications', 'certificate', 'certificates'] },
+    { key: 'loyaltyMemberId', label: 'Loyalty Member ID', headers: ['loyalty id', 'loyalty member', 'loyalty no'] },
+  ],
+  async importExtraHeader(g) {
+    const { paymentMode, days } = qtImportTerms(g);
+    const extra = { currency: g.currency || '', paymentMode, creditPeriod: paymentMode === 'Credit' && days ? `${days} Days` : '',
+      offerValidity: (g.offerValidity || '').slice(0, 40), certifications: qtImportCertifications(g).picked,
+      loyaltyMemberId: (g.loyaltyMemberId || '').slice(0, 40), contactName: (g.contactName || '').slice(0, 100), contactNumber: (g.contactNumber || '').slice(0, 40) };
+    // No contact in the sheet: the customer's, as picking the customer on the form does.
+    if (!extra.contactName && !extra.contactNumber) {
+      const id = await importLookupId('customer', g.customer, undefined, createImportCustomer);
+      const customer = Number.isInteger(id) ? await pbCustomer(id).catch(() => null) : null;
+      const contacts = (customer?.contacts || []).filter(contact => contact.name);
+      if (contacts.length === 1) Object.assign(extra, { contactName: contacts[0].name, contactNumber: salesCustomerPhone(contacts[0].number, customer) });
+      else if (!contacts.length && customer?.phone) extra.contactNumber = salesCustomerPhone(customer.phone, customer);
+    }
+    return extra;
+  },
+  importRemarks(g) {
+    const { other } = qtImportTerms(g), certificates = qtImportCertifications(g).other;
+    const long = (label, text, max) => (String(text || '').length > max ? `${label}: ${text}` : '');
+    return [g.remarks, other && `Payment Terms: ${other}`, certificates.length && `Certification Required: ${certificates.join(', ')}`,
+      long('Offer Validity', g.offerValidity, 40), long('Contact Person', g.contactName, 100), long('Contact Number', g.contactNumber, 40)].filter(Boolean).join('\n');
+  },
   key: 'qt', route: 'trade/quotation', noun: 'Quotation', nouns: 'Quotations', api: 'api/quotations.php', form: qtForm, lookups: ['quotation'],
   idLabel: 'Quotation ID', referenceLabel: 'Ref Num', reference: r => r.referenceNo, dateKey: 'quotationDate', dateHeader: 'quotation date',
   details: [detail({ key: 'offerValidity', label: 'Offer Validity', group: 'Document' }),
@@ -21288,6 +22165,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initEmployeesPage();
   initDocCenterPage();
   initDocBell();
+  initLoanPage();
   userForm.init();
   initUserSettingPage();
   initNoAccessPage();

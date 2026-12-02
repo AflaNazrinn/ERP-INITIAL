@@ -73,7 +73,9 @@ const PERMISSION_MODULES = [
         ['key' => 'employee', 'name' => 'Employee'],
         ['key' => 'document', 'name' => 'Document'],
         ['key' => 'leave-approval', 'name' => 'Leave Approval'],
-        ['key' => 'loan-approval', 'name' => 'Loan Approval'],
+        ['key' => 'loan-approval', 'name' => 'Loan Approval'],        // the manager's step (edit: approve, change, reject)
+        ['key' => 'loan-hr', 'name' => 'Loan HR Approval'],           // HR's step, after the manager (edit: approve, change, reject)
+        ['key' => 'loan-payment', 'name' => 'Loan Payment (Accounts)'],   // Accounts' step (edit: change the terms, pay, reject)
     ]],
 ];
 
@@ -117,6 +119,8 @@ const PERMISSION_ENDPOINTS = [
     'employees'             => 'employee/employee',
     'employee-files'        => 'employee/employee',
     'documents'             => 'employee/document',   // Document Storage Center: company docs, employees' docs (read)
+    // 'loans' (Loan Approval, My Loans) is not here: every employee asks for their own loans, so src/loans.php checks
+    // each step itself (Loan Approval's edit for the manager, Loan Payment's edit for Accounts).
 ];
 
 /* Endpoints that hold uploaded files: adding or removing one changes the record (create or edit). */
