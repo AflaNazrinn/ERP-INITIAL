@@ -25,28 +25,28 @@
       <h1 class="brand-name">Growth Engine</h1>
     </div>
     <div class="header-actions">
-      <!-- Documents expiring within 10 days (Document Storage Center): a bell with their number, opening the list. Shown to
-           whoever may open the documents (Employee Management › Document). -->
-      <div class="doc-bell-wrap">
-        <button type="button" id="doc-bell" class="doc-bell" aria-haspopup="true" aria-expanded="false" aria-controls="doc-bell-panel" title="Documents expiring soon" hidden>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
-          <span id="doc-bell-count" class="doc-bell-count" hidden></span>
-        </button>
-        <div id="doc-bell-panel" class="doc-bell-panel" role="region" aria-labelledby="doc-bell-title" hidden>
-          <div class="doc-bell-head">
-            <strong id="doc-bell-title">Documents expiring soon</strong>
-            <span id="doc-bell-sub"></span>
-          </div>
-          <ul id="doc-bell-list" class="doc-bell-list"></ul>
-          <a id="doc-bell-all" class="doc-bell-foot" href="#/employee/document">Open Document Storage Center</a>
-        </div>
-      </div>
+      <!-- The signed-in user's name. -->
+      <span class="header-me" title="Signed in">
+        <span id="header-user" class="header-user"></span>
+      </span>
+      <span class="header-divider" aria-hidden="true"></span>
       <!-- Opens the Quick Menu (also Ctrl + D). -->
       <button type="button" id="header-quick-menu" class="quick-menu-btn" aria-haspopup="dialog" aria-keyshortcuts="Control+D" title="Quick Menu (Ctrl + D)">
         <span class="quick-menu-label">Quick Menu</span>
-        <span class="quick-menu-keys" aria-hidden="true"><kbd>Ctrl</kbd><kbd>D</kbd></span>
       </button>
-      <span id="header-user" class="header-user" title="Signed in"></span>
+      <span class="header-divider" aria-hidden="true"></span>
+      <!-- Notifications: a bell with their number, opening the list. Today: documents expiring within 10 days (Document
+           Storage Center), for whoever may open the documents; other kinds can be added to the same list. -->
+      <div class="doc-bell-wrap">
+        <button type="button" id="doc-bell" class="doc-bell" aria-haspopup="true" aria-expanded="false" aria-controls="doc-bell-panel" title="Notifications">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+          <span id="doc-bell-count" class="doc-bell-count" hidden></span>
+        </button>
+        <div id="doc-bell-panel" class="doc-bell-panel" role="region" aria-labelledby="doc-bell-title" tabindex="-1" hidden>
+          <div class="doc-bell-head"><strong id="doc-bell-title">Notifications</strong></div>
+          <ul id="doc-bell-list" class="doc-bell-list"></ul>
+        </div>
+      </div>
       <button type="button" id="sign-out" class="range-btn sign-out-btn">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="m16 17 5-5-5-5"></path><path d="M21 12H9"></path></svg>
         <span>Sign out</span>
@@ -1694,15 +1694,6 @@
       </div>
     </div>
     <div class="dc-tools">
-      <div class="fp-keys emp-keys" aria-label="Keyboard shortcuts">
-        <span class="fp-key"><kbd>C</kbd> Company</span>
-        <span class="fp-key"><kbd>E</kbd> Employees</span>
-        <span class="fp-key"><kbd>O</kbd> Other</span>
-        <span class="fp-key"><kbd>/</kbd> Search</span>
-        <span class="fp-key" id="dc-key-upload"><kbd>U</kbd> Upload</span>
-        <span class="fp-key" id="dc-key-add" hidden><kbd>A</kbd> Add</span>
-        <span class="fp-key"><kbd>Esc</kbd> Back</span>
-      </div>
       <div class="dc-tabs" role="tablist" aria-label="Documents">
         <button type="button" id="dc-tab-company" class="dc-tab" role="tab" data-dc-tab="company" aria-controls="dc-company" aria-selected="false" aria-keyshortcuts="C">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"></rect><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"></path></svg>

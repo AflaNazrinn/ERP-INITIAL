@@ -4576,3 +4576,37 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* Dashboard: the Expired Documents tile turns red when any have expired */
 .kpi-card.is-alert .kpi-value { color: var(--danger); }
+
+/* Dashboard header, right side: one rounded bar holding Quick Menu │ the signed-in user │ the documents bell and
+   Sign out. The items inside have no borders of their own (a soft highlight on hover), so the row reads as one
+   clean control instead of separate boxes. */
+.header-actions {
+  flex-wrap: nowrap; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+}
+.header-actions > .quick-menu-btn,
+.header-actions .doc-bell,
+.header-actions > .sign-out-btn {
+  height: 36px; min-height: 36px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; transform: none;
+}
+.header-actions > .quick-menu-btn { padding: 0 12px; font-size: 13px; }
+.header-actions > .quick-menu-btn:hover,
+.header-actions .doc-bell:hover { transform: none; box-shadow: none; background: var(--surface-muted); }
+.header-actions > .quick-menu-btn .quick-menu-keys kbd { background: var(--surface-muted); }
+.header-divider { width: 1px; height: 20px; margin: 0 6px; background: var(--line); flex: none; }
+.header-me { display: inline-flex; align-items: center; height: 36px; padding: 0 10px; min-width: 0; }
+.header-me .header-user { font-size: 13px; font-weight: 700; color: var(--ink-800); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-bell-wrap:has(> .doc-bell[hidden]) { display: none; }
+.header-actions .doc-bell { width: 36px; color: var(--ink-600); }
+.header-actions .doc-bell.has-alerts { color: #b45309; background: transparent; }
+.header-actions .doc-bell.has-alerts:hover { background: #fffbeb; }
+.header-actions .doc-bell-count { top: 1px; right: 0; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10px; line-height: 13px; }
+.header-actions > .sign-out-btn { gap: 7px; padding: 0 12px; font-size: 13px; font-weight: 600; color: var(--ink-600); }
+.header-actions > .sign-out-btn:hover { color: var(--danger); background: var(--danger-soft); }
+.header-actions > .quick-menu-btn:focus-visible, .header-actions .doc-bell:focus-visible, .header-actions > .sign-out-btn:focus-visible { box-shadow: var(--focus-ring); }
+@media (max-width: 699px) {
+  .header-actions { flex-wrap: wrap; }
+  .header-divider, .header-me { display: none; }
+}
+
+.doc-bell-panel:focus { outline: none; }
+.doc-bell-panel .doc-bell-empty { padding: 26px 12px; }

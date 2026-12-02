@@ -5030,8 +5030,6 @@ function dcShowTab(tab, focus = false) {
   for (const kind of DC_FILE_TABS) dcEl(kind).hidden = tab !== kind;
   dcEl('employees').hidden = tab !== 'employees' || Boolean(docCenter.employee);
   dcEl('employee').hidden = tab !== 'employees' || !docCenter.employee;
-  dcEl('key-upload').hidden = !dcIsFileTab(tab) || !canDo(DOC_CENTER_ROUTE, 'create');
-  dcEl('key-add').hidden = tab !== 'employees' || !docCenter.employee || !canDo(DOC_CENTER_ROUTE, 'create');
   if (dcIsFileTab(tab) && !docCenter.files[tab].loaded) loadDcFiles(tab, focus);
   else if (tab === 'employees' && !docCenter.employeesLoaded) loadDcEmployees(focus);
   else if (focus) dcFocusTarget().focus();
@@ -5488,31 +5486,30 @@ function handleDocCenterKeys(event) {
 }
 
 
-/* ---------- Dashboard bell: documents expiring soon ----------
-   The header's bell (for whoever may open Employee Management › Document) shows how many Company / Other Docs expire
-   within the next 10 days; it opens their list (soonest first), and an entry opens its tab on the Document Storage
-   Center, searched for it. Once a session, a notice says so too. Esc or a click elsewhere closes the list. */
+/* ---------- Dashboard bell: Notifications ----------
+   The header's bell shows how many notifications there are and opens their list. Today they are the Company / Other
+   Docs expiring within the next 10 days (for whoever may open Employee Management › Document), soonest first; an
+   entry opens its tab on the Document Storage Center, searched for it. Other kinds can be added to the same list.
+   Once a session, a notice says so too. Esc or a click elsewhere closes the list. */
 const docNotices = { soon: [], expired: 0, days: DC_NOTICE_DAYS, seq: 0 };
 async function loadDocNotices() {
   const bell = byId('doc-bell');
   if (!bell) return;
-  if (!canDo(DOC_CENTER_ROUTE, 'view')) { bell.hidden = true; return; }
   const seq = ++docNotices.seq;
-  let data;
-  try {
-    data = await apiRequest(`${DC_API}?expiring=1`);
-  } catch {
-    return;                                              // e.g. the documents tables are not there yet: no bell
+  let data = { soon: [] };                               // no Document permission: no document notifications
+  if (canDo(DOC_CENTER_ROUTE, 'view')) {
+    try {
+      data = await apiRequest(`${DC_API}?expiring=1`);
+    } catch { /* e.g. the documents tables are not there yet: none */ }
   }
   if (seq !== docNotices.seq) return;
   Object.assign(docNotices, { soon: data.soon || [], expired: data.expired || 0, days: data.days || DC_NOTICE_DAYS });
-  bell.hidden = false;
   renderDocNotices();
   const count = docNotices.soon.length;
   const seen = `docNoticeShown:${pageCompany || ''}`;
   if (count && !sessionStorage.getItem(seen)) {
     sessionStorage.setItem(seen, '1');
-    showToast('Documents expiring soon', `${count} document${count === 1 ? '' : 's'} expire${count === 1 ? 's' : ''} within ${docNotices.days} days. The bell at the top lists them.`);
+    showToast('Documents expiring soon', `${count} document${count === 1 ? '' : 's'} expire${count === 1 ? 's' : ''} within ${docNotices.days} days. See Notifications (the bell) at the top.`);
   }
 }
 function renderDocNotices() {
@@ -5521,12 +5518,10 @@ function renderDocNotices() {
   bell.classList.toggle('has-alerts', count > 0);
   byId('doc-bell-count').hidden = count === 0;
   byId('doc-bell-count').textContent = count > 99 ? '99+' : String(count);
-  bell.setAttribute('aria-label', count ? `${count} document${count === 1 ? '' : 's'} expiring soon` : 'No documents expiring soon');
-  bell.title = bell.getAttribute('aria-label');
-  byId('doc-bell-sub').textContent = `Within the next ${docNotices.days} days`
-    + (docNotices.expired ? ` · ${docNotices.expired} already expired` : '');
+  bell.setAttribute('aria-label', count ? `Notifications: ${count}` : 'Notifications');
+  bell.title = 'Notifications';
   const list = byId('doc-bell-list');
-  if (!count) { list.replaceChildren(empEl('li', 'doc-bell-empty', `No documents expire in the next ${docNotices.days} days.`)); return; }
+  if (!count) { list.replaceChildren(empEl('li', 'doc-bell-empty', 'No notifications')); return; }
   list.replaceChildren(...docNotices.soon.map(doc => {
     const li = empEl('li');
     const link = empEl('a', 'doc-bell-item');
@@ -5537,7 +5532,7 @@ function renderDocNotices() {
     const icon = empEl('span', `doc-bell-icon${today ? ' is-today' : ''}`);
     icon.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path></svg>';
     const text = empEl('span', 'doc-bell-text');
-    text.append(empEl('strong', '', doc.name), empEl('span', '', `${DC_TAB_TITLE[doc.category] || 'Company'} Docs · ${empDate(doc.expiryDate, { day: '2-digit', month: 'short', year: 'numeric' })}`));
+    text.append(empEl('strong', '', doc.name), empEl('span', '', `Document expiring · ${empDate(doc.expiryDate, { day: '2-digit', month: 'short', year: 'numeric' })}`));
     const when = empEl('span', `doc-bell-when${today ? ' is-today' : ''}`, today ? 'Today' : `${doc.days} day${doc.days === 1 ? '' : 's'}`);
     link.append(icon, text, when);
     li.append(link);
@@ -5547,7 +5542,7 @@ function renderDocNotices() {
 function toggleDocBell(open = byId('doc-bell-panel').hidden) {
   byId('doc-bell-panel').hidden = !open;
   byId('doc-bell').setAttribute('aria-expanded', String(open));
-  if (open) (byId('doc-bell-list').querySelector('a') || byId('doc-bell-all')).focus();
+  if (open) (byId('doc-bell-list').querySelector('a') || byId('doc-bell-panel')).focus();
 }
 function initDocBell() {
   byId('doc-bell').addEventListener('click', () => toggleDocBell());
@@ -5559,7 +5554,6 @@ function initDocBell() {
     docCenter.findName = link.dataset.name;
     toggleDocBell(false);
   });
-  byId('doc-bell-all').addEventListener('click', () => toggleDocBell(false));
   document.addEventListener('click', event => { if (!byId('doc-bell-panel').hidden && !event.target.closest('.doc-bell-wrap')) toggleDocBell(false); });
   // Esc closes the list first (before the page's own keys); ↑ ↓ move along it.
   document.addEventListener('keydown', event => {
