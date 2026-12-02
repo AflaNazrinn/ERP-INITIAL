@@ -1686,8 +1686,8 @@
 
 <!-- DOCUMENT STORAGE CENTER  (#/employee/document · Employee Management › Document). Three tabs:
      Employee Docs  every employee as a card with the number of documents on their record; a card opens that employee's
-                    documents (View / Download / Delete) and Add documents (the popup below): both on the employee's
-                    record, so Employee › Edit and the profile show the same documents.
+                    documents (View / Download / Delete) and Add documents (Store Doc: name, file, expiry date, remarks):
+                    both on the employee's record, so Employee › Edit and the profile show the same documents.
      Company Docs   the company's own files: Upload documents (or drop files on the list) and the list (View / Download / Delete).
      Other Docs     any other files, kept apart from the company's: the same Upload and list. -->
 <section id="doc-center-page" class="form-page form-page-auto emp-theme" aria-labelledby="dc-title" hidden>
@@ -1750,7 +1750,7 @@
     </div>
     <div class="dc-table-wrap">
       <table class="dc-table">
-        <thead><tr><th class="dc-col-no">#</th><th>Document</th><th>Type</th><th>Size</th><th>Uploaded On</th><th class="dc-col-act">Actions</th></tr></thead>
+        <thead><tr><th class="dc-col-no">#</th><th>Document</th><th>Expiry</th><th>Remarks</th><th>Uploaded On</th><th class="dc-col-act">Actions</th></tr></thead>
         <tbody id="dc-employee-rows"></tbody>
       </table>
     </div>
@@ -1989,6 +1989,215 @@
       </table>
     </div>
     <div id="ln-queue-empty" class="emp-empty" hidden></div>
+  </div>
+</section>
+
+<!-- LEAVE REQUEST  (#/employee/leave-request · Employee Management › Leave Request): the signed-in employee's own leave
+     (api/my-leaves.php, the mobile app's endpoint too). The list: the requests they raised as cards (View Details: the
+     whole request, Cancel while Pending); Create a Request opens the form (Leave Category, Single Day with its Day Portion
+     or Multiple Days, Reason / Remarks). Every login linked to an employee has it; for staff it is all of Employee
+     Management. -->
+<section id="leave-request-page" class="form-page form-page-auto emp-theme" aria-labelledby="lr-title" hidden>
+  <header class="emp-head dc-head">
+    <div class="emp-brand">
+      <div class="emp-brand-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18M12 14v4M10 16h4"></path></svg></div>
+      <div>
+        <p class="emp-kicker">Employee Management</p>
+        <h1 id="lr-title" class="emp-title">Leave Request</h1>
+        <p class="emp-subtitle">Leave requests: employee → manager → HR (an admin can approve directly)</p>
+      </div>
+    </div>
+    <!-- Create a Request, and the tabs: My Requests; Manager, HR and Admin Approval (the requests waiting at that stage,
+         with how many wait for this user's decision; without the stage's permission the tab says so). The form view
+         keeps only the tabs. -->
+    <div class="lr-head-actions">
+      <button type="button" id="lr-head-create" class="lr-primary" aria-keyshortcuts="N">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+        <span>Create a Request</span>
+      </button>
+      <div class="lr-tabs" role="tablist" aria-label="Leave requests">
+        <button type="button" class="lr-tab" role="tab" id="lr-tab-mine" data-tab="mine" aria-selected="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
+          <span>My Requests</span>
+        </button>
+        <button type="button" class="lr-tab" role="tab" id="lr-tab-manager" data-tab="manager" aria-selected="false" tabindex="-1">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="m9 12 2 2 4-4"></path></svg>
+          <span>Manager Approval</span>
+          <span class="lr-tab-count" id="lr-count-manager" hidden></span>
+        </button>
+        <button type="button" class="lr-tab" role="tab" id="lr-tab-hr" data-tab="hr" aria-selected="false" tabindex="-1">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"></circle><path d="M2 21a7 7 0 0 1 14 0"></path><path d="m16 11 2 2 4-4"></path></svg>
+          <span>HR Approval</span>
+          <span class="lr-tab-count" id="lr-count-hr" hidden></span>
+        </button>
+        <button type="button" class="lr-tab" role="tab" id="lr-tab-admin" data-tab="admin" aria-selected="false" tabindex="-1">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+          <span>Admin Approval</span>
+          <span class="lr-tab-count" id="lr-count-admin" hidden></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div id="lr-unlinked" class="emp-empty lr-unlinked" hidden></div>
+
+  <!-- The requests -->
+  <div id="lr-list-view" class="lr-view">
+    <div class="lr-bar">
+      <div>
+        <h2 class="lr-heading">Requests You Raised</h2>
+        <p class="lr-sub">Leave you applied for. Create a Request applies for new leave.</p>
+      </div>
+    </div>
+    <div id="lr-cards" class="lr-cards"></div>
+    <div id="lr-empty" class="emp-empty" hidden>You have not applied for leave yet. Create a Request applies for leave.</div>
+  </div>
+
+  <!-- Manager / HR / Admin Approval: the requests waiting at that stage, oldest first; Approve / Reject on those this
+       user may decide. -->
+  <div id="lr-approval-view" class="lr-view" hidden>
+    <div class="lr-bar">
+      <div>
+        <h2 class="lr-heading" id="lr-approval-title">Manager Approval</h2>
+        <p class="lr-sub" id="lr-approval-sub"></p>
+      </div>
+    </div>
+    <div id="lr-approval-cards" class="lr-cards"></div>
+    <div id="lr-approval-empty" class="emp-empty" hidden>No leave requests are waiting for approval.</div>
+  </div>
+
+  <!-- Create a Request -->
+  <div id="lr-form-view" class="lr-view" hidden>
+    <div class="lr-bar">
+      <div>
+        <h2 class="lr-heading">Create a Request</h2>
+        <p class="lr-sub">Submit a new leave request for approval.</p>
+      </div>
+      <button type="button" id="lr-back" class="lr-plain">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back to List</span>
+      </button>
+    </div>
+    <form id="lr-form" class="lr-form" novalidate>
+      <div class="lr-field">
+        <label class="lr-label" for="lr-type">Leave Category <span aria-hidden="true">*</span></label>
+        <select id="lr-type" class="fp-input" required>
+          <option value="">-- Select Category --</option>
+          <option value="Annual">Annual leave</option>
+          <option value="Casual">Casual leave</option>
+          <option value="Sick">Sick leave</option>
+          <option value="Maternity">Maternity leave</option>
+          <option value="Paternity">Paternity leave</option>
+          <option value="Official Duty">Official Duty</option>
+          <option value="Unpaid">Unpaid leave</option>
+        </select>
+        <p class="lr-error" id="lr-type-error" hidden></p>
+      </div>
+      <div class="lr-field">
+        <span class="lr-label" id="lr-duration-label">Leave Duration</span>
+        <div class="lr-segment" role="radiogroup" aria-labelledby="lr-duration-label">
+          <button type="button" class="lr-seg" role="radio" data-duration="single" aria-checked="true">Single Day</button>
+          <button type="button" class="lr-seg" role="radio" data-duration="multiple" aria-checked="false" tabindex="-1">Multiple Days</button>
+        </div>
+      </div>
+      <div class="lr-row" id="lr-single">
+        <div class="lr-field">
+          <label class="lr-label" for="lr-date">Date <span aria-hidden="true">*</span></label>
+          <input id="lr-date" class="fp-input" type="date" required>
+          <p class="lr-error" id="lr-date-error" hidden></p>
+        </div>
+        <div class="lr-field">
+          <label class="lr-label" for="lr-portion">Day Portion</label>
+          <select id="lr-portion" class="fp-input">
+            <option>Full Day</option>
+            <option>First Half</option>
+            <option>Second Half</option>
+          </select>
+          <p class="lr-error" id="lr-portion-error" hidden></p>
+        </div>
+      </div>
+      <div class="lr-row" id="lr-multiple" hidden>
+        <div class="lr-field">
+          <label class="lr-label" for="lr-from">From <span aria-hidden="true">*</span></label>
+          <input id="lr-from" class="fp-input" type="date" required>
+          <p class="lr-error" id="lr-from-error" hidden></p>
+        </div>
+        <div class="lr-field">
+          <label class="lr-label" for="lr-to">To <span aria-hidden="true">*</span></label>
+          <input id="lr-to" class="fp-input" type="date" required>
+          <p class="lr-error" id="lr-to-error" hidden></p>
+        </div>
+      </div>
+      <p class="lr-days" id="lr-days" aria-live="polite"></p>
+      <div class="lr-field">
+        <label class="lr-label" for="lr-reason">Reason / Remarks</label>
+        <textarea id="lr-reason" class="fp-input fp-textarea" rows="4" maxlength="2000" placeholder="Describe the reason for your leave request..."></textarea>
+      </div>
+      <div class="lr-actions">
+        <button type="button" id="lr-cancel" class="lr-plain">Cancel</button>
+        <button type="submit" id="lr-submit" class="lr-primary">Submit Leave Request</button>
+      </div>
+    </form>
+  </div>
+</section>
+
+<!-- Leave Request › View Details: one request in full; Cancel Request (one's own, while Pending) or Approve / Reject
+     (Manager Approval). -->
+<dialog id="lr-details" class="emp-profile emp-theme lr-details" aria-labelledby="lr-details-title">
+  <div class="dc-store-head">
+    <div>
+      <p class="lr-card-code" id="lr-details-code"></p>
+      <h2 id="lr-details-title" class="dc-who-name"></h2>
+    </div>
+    <button type="button" class="emp-icon-btn" data-lr-details="close" aria-label="Close">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+    </button>
+  </div>
+  <dl id="lr-details-body" class="lr-details-grid"></dl>
+  <div class="lr-actions lr-details-actions">
+    <button type="button" class="lr-plain" data-lr-details="close">Close</button>
+    <button type="button" id="lr-details-cancel" class="lr-danger" hidden>Cancel Request</button>
+    <button type="button" id="lr-details-reject" class="lr-reject" data-decide="reject" hidden>Reject</button>
+    <button type="button" id="lr-details-approve" class="lr-primary" data-decide="approve" hidden>Approve</button>
+  </div>
+</dialog>
+
+<!-- LEAVE APPROVAL  (#/employee/leave-approval · Employee Management › Leave Approval): every employee as a card
+     (search by name, team, role or ID); a card opens that employee's leave page (built when its design comes). -->
+<section id="leave-page" class="form-page form-page-auto emp-theme" aria-labelledby="lv-title" hidden>
+  <header class="emp-head dc-head">
+    <div class="emp-brand">
+      <div class="emp-brand-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"></path></svg></div>
+      <div>
+        <p class="emp-kicker">Employee Management</p>
+        <h1 id="lv-title" class="emp-title">Leave Approval</h1>
+        <p class="emp-subtitle">Approve or reject the employees' leave requests</p>
+      </div>
+    </div>
+  </header>
+
+  <!-- The employees -->
+  <div id="lv-employees" class="dc-panel">
+    <div class="dc-bar">
+      <h2 class="dc-heading">Select Employee <span id="lv-count" class="dc-count"></span></h2>
+      <label class="emp-search dc-search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="lv-search" type="search" placeholder="Search name, team, role or ID" autocomplete="off" aria-label="Search employees" aria-keyshortcuts="/">
+      </label>
+    </div>
+    <div id="lv-grid" class="dc-grid"></div>
+    <div id="lv-empty" class="emp-empty" hidden></div>
+  </div>
+
+  <!-- One employee's leave page -->
+  <div id="lv-employee" class="dc-panel" hidden>
+    <div class="dc-who">
+      <button type="button" id="lv-back" class="emp-btn emp-btn-plain">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>All employees</span>
+      </button>
+    </div>
+    <div id="lv-employee-body" class="lv-body"></div>
   </div>
 </section>
 
@@ -2356,7 +2565,7 @@
             </div>
             <div class="fp-field fp-span-3">
               <label class="fp-label" for="user-role">Role</label>
-              <select id="user-role" class="fp-input fp-select" title="Staff open on their module cards (no dashboard); managers open on the dashboard"><option value="staff" selected>Staff</option><option value="manager">Manager</option></select>
+              <select id="user-role" class="fp-input fp-select" title="Staff open on their module cards (no dashboard); Manager, HR and Accounts open on the dashboard; Admin has full access to everything"><option value="staff" selected>Staff</option><option value="manager">Manager</option><option value="hr">HR</option><option value="accounts">Accounts</option><option value="admin">Admin</option></select>
             </div>
           </div>
         </section>
@@ -2369,7 +2578,8 @@
             </div>
             <span class="us-count"><strong id="user-perm-count">0</strong> of <span id="user-perm-total">0</span> modules allowed</span>
           </div>
-          <div class="us-table-wrap">
+          <p id="user-perms-admin" class="us-admin-note" hidden>Admin: full access to every module and every action, including User Setting and Admin Approval. No ticks are needed.</p>
+          <div class="us-table-wrap" id="user-perms-table">
             <table class="us-table">
               <thead>
                 <tr>
@@ -8544,12 +8754,19 @@
         <kbd class="qm-kbd">E</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <!-- Leave Approval: its page is not built yet (the route shows "Not built yet"). Loan Approval: #loan-page. -->
+      <!-- Loan Approval: #loan-page (Manager, HR and Accounts approval; Create a Request). -->
       <h3 class="qm-section">Document</h3>
       <a class="qm-item qm-item-sm" href="#/employee/document" data-key="d" aria-keyshortcuts="D">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">D</span>ocument</span><span class="qm-desc">Employee documents and expiry dates</span></span>
         <kbd class="qm-kbd">D</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <h3 class="qm-section">Leave Request</h3>
+      <a class="qm-item qm-item-sm" href="#/employee/leave-request" data-key="r" aria-keyshortcuts="R">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18M12 14v4M10 16h4"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Leave <span class="qm-key">R</span>equest</span><span class="qm-desc">Apply for your leave</span></span>
+        <kbd class="qm-kbd">R</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
       <h3 class="qm-section">Leave Approval</h3>
@@ -8653,46 +8870,6 @@
   </footer>
 </dialog>
 <!-- Employee profile (Employees › View profile): every detail of one employee; Edit opens the form, Esc closes. -->
-<!-- Document Storage Center › an employee › Add documents: choose or drop files, give each a type (optional), Upload.
-     They are stored on the employee's record (employee_documents). -->
-<dialog id="dc-add" class="emp-profile emp-theme dc-add" aria-labelledby="dc-add-title" aria-describedby="dc-add-sub">
-  <div class="dc-add-head">
-    <span class="dc-drop-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M12 18v-6M9 15h6"></path></svg></span>
-    <div class="dc-add-who">
-      <h2 id="dc-add-title" class="dc-who-name">Add documents</h2>
-      <p id="dc-add-sub" class="dc-who-role"></p>
-    </div>
-    <button type="button" class="emp-icon-btn" data-dc-add="close" aria-label="Close">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
-    </button>
-  </div>
-  <div class="dc-add-body">
-    <div id="dc-add-drop" class="dc-drop dc-drop-sm">
-      <div class="dc-drop-text">
-        <strong>Drop files here, or choose them</strong>
-        <span>PDF, Word, Excel or an image, up to 10 MB each</span>
-      </div>
-      <button type="button" id="dc-add-choose" class="emp-btn emp-btn-plain" aria-keyshortcuts="C">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5M12 3v12"></path></svg>
-        <span>Choose files</span>
-      </button>
-      <input id="dc-add-input" type="file" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png">
-    </div>
-    <ul id="dc-add-list" class="dc-add-list"></ul>
-    <datalist id="dc-doc-kinds">
-      <option value="Passport"></option><option value="Visa"></option><option value="Resident Card"></option><option value="Labour Card"></option>
-      <option value="National ID"></option><option value="Contract"></option><option value="Offer Letter"></option><option value="Degree"></option>
-      <option value="Certificate"></option><option value="Medical"></option><option value="Driving Licence"></option><option value="Other"></option>
-    </datalist>
-  </div>
-  <div class="emp-profile-foot">
-    <button type="button" class="emp-btn emp-btn-plain" data-dc-add="close">Cancel</button>
-    <button type="button" id="dc-add-save" class="emp-btn emp-btn-primary" data-dc-add="save" disabled>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5M12 3v12"></path></svg>
-      <span id="dc-add-save-label">Upload</span>
-    </button>
-  </div>
-</dialog>
 <!-- Document Storage Center › Company Docs / Other Docs › Upload documents: one document with its name, file, expiry date
      (all required) and remarks. A file dropped on the tab opens it with that file. The dashboard's bell lists the
      documents expiring within 10 days. -->

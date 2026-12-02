@@ -21,17 +21,12 @@ if ($user !== null) {
     }
     $user['admin'] = $access['admin'];
     $user['role'] = $access['admin'] ? 'admin' : $access['role'];
-    // Where the app opens: the dashboard for admins and managers, the module cards for staff.
-    $user['landing'] = $access['admin'] || $access['role'] === 'manager' ? 'dashboard' : 'modules';
+    // Where the app opens: the dashboard for admins, managers, HR and accounts; the module cards for staff.
+    $user['landing'] = $access['admin'] || in_array($access['role'], USER_ROLES_MANAGERIAL, true) ? 'dashboard' : 'modules';
     $user['permissions'] = $access['admin'] ? null : (object) $access['permissions'];
+    // The employee this login belongs to, or null: Leave Request and the header's My Loans are theirs (staff included).
+    $user['employeeId'] = $access['employeeId'];
     $user['modules'] = PERMISSION_MODULES;
-    // The employee this sign-in belongs to (null for none): the header's My Loans shows only with one.
-    try {
-        $employeeId = query('SELECT employee_id FROM users WHERE id = ?', [(int) $user['id']])->fetchColumn();
-        $user['employeeId'] = $employeeId === false || $employeeId === null ? null : (int) $employeeId;
-    } catch (PDOException) {
-        $user['employeeId'] = null;                     // the user-access migration is not run yet
-    }
     // The company's base currency and VAT (Create a Company): the page prices, converts and labels in them.
     $user['baseCurrency'] = company_base_currency();
     $vat = company_vat();

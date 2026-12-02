@@ -3915,6 +3915,8 @@ body:has(#dashboard-view.mh-on) { background: var(--page-bg); background-image: 
 .ul-dots { letter-spacing: .12em; font-size: 14px; }
 .ul-role { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #f1f5f9; color: var(--ink-700); }
 .ul-role-manager { background: #e0f2fe; color: #075985; }
+.ul-role-hr { background: #fce7f3; color: #9d174d; }
+.ul-role-accounts { background: #dcfce7; color: #166534; }
 .ul-role-admin { background: var(--accent-soft-2); color: var(--accent-ink-deep); }
 .ul-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #15803d; }
 .ul-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
@@ -4486,24 +4488,6 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .dc-drop-text strong { font-size: 15px; color: var(--ink-900); }
 @media (max-width: 720px) { .dc-tabs { width: 100%; } .dc-tab { flex: 1; justify-content: center; padding: 0 10px; } }
 
-/* Document Storage Center › Add documents (popup) */
-.dc-add { width: min(680px, calc(100vw - 32px)); }
-.dc-add-head { display: flex; align-items: center; gap: 14px; padding: 20px 24px; border-bottom: 1px solid var(--line); }
-.dc-add-head .dc-drop-icon { width: 44px; height: 44px; border-radius: 10px; }
-.dc-add-who { flex: 1; min-width: 0; }
-.dc-add-body { padding: 20px 24px; }
-.dc-drop-sm { margin-top: 0; padding: 16px 18px; }
-.dc-add-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
-.dc-add-list:empty { display: none; }
-.dc-add-item { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 200px) 34px; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-.dc-add-item:focus-within { border-color: var(--accent); }
-.dc-add-file { min-width: 0; }
-.dc-add-file strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--ink-900); }
-.dc-add-file span { font-size: 12px; color: var(--ink-500); }
-.dc-add-item .fp-input { height: 36px; font-size: 13px; }
-.dc-add-item .emp-icon-btn { width: 34px; height: 34px; }
-.dc-add .emp-btn-primary:disabled { opacity: .5; cursor: not-allowed; }
-@media (max-width: 560px) { .dc-add-item { grid-template-columns: 34px minmax(0, 1fr) 34px; } .dc-add-item .fp-input { grid-column: 2 / -1; } }
 .dc-bar-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; flex: 1 1 420px; }
 .dc-bar-tools .dc-search { flex: 1 1 260px; }
 .dc-bar-tools .emp-btn:disabled { opacity: .6; cursor: progress; }
@@ -4776,3 +4760,172 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
   .ln-grid, .ln-compare, .ln-facts { grid-template-columns: 1fr; }
   .ln-owed { align-items: flex-start; width: 100%; }
 }
+
+/* Leave Approval (#/employee/leave-approval): the Document page's header, search and cards; #lv-employee-body holds
+   an employee's leave page. */
+#leave-page { padding: 8px 24px 32px; gap: 0; }
+#leave-page .emp-search input, #leave-page .emp-search input:focus, #leave-page .emp-search input:focus-visible {
+  appearance: none; -webkit-appearance: none; outline: none; box-shadow: none; border: 0; border-radius: 0; background: transparent;
+}
+.lv-open { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 800; }
+.lv-body:empty { display: none; }
+
+/* An employee's page: Birthday + Attendance Overview, then Leave Approvals, Documents Expiry, Recent Activities. */
+.lv-overview { display: flex; flex-direction: column; gap: 24px; }
+.lv-row { display: grid; gap: 24px; }
+.lv-row-top { grid-template-columns: minmax(240px, 1fr) 3fr; }
+.lv-row-bottom { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .lv-row-top, .lv-row-bottom { grid-template-columns: 1fr; } }
+.lv-card { display: flex; flex-direction: column; gap: 16px; min-height: 300px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 8px 24px rgba(15, 23, 42, .04); }
+.lv-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lv-card-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 17px; font-weight: 800; color: var(--ink-900); }
+.lv-card-title svg { color: var(--accent); }
+.lv-card-icon { display: inline-flex; color: var(--accent); }
+.lv-birthday .lv-card-title { font-size: 20px; color: var(--accent); }
+.lv-label { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-500); }
+.lv-tag { padding: 4px 10px; border-radius: 8px; background: var(--accent-soft-2); color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.lv-empty { flex: 1; display: grid; place-items: center; padding: 24px 12px; border: 2px dashed var(--line); border-radius: 14px; font-size: 13px; color: var(--ink-500); text-align: center; }
+
+.lv-birthday-box { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 26px 12px; border: 1px solid var(--line); border-radius: 16px; text-align: center; }
+.lv-birthday-emoji { font-size: 30px; line-height: 1; margin-bottom: 6px; }
+.lv-birthday-title { margin: 0; font-size: 14px; font-weight: 800; color: var(--ink-900); }
+.lv-birthday-sub { margin: 0; font-size: 12px; color: var(--ink-500); }
+.lv-birthday-who { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--accent-line); border-radius: 14px; background: var(--accent-soft); }
+.lv-birthday-who .emp-avatar { width: 36px; height: 36px; font-size: 12px; }
+.lv-birthday-who-text { display: flex; flex-direction: column; min-width: 0; font-size: 14px; color: var(--ink-900); }
+.lv-birthday-who-text span { font-size: 12px; color: var(--ink-500); }
+
+.lv-big-title { margin: 0; font-size: 26px; font-weight: 900; letter-spacing: -.01em; color: var(--ink-900); }
+.lv-att-body { flex: 1; display: flex; align-items: stretch; gap: 32px; }
+.lv-bars { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 18px; padding-right: 32px; border-right: 1px solid var(--line); }
+.lv-bar { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.lv-bar-track { position: relative; flex: 1; min-height: 160px; display: flex; align-items: flex-end; border-radius: 14px; background: linear-gradient(#f5f3ff, #ede9fe); overflow: hidden; }
+.lv-bar-fill { width: 100%; min-height: 10px; border-radius: 14px 14px 0 0; background: var(--lv-bar); transition: height .4s ease; }
+.lv-bar-day { text-align: center; font-size: 12px; font-weight: 800; color: var(--ink-700, #334155); }
+.lv-bar-0 { --lv-bar: #a78bfa; } .lv-bar-1 { --lv-bar: #5eead4; } .lv-bar-2 { --lv-bar: #fcd34d; } .lv-bar-3 { --lv-bar: #f87171; }
+.lv-bar-4 { --lv-bar: #60a5fa; } .lv-bar-5, .lv-bar-6 { --lv-bar: #e2e8f0; }
+.lv-bar-5 .lv-bar-track, .lv-bar-6 .lv-bar-track { background: #f1f5f9; }
+.lv-bar-5 .lv-bar-day, .lv-bar-6 .lv-bar-day { color: var(--ink-400, #94a3b8); }
+.lv-ring-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; min-width: 160px; }
+.lv-ring { width: 136px; height: 136px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%;
+  background: radial-gradient(closest-side, var(--surface) 86%, transparent 87%), conic-gradient(var(--accent) calc(var(--lv-pct, 0) * 1%), var(--accent-soft-2) 0); }
+.lv-ring strong { font-size: 28px; font-weight: 900; color: var(--ink-900); }
+.lv-ring span { font-size: 11px; font-weight: 800; letter-spacing: .08em; color: var(--ink-500); }
+.lv-ring-pill { padding: 8px 18px; border: 2px solid var(--accent-line); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+
+.lv-docs { align-items: center; justify-content: center; }
+.lv-docs-title { justify-content: center; }
+.lv-docs-circles { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
+.lv-doc { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 104px; }
+.lv-doc-circle { width: 96px; height: 96px; display: grid; place-items: center; border-radius: 50%; font-size: 30px; font-weight: 900; color: #fff; box-shadow: 0 10px 20px var(--lv-doc-shadow); background: var(--lv-doc); }
+.lv-doc-label { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; text-align: center; color: var(--lv-doc-ink); }
+.lv-doc-expired { --lv-doc: #f87171; --lv-doc-shadow: rgba(248, 113, 113, .35); --lv-doc-ink: #dc2626; }
+.lv-doc-tenDays { --lv-doc: #fcd34d; --lv-doc-shadow: rgba(252, 211, 77, .4); --lv-doc-ink: #d97706; }
+.lv-doc-month { --lv-doc: #34d399; --lv-doc-shadow: rgba(52, 211, 153, .35); --lv-doc-ink: #059669; }
+
+/* Leave Approval: the requests and the activities on an employee's page, and a card's pending count. */
+.lv-pills { display: inline-flex; align-items: center; gap: 6px; }
+.lv-pending { padding: 3px 9px; border-radius: 999px; background: #fef3c7; color: #b45309; font-size: 11px; font-weight: 800; }
+.lv-list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; max-height: 420px; overflow-y: auto; }
+.lv-leave { padding: 14px 16px; border: 1px solid var(--lv-line); border-radius: 14px; background: var(--lv-bg); }
+.lv-leave-pending { --lv-bg: #fffbeb; --lv-line: #fde68a; --lv-ink: #b45309; }
+.lv-leave-approved { --lv-bg: var(--accent-soft); --lv-line: var(--accent-line); --lv-ink: var(--accent); }
+.lv-leave-rejected { --lv-bg: #fef2f2; --lv-line: #fecaca; --lv-ink: #dc2626; }
+.lv-leave-cancelled { --lv-bg: #f8fafc; --lv-line: var(--line); --lv-ink: var(--ink-500); }
+.lv-leave-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; font-size: 14px; font-weight: 800; color: var(--lv-ink); }
+.lv-leave-status { font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.lv-leave-meta { margin: 4px 0 0; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--lv-ink); opacity: .8; }
+.lv-leave-reason, .lv-leave-by { margin: 8px 0 0; font-size: 13px; color: var(--ink-700, #334155); overflow-wrap: anywhere; }
+.lv-leave-by { font-size: 12px; color: var(--ink-500); }
+.lv-leave-actions { display: flex; gap: 8px; margin-top: 12px; }
+.lv-btn { flex: 1; padding: 8px 12px; border: 0; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.lv-btn-approve { background: var(--accent); color: #fff; }
+.lv-btn-approve:hover { background: var(--accent-hover); }
+.lv-btn-reject { background: #fff; color: #dc2626; box-shadow: inset 0 0 0 2px #fecaca; }
+.lv-btn-reject:hover { background: #fef2f2; }
+.lv-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lv-acts { gap: 18px; }
+.lv-act { display: flex; align-items: center; gap: 14px; }
+.lv-act-icon { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.lv-act-approved .lv-act-icon { background: #ecfdf5; color: #059669; }
+.lv-act-rejected .lv-act-icon { background: #fef2f2; color: #dc2626; }
+.lv-act-cancelled .lv-act-icon { background: #f1f5f9; color: var(--ink-500); }
+.lv-act-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lv-act-text strong { font-size: 14px; color: var(--ink-900); overflow-wrap: anywhere; }
+.lv-act-text span { font-size: 11px; font-weight: 700; color: var(--ink-500); }
+
+/* Leave Request (#/employee/leave-request): Loan Approval's layout — Requests You Raised (cards) and Create a Request
+   (a centred form), in the Employee violet. */
+#leave-request-page { padding: 8px 24px 32px; gap: 0; }
+.lr-view[hidden], .lr-row[hidden] { display: none; }
+.lr-unlinked { margin-top: 24px; }
+.lr-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 24px 0 18px; }
+.lr-heading { margin: 0; font-size: 18px; font-weight: 800; color: var(--ink-900); }
+.lr-sub { margin: 2px 0 0; font-size: 13px; color: var(--ink-500); }
+.lr-primary, .lr-plain, .lr-danger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 18px; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.lr-primary { border: 0; background: var(--accent); color: #fff; box-shadow: 0 6px 16px rgba(91, 33, 182, .25); }
+.lr-primary:hover { background: var(--accent-hover); }
+.lr-primary:disabled { opacity: .6; cursor: progress; }
+.lr-plain { border: 1px solid var(--line); background: var(--surface); color: var(--ink-900); }
+.lr-plain:hover { border-color: var(--accent-line); background: var(--accent-soft); }
+.lr-danger { border: 0; background: #dc2626; color: #fff; }
+.lr-danger:hover { background: #b91c1c; }
+.lr-primary:focus-visible, .lr-plain:focus-visible, .lr-danger:focus-visible, .lr-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.lr-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 18px; }
+.lr-card { display: flex; flex-direction: column; gap: 12px; padding: 20px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+.lr-card:hover { border-color: var(--accent-line); box-shadow: 0 8px 22px rgba(15, 23, 42, .06); }
+.lr-card:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91, 33, 182, .2); }
+.lr-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lr-card-code { margin: 0; font-size: 12px; font-weight: 800; letter-spacing: .04em; color: var(--ink-500); }
+.lr-status { padding: 3px 10px; border-radius: 999px; border: 1px solid; font-size: 12px; font-weight: 700; }
+.lr-status-pending { background: #fffbeb; border-color: #fcd34d; color: #b45309; }
+.lr-status-approved { background: #ecfdf5; border-color: #6ee7b7; color: #047857; }
+.lr-status-rejected { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
+.lr-status-cancelled { background: #f8fafc; border-color: var(--line); color: var(--ink-500); }
+.lr-card-title { margin: 0; font-size: 17px; font-weight: 800; color: var(--ink-900); }
+.lr-card-muted { font-size: 14px; font-weight: 600; color: var(--ink-500); }
+.lr-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin: 0; }
+.lr-facts dt, .lr-details-grid dt { font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-500); }
+.lr-facts dd, .lr-details-grid dd { margin: 2px 0 0; font-size: 14px; font-weight: 700; color: var(--ink-900); overflow-wrap: anywhere; }
+.lr-card-foot { display: flex; justify-content: flex-end; }
+.lr-view-btn { padding: 8px 16px; font-size: 13px; }
+
+.lr-form { display: flex; flex-direction: column; gap: 16px; width: min(560px, 100%); margin: 0 auto; padding: 26px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 10px 30px rgba(15, 23, 42, .05); }
+.lr-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lr-label { font-size: 13px; font-weight: 800; color: var(--ink-900); }
+.lr-label span { color: #dc2626; }
+.lr-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 560px) { .lr-row { grid-template-columns: 1fr; } }
+.lr-error { margin: 0; font-size: 12px; font-weight: 600; color: #dc2626; }
+.lr-segment { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-muted, #f1f5f9); }
+.lr-seg { padding: 10px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 14px; font-weight: 800; color: var(--ink-500); cursor: pointer; }
+.lr-seg[aria-checked="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 2px 8px rgba(15, 23, 42, .08); }
+.lr-days { margin: -4px 0 0; min-height: 18px; font-size: 13px; font-weight: 700; color: var(--accent); }
+.lr-days:empty { display: none; }
+.lr-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+
+.lr-details { width: min(520px, calc(100vw - 32px)); }
+.lr-details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; margin: 0; padding: 20px 26px; }
+.lr-details-grid .lr-wide { grid-column: 1 / -1; }
+.lr-details-actions { padding: 16px 26px 22px; }
+
+/* Leave Request's header: Create a Request and the My Requests / Manager Approval tabs (Loan Approval's design). */
+#leave-request-page .emp-head { align-items: center; }
+.lr-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.lr-head-actions [hidden] { display: none; }
+.lr-tabs { display: inline-flex; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.lr-tab { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 13px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-700, #334155); cursor: pointer; }
+.lr-tab:hover { background: var(--accent-soft); color: var(--accent); }
+.lr-tab[aria-selected="true"] { background: var(--accent); color: #fff; box-shadow: 0 6px 16px rgba(91, 33, 182, .25); }
+.lr-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lr-tab-count { min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 999px; background: #f59e0b; color: #fff; font-size: 11px; letter-spacing: 0; }
+.lr-reject { display: inline-flex; align-items: center; justify-content: center; padding: 10px 18px; border: 0; border-radius: 10px; background: #fff; color: #dc2626; box-shadow: inset 0 0 0 2px #fecaca; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.lr-reject:hover { background: #fef2f2; }
+.lr-reject:focus-visible { outline: 2px solid #dc2626; outline-offset: 2px; }
+.lr-card-foot { gap: 8px; }
+.lr-card-foot .lr-primary { box-shadow: none; }
+
+/* User Setting: the Admin role has full access, so the permission table gives way to a note. */
+.us-admin-note { margin: 0; padding: 18px 20px; border: 1px dashed var(--accent-line); border-radius: 12px; background: var(--accent-soft); color: var(--accent-ink-deep); font-size: 14px; font-weight: 600; }
+#user-perms-table[hidden] { display: none; }

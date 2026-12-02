@@ -203,7 +203,10 @@ foreach ($sources as [$table]) {
 // Expired Documents (Document Storage Center: Company / Other Docs past their expiry date), for whoever may open the
 // documents; null for the rest (no tile). 0 on a database without the documents tables yet.
 $expiredDocuments = can('employee/document', 'view')
-    ? (int) $safe(static fn () => $scalar('SELECT COUNT(*) FROM company_documents WHERE expiry_date < ?', [date('Y-m-d')]), 0)
+    ? (int) $safe(static function () {
+        require_once __DIR__ . '/../../src/document_center.php';
+        return documents_expired_count();                // Company / Other Docs and employees' documents
+    }, 0)
     : null;
 
 // A manager (not an admin) sees the sales, purchase, items, chart, returns and quotations: no audit trail, profit & loss,
