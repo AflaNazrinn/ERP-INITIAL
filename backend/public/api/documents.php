@@ -11,8 +11,8 @@ declare(strict_types=1);
  *   GET ?expiring=1              → { soon: documents expiring within 10 days, expired: how many have expired, days }
  *   POST files[] (one file), category, docName, expiryDate, remarks (multipart) → upload a Company Doc (category
  *                                  company, the default) or Other Doc (other); 201 with that tab's documents
- *   POST employeeId, files[], types[] (multipart) → add documents to that employee's record (the same documents
- *                                  Employee › Edit shows); 201 with { employee, documents }
+ *   POST employeeId, files[] (one file), docName, expiryDate, remarks (multipart) → add a document to that employee's
+ *                                  record (Employee › Edit shows it too); 201 with { employee, documents }
  *   DELETE ?id=N                 → remove one company / other document
  *   DELETE ?employeeDoc=N        → remove one employee document (from the employee's record: Employee › Edit too)
  * Reading needs Document's view permission, uploading its create, removing its delete (permissions.php).
@@ -28,7 +28,9 @@ if ($method === 'POST') {
         if (!is_string($employeeId) || !ctype_digit($employeeId)) {
             json_error('employeeId is not valid.', 400);
         }
-        json_out(document_center_employee_upload((int) $employeeId, uploaded_files('files'), post_list('types')), 201);
+        json_out(document_center_employee_upload((int) $employeeId, uploaded_files('files'), [
+            'docName' => $_POST['docName'] ?? '', 'expiryDate' => $_POST['expiryDate'] ?? '', 'remarks' => $_POST['remarks'] ?? '',
+        ]), 201);
     }
     json_out(company_documents_upload(uploaded_files('files'), document_category($_POST['category'] ?? 'company'), [
         'docName' => $_POST['docName'] ?? '', 'expiryDate' => $_POST['expiryDate'] ?? '', 'remarks' => $_POST['remarks'] ?? '',

@@ -240,6 +240,7 @@ function employee_documents_list(int $employeeId): array
     return array_map(static function (array $row): array {
         $path = storage_dir() . '/' . $row['file_path'];
         return ['id' => (int) $row['id'], 'docType' => $row['doc_type'], 'originalName' => $row['original_name'],
+            'expiryDate' => $row['expiry_date'] ?? null, 'remarks' => (string) ($row['remarks'] ?? ''),
             'size' => is_file($path) ? filesize($path) : null, 'uploadedAt' => $row['uploaded_at']];
     }, query('SELECT * FROM employee_documents WHERE employee_id = ? ORDER BY uploaded_at, id', [$employeeId])->fetchAll());
 }

@@ -18,7 +18,12 @@ declare(strict_types=1);
  */
 
 const PERMISSION_ACTIONS = ['view', 'create', 'edit', 'delete'];
-const USER_ROLES = ['staff', 'manager'];   // staff never see the dashboard; managers and admins open on it
+// User Setting › Role. Staff never see the dashboard and never get Dashboard or Employee Management; Manager, HR and
+// Accounts open on the dashboard and may (USER_ROLES_MANAGERIAL); Admin has full access to everything, like the
+// company's own sign-in (is_admin). HR's role ticks Leave HR Approval on the form; Accounts is for the accounts steps.
+const USER_ROLES = ['staff', 'manager', 'hr', 'accounts', 'admin'];
+const USER_ROLES_MANAGERIAL = ['manager', 'hr', 'accounts', 'admin'];
+const USER_ROLE_NAMES = ['staff' => 'Staff', 'manager' => 'Manager', 'hr' => 'HR', 'accounts' => 'Accounts', 'admin' => 'Admin'];
 
 /* Modules for managers only: staff are never granted them (a save drops their ticks, can() refuses them). */
 const PERMISSION_MANAGER_MODULES = ['dashboard', 'employee'];
@@ -72,7 +77,8 @@ const PERMISSION_MODULES = [
     ['key' => 'employee', 'name' => 'Employee Management', 'subs' => [
         ['key' => 'employee', 'name' => 'Employee'],
         ['key' => 'document', 'name' => 'Document'],
-        ['key' => 'leave-approval', 'name' => 'Leave Approval'],
+        ['key' => 'leave-approval', 'name' => 'Leave Approval'],          // Manager Approval (the first stage)
+        ['key' => 'leave-hr-approval', 'name' => 'Leave HR Approval'],    // HR Approval (the second; Admin Approval: admins)
         ['key' => 'loan-approval', 'name' => 'Loan Approval'],
     ]],
 ];
@@ -116,7 +122,8 @@ const PERMISSION_ENDPOINTS = [
     'damage-restock'        => 'supply/stock-report',      // Stock Ledger › Damaged Stock › Move to Stock (a create)
     'employees'             => 'employee/employee',
     'employee-files'        => 'employee/employee',
-    'documents'             => 'employee/document',   // Document Storage Center: company docs, employees' docs (read)
+    'documents'             => 'employee/document',
+    'leave-approvals'       => 'employee/leave-approval',   // Document Storage Center: company docs, employees' docs (read)
 ];
 
 /* Endpoints that hold uploaded files: adding or removing one changes the record (create or edit). */
@@ -129,7 +136,7 @@ const PERMISSION_ADMIN_WRITES = ['company-icon', 'company-seal'];
 const PERMISSION_ADMIN_ONLY = ['users'];
 
 /* Endpoints whose reads need the view permission too (personal records no other form reads). */
-const PERMISSION_GUARDED_READS = ['employees', 'employee-files', 'documents'];
+const PERMISSION_GUARDED_READS = ['employees', 'employee-files', 'documents', 'leave-approvals'];
 
 const PERMISSION_DENIED = "You don't have permission to do this. Please contact your manager or admin.";
 
@@ -191,18 +198,22 @@ function current_access(): ?array
         $row = query('SELECT * FROM users WHERE id = ?', [$userId])->fetch();
     } catch (PDOException $e) {
         if ((int) ($e->errorInfo[1] ?? 0) === 1054) {
-            return $access = ['admin' => true, 'role' => 'manager', 'active' => true, 'permissions' => []];
+            return $access = ['admin' => true, 'role' => 'manager', 'active' => true, 'permissions' => [], 'employeeId' => null];
         }
         throw $e;
     }
     if ($row === false) {
         return $access = null;
     }
+    $role = in_array($row['role'] ?? '', USER_ROLES, true) ? $row['role'] : 'staff';
     return $access = [
-        'admin'       => (bool) ($row['is_admin'] ?? true),
-        'role'        => in_array($row['role'] ?? '', USER_ROLES, true) ? $row['role'] : 'staff',
+        // The company's sign-in (is_admin), or a user given the Admin role on User Setting: full access.
+        'admin'       => (bool) ($row['is_admin'] ?? true) || $role === 'admin',
+        'role'        => $role,
         'active'      => (bool) ($row['active'] ?? true),
         'permissions' => permission_clean(json_decode((string) ($row['permissions'] ?? ''), true)),
+        // The employee this login belongs to (User Setting): their own Leave Request (api/my-leaves.php), staff too.
+        'employeeId'  => isset($row['employee_id']) ? (int) $row['employee_id'] : null,
     ];
 }
 
@@ -215,7 +226,7 @@ function can(string $key, string $action): bool
     if ($access['admin']) {
         return true;
     }
-    if (in_array(strtok($key, '/'), PERMISSION_MANAGER_MODULES, true) && $access['role'] !== 'manager') {
+    if (in_array(strtok($key, '/'), PERMISSION_MANAGER_MODULES, true) && !in_array($access['role'], USER_ROLES_MANAGERIAL, true)) {
         return false;                            // staff have no dashboard and no Employee Management
     }
     return !empty($access['permissions'][$key][$action]);
@@ -249,8 +260,13 @@ function permission_enforce(string $endpoint, string $method): void
     if ($read) {
         $allowed = match ($endpoint) {
             'dashboard'                   => !isset($_GET['audit']) && can('dashboard/overview', 'view'),   // the audit log: admins only
+            // Leave approvals: the Manager stage's approvers and HR's (src/leave_approval.php shows each its stages).
+            'leave-approvals'             => can('employee/leave-approval', 'view') || can('employee/leave-hr-approval', 'view'),
             default                       => !in_array($endpoint, PERMISSION_GUARDED_READS, true) || can($key, 'view'),
         };
+    } elseif ($endpoint === 'leave-approvals' && $method === 'PUT') {
+        // Approve / reject: the stage's own permission is checked there (Manager, HR; Admin: admins).
+        $allowed = can('employee/leave-approval', 'edit') || can('employee/leave-hr-approval', 'edit');
     } elseif (in_array($endpoint, PERMISSION_FILE_ENDPOINTS, true)) {
         $allowed = can($key, 'create') || can($key, 'edit') || ($method === 'DELETE' && can($key, 'delete'));
     } elseif ($method === 'DELETE') {

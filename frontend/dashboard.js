@@ -5057,6 +5057,9 @@ async function loadDcEmployees(focus = false) {
   }
   docCenter.employeesLoaded = true;
   renderDcEmployees();
+  const open = docCenter.openEmployee;                  // from the bell: that employee's documents
+  docCenter.openEmployee = null;
+  if (open && docCenter.employees.some(row => String(row.id) === open)) { openDcEmployee(open); return; }
   if (focus && currentPage === 'doc-center') dcFocusTarget().focus();
 }
 function dcCard(employee) {
@@ -5066,7 +5069,10 @@ function dcCard(employee) {
   const role = [employee.department, employee.designation].filter(Boolean).join(' • ') || 'No team or designation';
   card.setAttribute('aria-label', `${employee.name}, ${role}, ${employee.documentCount} document${employee.documentCount === 1 ? '' : 's'}`);
   const top = empEl('div', 'dc-card-top');
-  top.append(empAvatar(employee), empEl('span', `emp-pill emp-pill-${EMP_STATUS_CLASS[employee.status] || 'active'}`, employee.status || 'Active'));
+  const pills = empEl('span', 'lv-pills');
+  if (employee.pendingCount) pills.append(empEl('span', 'lv-pending', `${employee.pendingCount} pending`));
+  pills.append(empEl('span', `emp-pill emp-pill-${EMP_STATUS_CLASS[employee.status] || 'active'}`, employee.status || 'Active'));
+  top.append(empAvatar(employee), pills);
   const foot = empEl('div', 'dc-card-foot');
   foot.append(empEl('span', '', 'Total Documents'), empEl('span', `dc-badge${employee.documentCount ? ' is-on' : ''}`, String(employee.documentCount)));
   card.append(top, empEl('h3', 'dc-card-name', employee.name), empEl('p', 'dc-card-role', role), foot);
@@ -5110,9 +5116,10 @@ async function openDcEmployee(id) {
 }
 function renderDcEmployeeDocs() {
   const docs = docCenter.docs;
-  dcEl('employee-rows').replaceChildren(...docs.map((doc, index) => dcDocRow(index, doc,
+  // The document's name is its type (Passport, Visa …), over its file name.
+  dcEl('employee-rows').replaceChildren(...docs.map((doc, index) => dcDocRow(index, { ...doc, name: doc.docType },
     inline => `${DC_API}?employeeDoc=${doc.id}${inline ? '&inline=1' : ''}`,
-    [[doc.docType || 'Document'], [viewFileSize(doc.size), 'dc-muted'], [dcWhen(doc.uploadedAt), 'dc-muted']],
+    [[dcExpiry(doc.expiryDate)], [doc.remarks, 'dc-remarks'], [dcWhen(doc.uploadedAt), 'dc-muted']],
     canDo(DOC_CENTER_ROUTE, 'delete') ? deleteDcEmployeeDoc : null)));
   const empty = dcEl('employee-empty');
   empty.hidden = docs.length > 0;
@@ -5185,8 +5192,12 @@ function dcStoreError(field, message) {
 }
 function openDcStore(kind, file = null) {
   if (!canDo(DOC_CENTER_ROUTE, 'create')) { showToast('Action denied', "You don't have permission to upload documents. Please contact your manager or admin.", true); return; }
-  Object.assign(dcStore, { kind, file: null, busy: false, opener: document.activeElement });
-  dcEl('store-title').textContent = `Store Doc (${DC_TAB_TITLE[kind]})`;
+  // kind 'employee': a document on the open employee's record (Employee Docs › Add documents).
+  if (kind === 'employee' && !docCenter.employee) return;
+  Object.assign(dcStore, { kind, file: null, busy: false, opener: document.activeElement, employee: kind === 'employee' ? docCenter.employee : null });
+  dcEl('store-title').textContent = `Store Doc (${kind === 'employee' ? docCenter.employee.name : DC_TAB_TITLE[kind]})`;
+  dcEl('store-name').maxLength = kind === 'employee' ? 60 : 150;
+  dcEl('store-name').placeholder = kind === 'employee' ? 'e.g. Passport Copy, Visa, Labour Card' : 'e.g. Trading Licence, Passport Copy';
   dcEl('store-name').value = '';
   dcEl('store-expiry').value = '';
   dcEl('store-remarks').value = '';
@@ -5202,7 +5213,7 @@ function closeDcStore() {
   if (!dialog.open || dcStore.busy) return;
   dialog.close();
   if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
-  (dcStore.opener && document.contains(dcStore.opener) ? dcStore.opener : dcEl(`${dcStore.kind}-upload`)).focus();
+  (dcStore.opener && document.contains(dcStore.opener) ? dcStore.opener : dcEl(dcStore.kind === 'employee' ? 'employee-add' : `${dcStore.kind}-upload`)).focus();
 }
 // The chosen file: kept when it is a PDF, Word, Excel or image of up to 10 MB. An empty name takes the file's name.
 function setDcStoreFile(file) {
@@ -5236,8 +5247,9 @@ async function saveDcStore() {
   const first = dcStoreFields.find(field => problems[field]);
   if (first) { (first === 'file' ? dcEl('store-drop') : dcEl(`store-${first}`)).focus(); return; }
   const kind = dcStore.kind;
+  const employee = dcStore.employee;
   const form = new FormData();
-  form.append('category', kind);
+  if (employee) form.append('employeeId', String(employee.id)); else form.append('category', kind);
   form.append('docName', name);
   form.append('expiryDate', expiry);
   form.append('remarks', dcEl('store-remarks').value.trim());
@@ -5258,13 +5270,23 @@ async function saveDcStore() {
     renderDcStoreSave();
   }
   if (!rows) return;
-  const tab = docCenter.files[kind];
-  tab.rows = rows;
-  tab.loaded = true;
-  dcEl(`${kind}-search`).value = '';
   closeDcStore();
-  renderDcFiles(kind);
-  showToast('Document saved', `${name} · ${DC_TAB_TITLE[kind]} Docs`);
+  if (employee) {
+    // Saved on the employee's record: Employee › Edit and the profile show it too.
+    if (docCenter.employee?.id === employee.id) {
+      docCenter.docs = rows.documents || [];
+      employee.documentCount = docCenter.docs.length;
+      renderDcEmployeeDocs();
+    }
+    showToast('Document saved', `${name} · ${employee.name}`);
+  } else {
+    const tab = docCenter.files[kind];
+    tab.rows = rows;
+    tab.loaded = true;
+    dcEl(`${kind}-search`).value = '';
+    renderDcFiles(kind);
+    showToast('Document saved', `${name} · ${DC_TAB_TITLE[kind]} Docs`);
+  }
   loadDocNotices();                                     // the bell may have one more
 }
 // The popup's keys: Esc closes, Ctrl+Enter / Shift+Enter / Ctrl+S saves, Enter moves Name → File → Expiry → Remarks.
@@ -5295,114 +5317,6 @@ async function deleteDcFile(kind, doc, button) {
   showToast('Document deleted', doc.originalName);
   const rows = [...dcEl(`${kind}-rows`).children];
   (rows[Math.min(at, rows.length - 1)]?.querySelector('a, button') || dcFocusTarget()).focus();
-}
-
-/* Add documents (an employee's): the chosen files, each with its type, until Upload. */
-const dcAdd = { items: [], busy: false, opener: null };
-function openDcAdd() {
-  const employee = docCenter.employee;
-  if (!employee) return;
-  if (!canDo(DOC_CENTER_ROUTE, 'create')) { showToast('Action denied', "You don't have permission to add documents. Please contact your manager or admin.", true); return; }
-  dcAdd.items = [];
-  dcAdd.opener = document.activeElement;
-  dcEl('add-sub').textContent = `For ${employee.name}${employee.code ? ` · ${employee.code}` : ''}. They are saved on the employee's record.`;
-  renderDcAdd();
-  document.documentElement.classList.add('has-modal');
-  dcEl('add').showModal();
-  dcEl('add-choose').focus();
-}
-function closeDcAdd() {
-  const dialog = dcEl('add');
-  if (!dialog.open || dcAdd.busy) return;
-  dialog.close();
-  if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
-  (dcAdd.opener && document.contains(dcAdd.opener) ? dcAdd.opener : dcEl('employee-add')).focus();
-}
-// Files chosen or dropped: kept when they are a PDF, Word, Excel or image of up to 10 MB (the others are named).
-function addDcFiles(files) {
-  const refused = [];
-  const start = dcAdd.items.length;
-  for (const file of files) {
-    if (!EMP_DOC_TYPES.includes(docExtension(file.name))) refused.push(`${file.name} is not a PDF, Word, Excel or image file.`);
-    else if (file.size > DOC_MAX_BYTES) refused.push(`${file.name} is larger than 10 MB.`);
-    else dcAdd.items.push({ file, type: '' });
-  }
-  if (refused.length) showToast(refused.length === 1 ? 'File not added' : `${refused.length} files not added`, refused.join(' '), true);
-  renderDcAdd();
-  dcEl('add-list').children[start]?.querySelector('input')?.focus();   // the first new file's type
-}
-function renderDcAdd() {
-  dcEl('add-list').replaceChildren(...dcAdd.items.map((item, index) => {
-    const li = empEl('li', 'dc-add-item');
-    const name = item.file.name;
-    const file = empEl('div', 'dc-add-file');
-    file.append(empEl('strong', '', name), empEl('span', '', viewFileSize(item.file.size)));
-    file.title = name;
-    const type = empEl('input', 'fp-input');
-    Object.assign(type, { type: 'text', maxLength: 60, autocomplete: 'off', placeholder: 'Document type (e.g. Visa)', value: item.type });
-    type.setAttribute('list', 'dc-doc-kinds');
-    type.setAttribute('aria-label', `Document type of ${name}`);
-    type.addEventListener('input', () => { item.type = type.value; });
-    const remove = dcIconButton('delete', `Remove ${name}`, 'dc-del');
-    remove.addEventListener('click', () => {
-      dcAdd.items.splice(index, 1);
-      renderDcAdd();
-      (dcEl('add-list').children[Math.min(index, dcAdd.items.length - 1)]?.querySelector('input') || dcEl('add-choose')).focus();
-    });
-    li.append(empEl('span', 'dc-file-icon', name.includes('.') ? name.split('.').pop().slice(0, 4) : 'file'), file, type, remove);
-    return li;
-  }));
-  const count = dcAdd.items.length;
-  dcEl('add-save').disabled = count === 0 || dcAdd.busy;
-  dcEl('add-save-label').textContent = dcAdd.busy ? 'Uploading…' : count ? `Upload ${count} document${count === 1 ? '' : 's'}` : 'Upload';
-}
-async function saveDcAdd() {
-  const employee = docCenter.employee;
-  if (!employee || !dcAdd.items.length || dcAdd.busy) return;
-  const form = new FormData();
-  form.append('employeeId', String(employee.id));
-  for (const item of dcAdd.items) { form.append('files[]', item.file); form.append('types[]', item.type.trim()); }
-  dcAdd.busy = true;
-  dcEl('add-drop').classList.add('is-busy');
-  renderDcAdd();
-  let result = null;
-  try {
-    result = await apiRequest(DC_API, { method: 'POST', body: form });
-  } catch (error) {
-    showToast('The documents were not uploaded', error.message, true);
-  } finally {
-    dcAdd.busy = false;
-    dcEl('add-drop').classList.remove('is-busy');
-    renderDcAdd();
-  }
-  if (!result) return;
-  const added = dcAdd.items.length;
-  dcAdd.items = [];
-  closeDcAdd();
-  if (docCenter.employee?.id === employee.id) {
-    docCenter.docs = result.documents || [];
-    employee.documentCount = docCenter.docs.length;
-    renderDcEmployeeDocs();
-  }
-  showToast('Documents added', `${added} document${added === 1 ? '' : 's'} added to ${employee.name}.`);
-}
-// The popup: Esc closes, Ctrl+Enter / Shift+Enter / Ctrl+S uploads, C chooses files (outside a type box).
-function handleDcAddKeys(event) {
-  const { key, target } = event;
-  if (key === 'Escape') { event.preventDefault(); if (!event.repeat) closeDcAdd(); return true; }
-  if ((key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) || ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 's')) {
-    event.preventDefault();
-    if (!event.repeat) saveDcAdd();
-    return true;
-  }
-  if (key === 'Enter' && target.matches?.('.dc-add-item input')) {    // Enter: the next file's type, then Upload
-    event.preventDefault();
-    const inputs = [...dcEl('add-list').querySelectorAll('input')];
-    (inputs[inputs.indexOf(target) + 1] || dcEl('add-save')).focus();
-    return true;
-  }
-  if (key.toLowerCase() === 'c' && !isTextEntry(target) && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); dcEl('add-input').click(); return true; }
-  return false;
 }
 
 /* Keys */
@@ -5446,7 +5360,6 @@ function handleDcTableKeys(event, body, above) {
 }
 function handleDocCenterKeys(event) {
   if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
-  if (dcEl('add').open) return handleDcAddKeys(event);
   if (dcEl('store').open) return handleDcStoreKeys(event);
   if (event.ctrlKey || event.altKey || event.metaKey) return false;
   const { key, target } = event;
@@ -5480,7 +5393,7 @@ function handleDocCenterKeys(event) {
   const tabKey = { c: 'company', e: 'employees', o: 'other' }[letter];
   if (tabKey) { event.preventDefault(); if (docCenter.employee && tabKey === 'employees') closeDcEmployee(); else dcShowTab(tabKey, true); return true; }
   if (key === '/') { event.preventDefault(); if (docCenter.tab === 'employees' && docCenter.employee) closeDcEmployee(); search.focus(); return true; }
-  if (letter === 'a' && docCenter.tab === 'employees' && docCenter.employee && canDo(DOC_CENTER_ROUTE, 'create')) { event.preventDefault(); if (!event.repeat) openDcAdd(); return true; }
+  if (letter === 'a' && docCenter.tab === 'employees' && docCenter.employee && canDo(DOC_CENTER_ROUTE, 'create')) { event.preventDefault(); if (!event.repeat) openDcStore('employee'); return true; }
   if (letter === 'u' && fileTab && canDo(DOC_CENTER_ROUTE, 'create')) { event.preventDefault(); if (!event.repeat) openDcStore(fileTab); return true; }
   return false;
 }
@@ -5528,6 +5441,7 @@ function renderDocNotices() {
     link.href = `#/${DOC_CENTER_ROUTE}`;
     link.dataset.kind = doc.category;
     link.dataset.name = doc.name;
+    if (doc.employeeId) link.dataset.employee = String(doc.employeeId);
     const today = doc.days <= 0;
     const icon = empEl('span', `doc-bell-icon${today ? ' is-today' : ''}`);
     icon.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path></svg>';
@@ -5550,8 +5464,13 @@ function initDocBell() {
   byId('doc-bell-list').addEventListener('click', event => {
     const link = event.target.closest('.doc-bell-item');
     if (!link) return;
-    docCenter.tab = link.dataset.kind === 'other' ? 'other' : 'company';
-    docCenter.findName = link.dataset.name;
+    if (link.dataset.employee) {                         // an employee's document: open that employee
+      docCenter.tab = 'employees';
+      docCenter.openEmployee = link.dataset.employee;
+    } else {
+      docCenter.tab = link.dataset.kind === 'other' ? 'other' : 'company';
+      docCenter.findName = link.dataset.name;
+    }
     toggleDocBell(false);
   });
   document.addEventListener('click', event => { if (!byId('doc-bell-panel').hidden && !event.target.closest('.doc-bell-wrap')) toggleDocBell(false); });
@@ -5619,18 +5538,843 @@ function initDocCenterPage() {
     const action = event.target.closest('[data-dc-store]')?.dataset.dcStore;
     if (action === 'close') closeDcStore(); else if (action === 'save') saveDcStore();
   });
-  // Add documents (an employee's)
-  dcEl('employee-add').addEventListener('click', openDcAdd);
-  dcEl('add-choose').addEventListener('click', () => dcEl('add-input').click());
-  dcEl('add-input').addEventListener('change', event => { const files = [...event.target.files]; event.target.value = ''; addDcFiles(files); });
-  enableFileDrop(dcEl('add-drop'), addDcFiles);
-  const addDialog = dcEl('add');
-  addDialog.addEventListener('cancel', event => { event.preventDefault(); closeDcAdd(); });
-  addDialog.addEventListener('click', event => {
-    if (event.target === addDialog) { closeDcAdd(); return; }          // the backdrop
-    const action = event.target.closest('[data-dc-add]')?.dataset.dcAdd;
-    if (action === 'close') closeDcAdd(); else if (action === 'save') saveDcAdd();
+  // Add documents (an employee's): Store Doc for the open employee
+  dcEl('employee-add').addEventListener('click', () => openDcStore('employee'));
+}
+
+/* ---------- Leave Approval  (#/employee/leave-approval · Employee Management › Leave Approval) ----------
+   Every employee as a card, with a search (name, team, role or ID); a card opens that employee's leave page
+   (#lv-employee-body: Birthday, Attendance Overview, Leave Approvals, Documents Expiry, Recent Activities). Keys: / search, arrows move between cards, Enter opens one,
+   Esc goes back (a filled search is cleared first; an employee's page goes back to all the employees). */
+
+const LEAVE_ROUTE = 'employee/leave-approval';
+const LV_API = 'api/leave-approvals.php';
+const leaveApproval = { employees: [], loaded: false, employee: null, overview: null, deciding: false, seq: 0 };
+const lvEl = suffix => byId(`lv-${suffix}`);
+
+async function loadLeaveEmployees() {
+  const seq = ++leaveApproval.seq;
+  try {
+    const rows = await apiRequest(`${LV_API}?employees=1`);
+    if (seq !== leaveApproval.seq) return;
+    leaveApproval.employees = rows;
+  } catch (error) {
+    if (seq !== leaveApproval.seq) return;
+    leaveApproval.employees = [];
+    showToast('The employees could not be loaded', error.message, true);
+  }
+  leaveApproval.loaded = true;
+  renderLeaveEmployees();
+  if (currentPage === 'leave' && !leaveApproval.employee) lvFocusTarget().focus();
+}
+function lvCard(employee) {
+  const card = empEl('article', `dc-card${employee.status === 'Resigned' ? ' dc-card-resigned' : ''}`);
+  card.tabIndex = 0;
+  card.dataset.id = employee.id;
+  const role = [employee.department, employee.designation].filter(Boolean).join(' • ') || 'No team or designation';
+  card.setAttribute('aria-label', `${employee.name}, ${role}`);
+  const top = empEl('div', 'dc-card-top');
+  const pills = empEl('span', 'lv-pills');
+  if (employee.pendingCount) pills.append(empEl('span', 'lv-pending', `${employee.pendingCount} pending`));
+  pills.append(empEl('span', `emp-pill emp-pill-${EMP_STATUS_CLASS[employee.status] || 'active'}`, employee.status || 'Active'));
+  top.append(empAvatar(employee), pills);
+  const foot = empEl('div', 'dc-card-foot');
+  const open = empEl('span', 'lv-open', 'View leave');
+  open.insertAdjacentHTML('beforeend', '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"></path></svg>');
+  foot.append(empEl('span', 'dc-muted', employee.code || ''), open);
+  card.append(top, empEl('h3', 'dc-card-name', employee.name), empEl('p', 'dc-card-role', role), foot);
+  return card;
+}
+function renderLeaveEmployees() {
+  const search = lvEl('search').value.trim().toLowerCase();
+  const rows = leaveApproval.employees;
+  const shown = rows.filter(row => !search || [row.name, row.code, row.department, row.designation].some(value => String(value || '').toLowerCase().includes(search)));
+  lvEl('grid').replaceChildren(...shown.map(lvCard));
+  lvEl('count').textContent = leaveApproval.loaded ? String(rows.length) : '';
+  const empty = lvEl('empty');
+  empty.hidden = !leaveApproval.loaded || shown.length > 0;
+  empty.textContent = rows.length ? 'No employees match your search.' : 'No employees yet. Employee › Add employee creates them.';
+}
+// Where the keys start: the first card, else the search.
+const lvFocusTarget = () => (leaveApproval.employee ? lvEl('back') : lvEl('grid').querySelector('.dc-card') || lvEl('search'));
+
+function openLeaveEmployee(id) {
+  const employee = leaveApproval.employees.find(row => String(row.id) === String(id));
+  if (!employee) return;
+  leaveApproval.employee = employee;
+  lvEl('employee').setAttribute('aria-label', `${employee.name}: leave`);   // the page no longer shows the name
+  renderLeaveOverview(null);
+  loadLeaveOverview(employee.id);
+  lvEl('employees').hidden = true;
+  lvEl('employee').hidden = false;
+  lvEl('back').focus();
+}
+
+/* An employee's page (#lv-employee-body): Birthday and Attendance Overview, then Leave Approvals, Documents Expiry
+   and Recent Activities. overview = the API's { employee, documents, attendance, leaves, activities }, or null while
+   it loads. Leave Approvals lists the requests (Pending first) with Approve / Reject (Leave Approval's edit; never
+   the approver's own); Recent Activities is what happened to them. Attendance stays empty until it is built. */
+async function loadLeaveOverview(id) {
+  const seq = ++leaveApproval.seq;
+  try {
+    const overview = await apiRequest(`${LV_API}?employeeId=${encodeURIComponent(id)}`);
+    if (seq !== leaveApproval.seq || String(leaveApproval.employee?.id) !== String(id)) return;
+    renderLeaveOverview(overview);
+  } catch (error) {
+    if (seq !== leaveApproval.seq) return;
+    showToast('This employee could not be loaded', error.message, true);
+  }
+}
+const LV_ICONS = {
+  cake: '<path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"></path><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"></path><path d="M2 21h20"></path><path d="M7 8v3M12 8v3M17 8v3"></path><path d="M7 4h.01M12 4h.01M17 4h.01"></path>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path>',
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path>',
+};
+const lvIcon = name => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LV_ICONS[name]}</svg>`;
+function lvCardHead(title, icon, extra) {
+  const head = empEl('div', 'lv-card-head');
+  const h = empEl('h3', 'lv-card-title');
+  if (icon === 'shield') h.insertAdjacentHTML('afterbegin', lvIcon(icon));
+  h.append(title);
+  head.append(h);
+  if (extra) head.append(extra);
+  else if (icon && icon !== 'shield') head.insertAdjacentHTML('beforeend', `<span class="lv-card-icon">${lvIcon(icon)}</span>`);
+  return head;
+}
+// The next birthday from a date of birth (YYYY-MM-DD): { label: "21 December", days, age }.
+function lvNextBirthday(dob) {
+  const [y, m, d] = String(dob || '').split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  let next = new Date(today.getFullYear(), m - 1, d);
+  if (next < today) next = new Date(today.getFullYear() + 1, m - 1, d);
+  return {
+    label: next.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }),
+    days: Math.round((next - today) / 86400000),
+    age: next.getFullYear() - y,
+    month: next.getMonth(),
+  };
+}
+// "03 DEC" / "03 DEC – 20 DEC"; "2D AGO" / "5H AGO" / "JUST NOW".
+const lvDay = iso => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }).toUpperCase();
+const lvRange = r => (r.fromDate === r.toDate ? lvDay(r.fromDate) : `${lvDay(r.fromDate)} – ${lvDay(r.toDate)}`);
+const lvDays = r => (r.halfDay ? `HALF DAY${r.dayPortion && r.dayPortion !== 'Full Day' ? ` (${r.dayPortion.toUpperCase()})` : ''}` : `${r.days} DAY${r.days === 1 ? '' : 'S'}`);
+function lvAgo(stamp) {
+  const at = new Date(String(stamp).replace(' ', 'T'));
+  const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
+  if (Number.isNaN(minutes) || minutes < 1) return 'JUST NOW';
+  if (minutes < 60) return `${minutes}M AGO`;
+  if (minutes < 1440) return `${Math.round(minutes / 60)}H AGO`;
+  return `${Math.round(minutes / 1440)}D AGO`;
+}
+// One request in Leave Approvals: "Annual Leave · Pending", its dates and reason; Approve / Reject while Pending.
+function lvLeaveRow(r) {
+  const item = empEl('li', `lv-leave lv-leave-${r.status.toLowerCase()}`);
+  item.dataset.id = r.id;
+  const title = empEl('p', 'lv-leave-title', `${r.leaveType} Leave`);
+  title.append(empEl('span', 'lv-leave-status', r.statusText || r.status));
+  item.append(title, empEl('p', 'lv-leave-meta', `${lvRange(r)} • ${lvDays(r)} • ${lvAgo(r.appliedAt)}`));
+  if (r.reason) item.append(empEl('p', 'lv-leave-reason', r.reason));
+  if (r.status !== 'Pending' && r.decidedBy) item.append(empEl('p', 'lv-leave-by', `${r.status} by ${r.decidedBy}${r.decisionNote ? ` — ${r.decisionNote}` : ''}`));
+  if (r.canDecide) {
+    const actions = empEl('div', 'lv-leave-actions');
+    const approve = empEl('button', 'lv-btn lv-btn-approve', 'Approve');
+    const reject = empEl('button', 'lv-btn lv-btn-reject', 'Reject');
+    approve.type = reject.type = 'button';
+    approve.dataset.decide = 'approve';
+    reject.dataset.decide = 'reject';
+    actions.append(approve, reject);
+    item.append(actions);
+  }
+  return item;
+}
+function lvActivityRow(a) {
+  const item = empEl('li', `lv-act lv-act-${a.kind}`);
+  item.insertAdjacentHTML('afterbegin', '<span class="lv-act-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v8M8 12h8"></path></svg></span>');
+  const text = empEl('div', 'lv-act-text');
+  text.append(empEl('strong', '', a.text), empEl('span', '', [lvAgo(a.at), a.by && a.by.toUpperCase()].filter(Boolean).join(' • ')));
+  item.append(text);
+  return item;
+}
+// Approve / Reject: asks first, then PUT ?id=N { action }; the page reloads the employee (another approver or the
+// employee may have changed it meanwhile: the server says so).
+async function decideLeave(id, action) {
+  const request = leaveApproval.overview?.leaves.find(row => String(row.id) === String(id));
+  if (!request || leaveApproval.deciding) return;
+  const ok = await confirmAction({
+    title: action === 'approve' ? 'Approve leave?' : 'Reject leave?',
+    message: `${request.employee.name}: ${request.leaveType} leave, ${lvRange(request)} (${lvDays(request).toLowerCase()}).`,
+    confirm: action === 'approve' ? 'Approve' : 'Reject',
   });
+  if (!ok) return;
+  leaveApproval.deciding = true;
+  try {
+    await apiRequest(`${LV_API}?id=${encodeURIComponent(id)}`, { method: 'PUT', json: { action } });
+    showToast(action === 'approve' ? 'Leave approved' : 'Leave rejected', `${request.employee.name} • ${request.leaveType} leave`);
+  } catch (error) {
+    showToast(action === 'approve' ? 'The leave could not be approved' : 'The leave could not be rejected', error.message, true);
+  } finally {
+    leaveApproval.deciding = false;
+  }
+  if (leaveApproval.employee) await loadLeaveOverview(leaveApproval.employee.id);
+  (lvEl('employee-body').querySelector('.lv-btn') || lvEl('back')).focus();
+}
+
+function renderLeaveOverview(overview) {
+  leaveApproval.overview = overview;
+  const employee = overview?.employee || leaveApproval.employee;
+  const grid = empEl('div', 'lv-overview');
+  const top = empEl('div', 'lv-row lv-row-top');
+  const bottom = empEl('div', 'lv-row lv-row-bottom');
+
+  // Birthday
+  const birthday = empEl('section', 'lv-card lv-birthday');
+  birthday.append(lvCardHead('Birthday', 'cake'));
+  const next = overview ? lvNextBirthday(employee.dateOfBirth) : null;
+  const box = empEl('div', 'lv-birthday-box');
+  box.insertAdjacentHTML('afterbegin', '<span class="lv-birthday-emoji" aria-hidden="true">🎂</span>');
+  if (!overview) box.append(empEl('p', 'lv-birthday-title', 'Loading…'));
+  else if (!next) box.append(empEl('p', 'lv-birthday-title', 'No date of birth'), empEl('p', 'lv-birthday-sub', 'Employee › Edit adds it.'));
+  else box.append(empEl('p', 'lv-birthday-title', next.days === 0 ? 'Birthday today!' : next.label),
+    empEl('p', 'lv-birthday-sub', next.days === 0 ? `Turns ${next.age} today` : `In ${next.days} day${next.days === 1 ? '' : 's'} • turns ${next.age}`));
+  birthday.append(box);
+  if (next) {
+    const when = empEl('div', 'lv-birthday-who');
+    when.append(empAvatar(employee));
+    const text = empEl('div', 'lv-birthday-who-text');
+    text.append(empEl('strong', '', employee.name), empEl('span', '', next.label));
+    when.append(text);
+    birthday.append(empEl('p', 'lv-label', next.month === new Date().getMonth() && next.days < 31 ? 'This month' : 'Next birthday'), when);
+  }
+
+  // Attendance Overview
+  const attendance = empEl('section', 'lv-card lv-attendance');
+  const head = empEl('div', 'lv-att-head');
+  head.append(empEl('h3', 'lv-big-title', 'Attendance Overview'), empEl('p', 'lv-label', 'Weekly attendance metrics'));
+  const body = empEl('div', 'lv-att-body');
+  const bars = empEl('div', 'lv-bars');
+  const days = overview?.attendance?.days || {};
+  ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach((day, i) => {
+    const value = Math.max(0, Math.min(100, Number(days[day]) || 0));
+    const bar = empEl('div', `lv-bar lv-bar-${i}`);
+    const track = empEl('div', 'lv-bar-track');
+    const fill = empEl('div', 'lv-bar-fill');
+    fill.style.height = `${value}%`;
+    track.title = `${day}: ${value}%`;
+    track.append(fill);
+    bar.append(track, empEl('span', 'lv-bar-day', day.toUpperCase()));
+    bars.append(bar);
+  });
+  const average = Math.max(0, Math.min(100, Math.round(Number(overview?.attendance?.monthlyAverage) || 0)));
+  const ring = empEl('div', 'lv-ring-wrap');
+  const circle = empEl('div', 'lv-ring');
+  circle.style.setProperty('--lv-pct', average);
+  circle.append(empEl('strong', '', `${average}%`), empEl('span', '', 'AVG'));
+  ring.append(circle, empEl('span', 'lv-ring-pill', 'Monthly avg'));
+  body.append(bars, ring);
+  attendance.append(head, body);
+  top.append(birthday, attendance);
+
+  // Leave Approvals
+  const leaves = empEl('section', 'lv-card lv-leaves');
+  leaves.append(lvCardHead('Leave Approvals', 'shield', empEl('span', 'lv-tag', 'Recent')));
+  const leaveRows = overview?.leaves || [];
+  if (!leaveRows.length) leaves.append(empEl('div', 'lv-empty', overview ? 'No leave requests yet.' : 'Loading…'));
+  else {
+    const list = empEl('ul', 'lv-list');
+    list.append(...leaveRows.map(lvLeaveRow));
+    leaves.append(list);
+  }
+
+  // Documents Expiry
+  const docs = empEl('section', 'lv-card lv-docs');
+  docs.append(empEl('h3', 'lv-card-title lv-docs-title', 'Documents Expiry'));
+  const circles = empEl('div', 'lv-docs-circles');
+  const counts = overview?.documents || {};
+  [['expired', 'Already expired'], ['tenDays', 'Expires in 10 days'], ['month', 'Expires in a month']].forEach(([key, label]) => {
+    const item = empEl('div', `lv-doc lv-doc-${key}`);
+    item.append(empEl('span', 'lv-doc-circle', String(counts[key] || 0).padStart(2, '0')), empEl('span', 'lv-doc-label', label));
+    circles.append(item);
+  });
+  docs.append(circles);
+
+  // Recent Activities
+  const activities = empEl('section', 'lv-card lv-activities');
+  activities.append(lvCardHead('Recent Activities', 'history'));
+  const activityRows = overview?.activities || [];
+  if (!activityRows.length) activities.append(empEl('div', 'lv-empty', overview ? 'No activity yet.' : 'Loading…'));
+  else {
+    const list = empEl('ul', 'lv-list lv-acts');
+    list.append(...activityRows.map(lvActivityRow));
+    activities.append(list);
+  }
+
+  bottom.append(leaves, docs, activities);
+  grid.append(top, bottom);
+  lvEl('employee-body').replaceChildren(grid);
+}
+
+function closeLeaveEmployee() {
+  const id = leaveApproval.employee?.id;
+  leaveApproval.employee = null;
+  lvEl('employee').hidden = true;
+  lvEl('employees').hidden = false;
+  (lvEl('grid').querySelector(`.dc-card[data-id="${CSS.escape(String(id))}"]`) || lvFocusTarget()).focus();
+}
+
+// The cards: ← → previous / next, ↑ ↓ the card above / below (↑ from the top row: the search), Home End, Enter opens.
+function handleLeaveCardKeys(event) {
+  const { key, target } = event;
+  const grid = lvEl('grid');
+  const cards = [...grid.querySelectorAll('.dc-card')];
+  if (!target.classList?.contains('dc-card')) {
+    if (target === lvEl('search') && key === 'ArrowDown' && cards.length) { event.preventDefault(); cards[0].focus(); return true; }
+    return false;
+  }
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(key)) return false;
+  event.preventDefault();
+  if (key === 'Enter') { if (!event.repeat) openLeaveEmployee(target.dataset.id); return true; }
+  const index = cards.indexOf(target);
+  const columns = Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length);
+  const go = i => cards[Math.max(0, Math.min(cards.length - 1, i))].focus();
+  if (key === 'ArrowRight') go(index + 1);
+  else if (key === 'ArrowLeft') go(index - 1);
+  else if (key === 'ArrowDown') { if (index + columns < cards.length) go(index + columns); else if (Math.floor(index / columns) < Math.floor((cards.length - 1) / columns)) go(cards.length - 1); }
+  else if (key === 'ArrowUp') { if (index - columns >= 0) go(index - columns); else lvEl('search').focus(); }
+  else if (key === 'Home') go(0);
+  else go(cards.length - 1);
+  return true;
+}
+function handleLeaveKeys(event) {
+  if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  const { key, target } = event;
+  const search = lvEl('search');
+  if (key === 'Escape') {
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (target === search && search.value) { search.value = ''; renderLeaveEmployees(); return true; }
+    if (leaveApproval.employee) { closeLeaveEmployee(); return true; }
+    goBack();
+    return true;
+  }
+  if (!leaveApproval.employee && handleLeaveCardKeys(event)) return true;
+  if (isTextEntry(target) || event.shiftKey) return false;
+  if (key === '/') { event.preventDefault(); if (leaveApproval.employee) closeLeaveEmployee(); search.focus(); return true; }
+  return false;
+}
+
+function initLeavePage() {
+  FORM_PAGES[LEAVE_ROUTE] = {
+    page: 'leave',
+    alwaysReset: true,                     // every visit reads the employees afresh
+    isEditing: () => false,
+    reset() {
+      Object.assign(leaveApproval, { loaded: false, employee: null });
+      lvEl('search').value = '';
+      lvEl('grid').replaceChildren();
+      lvEl('empty').hidden = true;
+      lvEl('employee').hidden = true;
+      lvEl('employees').hidden = false;
+      renderLeaveEmployees();
+      loadLeaveEmployees();
+    },
+    firstField: () => lvFocusTarget(),
+  };
+  FORM_KEY_HANDLERS.leave = handleLeaveKeys;
+  lvEl('search').addEventListener('input', renderLeaveEmployees);
+  lvEl('grid').addEventListener('click', event => { const card = event.target.closest('.dc-card'); if (card) openLeaveEmployee(card.dataset.id); });
+  lvEl('back').addEventListener('click', closeLeaveEmployee);
+  lvEl('employee-body').addEventListener('click', event => {
+    const button = event.target.closest('[data-decide]');
+    if (button) decideLeave(button.closest('.lv-leave').dataset.id, button.dataset.decide);
+  });
+}
+
+/* ---------- Leave Request  (#/employee/leave-request · Employee Management › Leave Request) ----------
+   The signed-in employee's own leave (api/my-leaves.php, the mobile app's endpoint too), as Loan Approval's pages:
+   My Requests (Requests You Raised: cards; View Details shows one in full with its approval trail, and Cancel Request
+   while Pending), Manager / HR / Admin Approval (the requests waiting at that stage: Leave Approval's, Leave HR
+   Approval's permission; Admin: every pending one, for admins. Manager's Approve sends it to HR, HR's approves it, an
+   admin's approves it at once; Reject ends it; api/leave-approvals.php) and
+   Create a Request (Leave Category; Leave Duration: Single Day with a Date and Day Portion, or Multiple Days From – To;
+   Reason / Remarks). Every login linked to an employee has it, staff included.
+   Keys, the lists: N creates; M My Requests, G Manager, H HR, A Admin Approval; arrows move between cards, Enter opens
+   one, Esc goes back. The form: Enter moves to the next
+   field (submits from the last), ← → switch Single Day / Multiple Days, Ctrl+S submits, Esc back to the list. */
+
+const LEAVE_REQUEST_ROUTE = 'employee/leave-request';
+const LR_API = 'api/my-leaves.php';
+const leaveRequest = { data: null, view: 'list', tab: 'mine', approvals: {}, duration: 'single', saving: false, deciding: false, details: null, seq: 0, approvalSeq: {} };
+// The approval tabs: Manager and HR, one per stage (employee → Manager → HR: HR's approval is final), and Admin (every
+// pending request: an admin's approval is final at either stage). A tab lists its requests for those who may see it;
+// the others see why it is empty.
+const LR_STAGES = [
+  { tab: 'manager', stage: 'Manager', title: 'Manager Approval', can: () => canDo('employee/leave-approval', 'view'),
+    sub: 'Leave requests waiting for the manager. Approving sends them to HR.', none: 'Leave Approval' },
+  { tab: 'hr', stage: 'HR', title: 'HR Approval', can: () => canDo('employee/leave-hr-approval', 'view'),
+    sub: 'Leave requests the manager approved. Approving approves the leave.', none: 'Leave HR Approval' },
+  { tab: 'admin', stage: 'Admin', title: 'Admin Approval', can: () => userAccess.admin,
+    sub: 'Every pending leave request, at any step. Your approval approves the leave at once.', none: null },
+];
+const lrStage = tab => LR_STAGES.find(entry => entry.tab === tab) || null;
+const lrEl = suffix => byId(`lr-${suffix}`);
+// The server's field → the form's field (its error shows under it).
+const LR_FIELD_IDS = { leaveType: 'type', dayPortion: 'portion' };
+const LR_TYPE_LABELS = { 'Official Duty': 'Official Duty' };
+const lrTypeLabel = type => LR_TYPE_LABELS[type] || `${type} Leave`;
+const lrDate = iso => (iso ? new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '–');
+const lrDays = r => (r.halfDay ? '½ day' : `${r.days} day${r.days === 1 ? '' : 's'}`);
+const lrStatusText = r => r.statusText || (r.status === 'Pending' ? 'Pending Approval' : r.status);
+
+async function loadLeaveRequests() {
+  const seq = ++leaveRequest.seq;
+  try {
+    const data = await apiRequest(LR_API);
+    if (seq !== leaveRequest.seq) return;
+    leaveRequest.data = data;
+    leaveRequest.unlinked = false;
+  } catch (error) {
+    if (seq !== leaveRequest.seq) return;
+    leaveRequest.data = null;
+    if (error.status === 409) {           // the login is not linked to an employee
+      lrEl('unlinked').textContent = error.message;
+      leaveRequest.unlinked = true;
+      // An approver without an employee of their own (an admin): open on the first approval tab they have.
+      const first = LR_STAGES.find(stage => stage.can());
+      if (first && leaveRequest.tab === 'mine' && leaveRequest.view === 'list') setLeaveRequestTab(first.tab, currentPage === 'leave-request');
+      else showLeaveRequestView();
+      return;
+    }
+    showToast('Your leave could not be loaded', error.message, true);
+  }
+  renderLeaveRequests();
+}
+
+function lrCard(r, approval = false) {
+  const card = empEl('article', `lr-card lr-card-${r.status.toLowerCase()}`);
+  card.tabIndex = 0;
+  card.dataset.id = r.id;
+  card.setAttribute('aria-label', `${r.code}, ${lrTypeLabel(r.leaveType)}, ${r.status}`);
+  const top = empEl('div', 'lr-card-top');
+  top.append(empEl('span', 'lr-card-code', r.code), empEl('span', `lr-status lr-status-${r.status.toLowerCase()}`, lrStatusText(r)));
+  const title = empEl('h3', 'lr-card-title', lrTypeLabel(r.leaveType));
+  title.append(empEl('span', 'lr-card-muted', approval ? ` · for ${r.employee.name}` : ` · ${lrDays(r)}`));
+  const facts = empEl('dl', 'lr-facts');
+  const fact = (label, value) => { const box = empEl('div', ''); box.append(empEl('dt', '', label), empEl('dd', '', value)); facts.append(box); };
+  if (r.fromDate === r.toDate) { fact('Date', lrDate(r.fromDate)); fact('Day Portion', r.dayPortion || 'Full Day'); }
+  else { fact('From', lrDate(r.fromDate)); fact('To', lrDate(r.toDate)); }
+  fact('Days', lrDays(r));
+  fact('Requested On', lrDate(r.appliedAt));
+  const foot = empEl('div', 'lr-card-foot');
+  const view = empEl('button', 'lr-plain lr-view-btn', 'View Details');
+  view.type = 'button';
+  view.tabIndex = -1;                     // the card itself takes the focus; Enter opens it
+  foot.append(view);
+  if (approval && r.canDecide) {
+    for (const [action, label, cls] of [['reject', 'Reject', 'lr-reject'], ['approve', 'Approve', 'lr-primary']]) {
+      const button = empEl('button', `${cls} lr-view-btn`, label);
+      button.type = 'button';
+      button.dataset.decide = action;
+      foot.append(button);
+    }
+  }
+  card.append(top, title, facts, foot);
+  return card;
+}
+function renderLeaveRequests() {
+  const data = leaveRequest.data;
+  const leaves = data?.leaves || [];
+  lrEl('cards').replaceChildren(...leaves.map(r => lrCard(r)));
+  lrEl('empty').hidden = !data || leaves.length > 0;
+  showLeaveRequestView();
+}
+function renderLeaveApprovals(tab = leaveRequest.tab) {
+  const stage = lrStage(tab);
+  if (!stage) return;
+  const rows = leaveRequest.approvals[tab];
+  if (tab === leaveRequest.tab) {
+    lrEl('approval-title').textContent = stage.title;
+    lrEl('approval-sub').textContent = stage.sub;
+    lrEl('approval-cards').replaceChildren(...(rows || []).map(r => lrCard(r, true)));
+    const empty = lrEl('approval-empty');
+    if (!stage.can()) {
+      empty.textContent = stage.none
+        ? `You don't have permission for ${stage.title}. Ask your admin to give you ${stage.none} (User Setting).`
+        : 'Only an admin can give Admin Approval.';
+      empty.hidden = false;
+    } else {
+      empty.textContent = `No leave requests are waiting for ${stage.title}.`;
+      empty.hidden = !rows || rows.length > 0;
+    }
+  }
+  if (rows) {
+    const waiting = rows.filter(r => r.canDecide).length;
+    lrEl(`count-${tab}`).textContent = String(waiting);
+    lrEl(`count-${tab}`).hidden = waiting === 0;
+  }
+}
+// One stage's requests (its tab), or every stage this user may see (the badges).
+async function loadLeaveApprovals(tab = null) {
+  const tabs = tab ? [tab] : LR_STAGES.map(entry => entry.tab);
+  await Promise.all(tabs.map(async key => {
+    const stage = lrStage(key);
+    if (!stage.can()) { renderLeaveApprovals(key); return; }
+    const seq = leaveRequest.approvalSeq[key] = (leaveRequest.approvalSeq[key] || 0) + 1;
+    try {
+      const rows = await apiRequest(`${LV_API}?pending=1&stage=${encodeURIComponent(stage.stage)}`);
+      if (seq !== leaveRequest.approvalSeq[key]) return;
+      leaveRequest.approvals[key] = rows;
+    } catch (error) {
+      if (seq !== leaveRequest.approvalSeq[key]) return;
+      showToast(`${stage.title} could not be loaded`, error.message, true);
+    }
+    renderLeaveApprovals(key);
+  }));
+}
+// Which view shows: the form, else the tab's list. The header's Create a Request hides on the form (as the design).
+function showLeaveRequestView() {
+  const approval = Boolean(lrStage(leaveRequest.tab));
+  // The login has no employee of its own: My Requests says so (the approval tabs work as usual).
+  lrEl('unlinked').hidden = !leaveRequest.unlinked || approval;
+  if (leaveRequest.unlinked && !approval) {
+    lrEl('list-view').hidden = lrEl('form-view').hidden = lrEl('approval-view').hidden = true;
+  } else {
+    const form = leaveRequest.view === 'form';
+    lrEl('form-view').hidden = !form;
+    lrEl('list-view').hidden = form || approval;
+    lrEl('approval-view').hidden = form || !approval;
+  }
+  lrEl('head-create').hidden = leaveRequest.view === 'form' || !leaveRequest.data;
+  for (const tab of document.querySelectorAll('#leave-request-page .lr-tab')) {
+    const on = leaveRequest.view === 'form' ? tab.dataset.tab === 'mine' : tab.dataset.tab === leaveRequest.tab;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+}
+const LR_TABS = ['mine', ...LR_STAGES.map(entry => entry.tab)];
+function setLeaveRequestTab(tab, focus = true) {
+  leaveRequest.tab = tab;
+  leaveRequest.view = 'list';
+  showLeaveRequestView();
+  if (lrStage(tab)) { renderLeaveApprovals(tab); loadLeaveApprovals(tab); }
+  if (focus) lrFocusTarget().focus();
+}
+const lrCardsEl = () => lrEl(lrStage(leaveRequest.tab) ? 'approval-cards' : 'cards');
+const lrFocusTarget = () => (leaveRequest.view === 'form' ? lrEl('type')
+  : lrCardsEl().querySelector('.lr-card') || lrEl(lrStage(leaveRequest.tab) ? `tab-${leaveRequest.tab}` : 'head-create'));
+
+// ---- The form
+function lrToday() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+function setLeaveDuration(duration, focus = false) {
+  leaveRequest.duration = duration;
+  for (const button of lrEl('form').querySelectorAll('.lr-seg')) {
+    const on = button.dataset.duration === duration;
+    button.setAttribute('aria-checked', String(on));
+    button.tabIndex = on ? 0 : -1;
+    if (on && focus) button.focus();
+  }
+  lrEl('single').hidden = duration !== 'single';
+  lrEl('multiple').hidden = duration !== 'multiple';
+  // Switching carries the date over: Single Day's date starts the stretch; a stretch's first day is the single day.
+  if (duration === 'multiple' && !lrEl('from').value) lrEl('from').value = lrEl('date').value;
+  if (duration === 'single' && lrEl('from').value) lrEl('date').value = lrEl('from').value;
+  showLeaveRequestErrors();
+  updateLeaveRequestDays();
+}
+function leaveRequestPayload() {
+  const single = leaveRequest.duration === 'single';
+  const from = single ? lrEl('date').value : lrEl('from').value;
+  return {
+    leaveType: lrEl('type').value, fromDate: from, toDate: single ? from : (lrEl('to').value || from),
+    dayPortion: single ? lrEl('portion').value : 'Full Day', reason: lrEl('reason').value.trim(),
+  };
+}
+function updateLeaveRequestDays() {
+  const { fromDate, toDate, dayPortion } = leaveRequestPayload();
+  let text = '';
+  if (fromDate && toDate && toDate >= fromDate) {
+    const count = dayPortion !== 'Full Day' ? 0.5 : Math.round((new Date(`${toDate}T00:00:00`) - new Date(`${fromDate}T00:00:00`)) / 86400000) + 1;
+    text = count === 0.5 ? `Half a day of leave (${dayPortion.toLowerCase()})` : `${count} day${count === 1 ? '' : 's'} of leave`;
+  }
+  lrEl('days').textContent = text;
+}
+// Errors by the server's field names; the dates go under the fields shown (Date, or From / To).
+function showLeaveRequestErrors(fields = {}) {
+  const single = leaveRequest.duration === 'single';
+  const map = { ...LR_FIELD_IDS, fromDate: single ? 'date' : 'from', toDate: single ? 'date' : 'to' };
+  const shown = {};
+  for (const [key, message] of Object.entries(fields)) if (map[key] && !shown[map[key]]) shown[map[key]] = message;
+  for (const id of ['type', 'date', 'portion', 'from', 'to']) {
+    const error = lrEl(`${id}-error`);
+    error.textContent = shown[id] || '';
+    error.hidden = !shown[id];
+    lrEl(id).toggleAttribute('aria-invalid', Boolean(shown[id]));
+  }
+  return Object.keys(shown).map(lrEl)[0] || null;
+}
+function openLeaveRequestForm() {
+  if (!leaveRequest.data) return;
+  leaveRequest.view = 'form';
+  lrEl('form').reset();
+  lrEl('date').value = lrToday();
+  lrEl('from').value = lrEl('to').value = '';
+  setLeaveDuration('single');
+  showLeaveRequestView();
+  lrEl('type').focus();
+}
+function closeLeaveRequestForm() {
+  leaveRequest.view = 'list';
+  leaveRequest.tab = 'mine';
+  showLeaveRequestView();
+  lrFocusTarget().focus();
+}
+async function submitLeaveRequest() {
+  if (leaveRequest.saving) return;
+  const payload = leaveRequestPayload();
+  const errors = {};
+  if (!payload.leaveType) errors.leaveType = 'Choose the leave category.';
+  if (!payload.fromDate) errors.fromDate = leaveRequest.duration === 'single' ? 'Enter the date of leave.' : 'Enter the first day of leave.';
+  if (leaveRequest.duration === 'multiple' && !lrEl('to').value) errors.toDate = 'Enter the last day of leave.';
+  else if (payload.fromDate && payload.toDate < payload.fromDate) errors.toDate = 'To cannot be before From.';
+  const first = showLeaveRequestErrors(errors);
+  if (first) { first.focus(); return; }
+  leaveRequest.saving = true;
+  lrEl('submit').disabled = true;
+  try {
+    const saved = await apiRequest(LR_API, { method: 'POST', json: payload });
+    showToast('Leave request sent', `${saved.code} • ${lrTypeLabel(saved.leaveType)}, ${lrDays(saved)} • waiting for approval`);
+    leaveRequest.view = 'list';
+    leaveRequest.tab = 'mine';
+    await loadLeaveRequests();
+    loadLeaveApprovals();
+    lrFocusTarget().focus();
+  } catch (error) {
+    const field = showLeaveRequestErrors(error.fields || {});
+    if (field) field.focus();
+    showToast('The leave request could not be sent', error.message, true);
+  } finally {
+    leaveRequest.saving = false;
+    lrEl('submit').disabled = false;
+  }
+}
+
+// ---- View Details
+const lrFindRequest = id => [...(leaveRequest.approvals[leaveRequest.tab] || []), ...(leaveRequest.data?.leaves || [])].find(row => String(row.id) === String(id));
+function openLeaveRequestDetails(id) {
+  const r = lrFindRequest(id);
+  if (!r) return;
+  leaveRequest.details = r;
+  lrEl('details-code').textContent = r.code;
+  lrEl('details-title').textContent = lrTypeLabel(r.leaveType);
+  const rows = [
+    ['Employee', `${r.employee.name} (${r.employee.code})`],
+    ['Status', lrStatusText(r)],
+    ...(r.fromDate === r.toDate ? [['Date', lrDate(r.fromDate)], ['Day Portion', r.dayPortion || 'Full Day']] : [['From', lrDate(r.fromDate)], ['To', lrDate(r.toDate)]]),
+    ['Days', lrDays(r)],
+    ['Requested On', lrDate(r.appliedAt)],
+    ['Reason / Remarks', r.reason || '–'],
+  ];
+  // The approval trail: Manager, HR, Admin — approved / rejected by whom and when (with the note), pending, waiting.
+  for (const step of r.approvals || []) {
+    const text = step.status === 'Approved' || step.status === 'Rejected'
+      ? `${step.status} by ${step.by || '–'} on ${lrDate(step.at)}${step.note ? ` — ${step.note}` : ''}`
+      : step.status === 'Pending' ? 'Waiting for approval' : step.status === 'Waiting' ? 'Not yet' : '–';
+    rows.push([`${step.stage} Approval`, text, 'wide']);
+  }
+  if (!r.approvals && r.decidedAt) rows.push([`${r.status} By`, `${r.decidedBy || '–'} on ${lrDate(r.decidedAt)}`]);
+  if (r.cancelledAt) rows.push(['Cancelled On', lrDate(r.cancelledAt)]);
+  lrEl('details-body').replaceChildren(...rows.map(([label, value, wide]) => {
+    const box = empEl('div', wide || label === 'Reason / Remarks' ? 'lr-wide' : '');
+    box.append(empEl('dt', '', label), empEl('dd', '', value));
+    return box;
+  }));
+  lrEl('details-cancel').hidden = !r.canCancel;
+  lrEl('details-approve').hidden = lrEl('details-reject').hidden = !r.canDecide;
+  document.documentElement.classList.add('has-modal');
+  lrEl('details').showModal();
+  lrEl('details').querySelector('[data-lr-details="close"]').focus();
+}
+function closeLeaveRequestDetails() {
+  const dialog = lrEl('details');
+  if (!dialog.open) return;
+  dialog.close();
+  if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
+  const id = leaveRequest.details?.id;
+  leaveRequest.details = null;
+  (lrCardsEl().querySelector(`.lr-card[data-id="${CSS.escape(String(id))}"]`) || lrFocusTarget()).focus();
+}
+// Manager Approval: Approve / Reject (asks first), then both lists afresh (the employee or another approver may have
+// changed it meanwhile: the server says so).
+async function decideLeaveRequest(id, action) {
+  const r = lrFindRequest(id);
+  if (!r || leaveRequest.deciding) return;
+  if (lrEl('details').open) closeLeaveRequestDetails();
+  const ok = await confirmAction({
+    title: action === 'approve' ? 'Approve this leave?' : 'Reject this leave?',
+    message: `${r.employee.name}: ${lrTypeLabel(r.leaveType)}, ${r.fromDate === r.toDate ? lrDate(r.fromDate) : `${lrDate(r.fromDate)} – ${lrDate(r.toDate)}`} (${lrDays(r)}).`,
+    confirm: action === 'approve' ? 'Approve' : 'Reject',
+  });
+  if (!ok) return;
+  leaveRequest.deciding = true;
+  try {
+    const saved = await apiRequest(`${LV_API}?id=${encodeURIComponent(id)}`, { method: 'PUT', json: { action, stage: r.stage } });
+    const title = action === 'reject' ? 'Leave rejected' : saved.status === 'Approved' ? 'Leave approved' : `Approved: sent for ${saved.stage} approval`;
+    showToast(title, `${r.code} • ${r.employee.name} • ${lrTypeLabel(r.leaveType)}`);
+  } catch (error) {
+    showToast(action === 'approve' ? 'The leave could not be approved' : 'The leave could not be rejected', error.message, true);
+  } finally {
+    leaveRequest.deciding = false;
+  }
+  await loadLeaveApprovals();
+  if (leaveRequest.data) loadLeaveRequests();
+  lrFocusTarget().focus();
+}
+async function cancelLeaveRequest() {
+  const r = leaveRequest.details;
+  if (!r) return;
+  closeLeaveRequestDetails();
+  const ok = await confirmAction({
+    title: 'Cancel this leave request?',
+    message: `${r.code} • ${lrTypeLabel(r.leaveType)}, ${lrDays(r)}. It will no longer go for approval.`,
+    confirm: 'Cancel Request',
+  });
+  if (!ok) return;
+  try {
+    await apiRequest(`${LR_API}?id=${encodeURIComponent(r.id)}`, { method: 'DELETE' });
+    showToast('Leave request cancelled', `${r.code} • ${lrTypeLabel(r.leaveType)}`);
+  } catch (error) {
+    showToast('The request could not be cancelled', error.message, true);
+  }
+  await loadLeaveRequests();
+  loadLeaveApprovals();
+  (lrEl('cards').querySelector(`.lr-card[data-id="${CSS.escape(String(r.id))}"]`) || lrFocusTarget()).focus();
+}
+
+// ---- Keys
+function handleLeaveRequestCardKeys(event) {
+  const { key, target } = event;
+  if (!target.classList?.contains('lr-card')) return false;
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(key)) return false;
+  event.preventDefault();
+  if (key === 'Enter') { if (!event.repeat) openLeaveRequestDetails(target.dataset.id); return true; }
+  const cards = [...lrCardsEl().querySelectorAll('.lr-card')];
+  const index = cards.indexOf(target);
+  const columns = Math.max(1, getComputedStyle(lrCardsEl()).gridTemplateColumns.split(' ').filter(Boolean).length);
+  const go = i => cards[Math.max(0, Math.min(cards.length - 1, i))].focus();
+  if (key === 'ArrowRight') go(index + 1);
+  else if (key === 'ArrowLeft') go(index - 1);
+  else if (key === 'ArrowDown') go(index + columns < cards.length ? index + columns : index);
+  else if (key === 'ArrowUp') { if (index - columns >= 0) go(index - columns); else lrEl(leaveRequest.tab === 'approval' ? 'tab-approval' : 'head-create').focus(); }
+  else if (key === 'Home') go(0);
+  else go(cards.length - 1);
+  return true;
+}
+function handleLeaveRequestKeys(event) {
+  if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  const { key, target } = event;
+  if (lrEl('details').open) {
+    if (key !== 'Escape') return false;
+    event.preventDefault();
+    if (!event.repeat) closeLeaveRequestDetails();
+    return true;
+  }
+  const form = leaveRequest.view === 'form';
+  if (form && (event.ctrlKey || event.metaKey) && key.toLowerCase() === 's') {
+    event.preventDefault();
+    if (!event.repeat) submitLeaveRequest();
+    return true;
+  }
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  if (key === 'Escape') {
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (form) closeLeaveRequestForm(); else goBack();
+    return true;
+  }
+  if (form) {
+    if (target.classList?.contains('lr-seg') && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+      event.preventDefault();
+      setLeaveDuration(key === 'ArrowLeft' ? 'single' : 'multiple', true);
+      return true;
+    }
+    // Enter: the next field (the reason takes new lines with Shift+Enter; Enter on it submits).
+    if (key === 'Enter' && !event.shiftKey && target.closest?.('#lr-form') && target.tagName !== 'BUTTON') {
+      event.preventDefault();
+      const single = leaveRequest.duration === 'single';
+      const order = ['type', single ? 'date' : 'from', single ? 'portion' : 'to', 'reason'].map(lrEl);
+      const next = order[order.indexOf(target) + 1];
+      if (next) next.focus(); else submitLeaveRequest();
+      return true;
+    }
+    return false;
+  }
+  if (target.classList?.contains('lr-tab') && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+    event.preventDefault();
+    const at = LR_TABS.indexOf(target.dataset.tab);
+    const next = LR_TABS[(at + (key === 'ArrowLeft' ? -1 : 1) + LR_TABS.length) % LR_TABS.length];
+    setLeaveRequestTab(next, false);
+    lrEl(`tab-${next}`).focus();
+    return true;
+  }
+  if (handleLeaveRequestCardKeys(event)) return true;
+  if (isTextEntry(target) || event.shiftKey) return false;
+  // N: Create a Request; M: My Requests; G: Manager Approval; H: HR Approval; A: Admin Approval.
+  const letter = key.toLowerCase();
+  if (letter === 'n') { event.preventDefault(); if (!event.repeat) openLeaveRequestForm(); return true; }
+  const tab = { m: 'mine', g: 'manager', h: 'hr', a: 'admin' }[letter];
+  if (tab) { event.preventDefault(); if (!event.repeat) setLeaveRequestTab(tab); return true; }
+  return false;
+}
+
+function initLeaveRequestPage() {
+  FORM_PAGES[LEAVE_REQUEST_ROUTE] = {
+    page: 'leave-request',
+    alwaysReset: true,
+    isEditing: () => false,
+    reset() {
+      Object.assign(leaveRequest, { data: null, approvals: {}, view: 'list', tab: 'mine', details: null, unlinked: false });
+      lrEl('unlinked').hidden = true;
+      lrEl('cards').replaceChildren();
+      lrEl('approval-cards').replaceChildren();
+      lrEl('empty').hidden = lrEl('approval-empty').hidden = true;
+      for (const stage of LR_STAGES) lrEl(`count-${stage.tab}`).hidden = true;
+      showLeaveRequestView();
+      loadLeaveRequests();
+      loadLeaveApprovals();
+    },
+    firstField: () => lrFocusTarget(),
+  };
+  FORM_KEY_HANDLERS['leave-request'] = handleLeaveRequestKeys;
+  lrEl('head-create').addEventListener('click', openLeaveRequestForm);
+  for (const tab of document.querySelectorAll('#leave-request-page .lr-tab')) tab.addEventListener('click', () => setLeaveRequestTab(tab.dataset.tab));
+  lrEl('approval-cards').addEventListener('click', event => {
+    const decide = event.target.closest('[data-decide]');
+    const card = event.target.closest('.lr-card');
+    if (!card) return;
+    if (decide) decideLeaveRequest(card.dataset.id, decide.dataset.decide); else openLeaveRequestDetails(card.dataset.id);
+  });
+  for (const id of ['details-approve', 'details-reject']) lrEl(id).addEventListener('click', () => { const r = leaveRequest.details; if (r) decideLeaveRequest(r.id, lrEl(id).dataset.decide); });
+  lrEl('back').addEventListener('click', closeLeaveRequestForm);
+  lrEl('cancel').addEventListener('click', closeLeaveRequestForm);
+  lrEl('form').addEventListener('submit', event => { event.preventDefault(); submitLeaveRequest(); });
+  for (const button of lrEl('form').querySelectorAll('.lr-seg')) button.addEventListener('click', () => setLeaveDuration(button.dataset.duration, true));
+  for (const id of ['date', 'portion', 'from', 'to']) {
+    lrEl(id).addEventListener('input', updateLeaveRequestDays);
+    lrEl(id).addEventListener('change', updateLeaveRequestDays);
+  }
+  // A From date fills an empty To date.
+  lrEl('from').addEventListener('change', () => { if (!lrEl('to').value && lrEl('from').value) { lrEl('to').value = lrEl('from').value; updateLeaveRequestDays(); } });
+  lrEl('cards').addEventListener('click', event => { const card = event.target.closest('.lr-card'); if (card) openLeaveRequestDetails(card.dataset.id); });
+  const details = lrEl('details');
+  details.addEventListener('cancel', event => { event.preventDefault(); closeLeaveRequestDetails(); });
+  details.addEventListener('click', event => {
+    if (event.target === details || event.target.closest('[data-lr-details="close"]')) closeLeaveRequestDetails();
+  });
+  lrEl('details-cancel').addEventListener('click', cancelLeaveRequest);
 }
 
 // The Employee pages' dropdowns (the form's and the Filter popup's; the phone codes keep theirs): a click opens the
@@ -5962,6 +6706,11 @@ const employeeForm = createFormPage({
    ===================================================================== */
 
 const PERM_ACTIONS = ['view', 'create', 'edit', 'delete'];
+// User Setting › Role: Staff (module cards only), Manager / HR / Accounts (the dashboard; may have Dashboard and Employee
+// Management), Admin (full access). backend/src/permissions.php USER_ROLES.
+const USER_ROLE_NAMES = { staff: 'Staff', manager: 'Manager', hr: 'HR', accounts: 'Accounts', admin: 'Admin' };
+const USER_ROLES_MANAGERIAL = ['manager', 'hr', 'accounts', 'admin'];
+const userRoleName = role => USER_ROLE_NAMES[role] || 'Staff';
 let userAccess = { admin: true, landing: 'dashboard', permissions: {}, modules: [], keys: new Set() };
 
 function setUserAccess(user) {
@@ -5971,6 +6720,7 @@ function setUserAccess(user) {
     userId: user.id ?? null,
     landing: user.landing || 'dashboard',
     permissions: user.permissions || {},
+    employeeId: user.employeeId ?? null,
     modules,
     keys: new Set(modules.flatMap(module => module.subs.map(sub => `${module.key}/${sub.key}`))),
   };
@@ -5980,9 +6730,16 @@ function setUserAccess(user) {
 const ADMIN_ONLY_PAGES = ['employee/user-setting'];
 const MANAGER_ONLY_MODULES = ['dashboard', 'employee'];
 const adminOnlyRoute = route => ADMIN_ONLY_PAGES.some(page => route === page || route.startsWith(`${page}/`));
-const managerOnlyRoute = route => MANAGER_ONLY_MODULES.includes(route.split('/')[0]) && userAccess.landing === 'modules';
-const canDo = (key, action = 'view') => userAccess.admin
-  || (!adminOnlyRoute(key) && !managerOnlyRoute(key) && Boolean(userAccess.permissions[key]?.[action]));
+// An employee's own pages (Employee Management › Leave Request): open to every login linked to an employee, staff too
+// (for staff they are all of Employee Management), and to nobody else, admins included.
+const SELF_SERVICE_PAGES = ['employee/leave-request'];
+const selfServiceRoute = route => SELF_SERVICE_PAGES.some(page => route === page || route.startsWith(`${page}/`));
+const managerOnlyRoute = route => MANAGER_ONLY_MODULES.includes(route.split('/')[0]) && userAccess.landing === 'modules' && !selfServiceRoute(route);
+// Leave Request: the login's own leave (linked to an employee), or an approver's tabs (Manager, HR, Admin Approval).
+const selfServiceAllowed = () => Boolean(userAccess.employeeId) || userAccess.admin
+  || (userAccess.landing !== 'modules' && ['employee/leave-approval', 'employee/leave-hr-approval'].some(key => userAccess.permissions[key]?.view));
+const canDo = (key, action = 'view') => (selfServiceRoute(key) ? selfServiceAllowed()
+  : userAccess.admin || (!adminOnlyRoute(key) && !managerOnlyRoute(key) && Boolean(userAccess.permissions[key]?.[action])));
 
 // The permission a route needs: { keys, action }, or null for pages anyone signed in may open (the home page).
 function routePermission(route) {
@@ -5996,6 +6753,7 @@ function routePermission(route) {
   return { keys: [key], action: rest === 'new' ? 'create' : rest.startsWith('edit') ? 'edit' : 'view' };
 }
 function routeAllowed(route) {
+  if (selfServiceRoute(route)) return selfServiceAllowed();
   if (userAccess.admin) return true;
   if (adminOnlyRoute(route) || managerOnlyRoute(route)) return false;
   const need = routePermission(route);
@@ -6026,21 +6784,34 @@ function initNoAccessPage() {
 
 // The Quick Menu: entries this user may not open are dimmed (they still open the "no permission" page), and so is a
 // module none of whose pages is allowed. The dashboard's figures hide without Dashboard › Overview.
+// Takes a Quick Menu entry out, with its section heading when it was the section's only entry.
+function removeMenuEntry(link) {
+  const heading = link.previousElementSibling;
+  if (heading?.classList.contains('qm-section') && !(link.nextElementSibling && !link.nextElementSibling.classList.contains('qm-section'))) heading.remove();
+  link.remove();
+}
 function applyUserAccess() {
   const menu = byId('quick-menu');
+  // Leave Request is an employee's own (and the approvers'): a login with neither does not get it.
+  if (!selfServiceAllowed()) {
+    for (const page of SELF_SERVICE_PAGES) for (const link of menu.querySelectorAll(`a.qm-item[href="#/${page}"]`)) removeMenuEntry(link);
+  }
   // Not an admin: User Setting leaves the menu (with its heading); staff also lose Employee Management altogether, so no
   // entry, letter or arrow stop reaches them.
   if (!userAccess.admin) {
     for (const page of ADMIN_ONLY_PAGES) {
-      for (const link of menu.querySelectorAll(`a.qm-item[href="#/${page}"], a.qm-item[href^="#/${page}/"]`)) {
-        const heading = link.previousElementSibling;
-        if (heading?.classList.contains('qm-section') && !(link.nextElementSibling && !link.nextElementSibling.classList.contains('qm-section'))) heading.remove();
-        link.remove();
-      }
+      for (const link of menu.querySelectorAll(`a.qm-item[href="#/${page}"], a.qm-item[href^="#/${page}/"]`)) removeMenuEntry(link);
     }
     if (userAccess.landing === 'modules') {
-      menu.querySelector('.qm-view[data-view="main"] [data-qm-open="employee"]')?.remove();
-      for (const view of menu.querySelectorAll('.qm-view[data-view="employee"], .qm-view[data-view^="employee-"]')) view.remove();
+      // Staff: Employee Management is only their Leave Request (none at all without an employee).
+      const views = [...menu.querySelectorAll('.qm-view[data-view="employee"], .qm-view[data-view^="employee-"]')];
+      for (const view of views) {
+        for (const link of view.querySelectorAll('a.qm-item[href^="#/"]')) if (!selfServiceRoute(link.getAttribute('href').slice(2))) removeMenuEntry(link);
+      }
+      if (!menu.querySelector('.qm-view[data-view="employee"] a.qm-item[href^="#/"]')) {
+        menu.querySelector('.qm-view[data-view="main"] [data-qm-open="employee"]')?.remove();
+        for (const view of views) view.remove();
+      }
     }
   }
   for (const link of menu.querySelectorAll('a.qm-item[href^="#/"]')) {
@@ -6320,6 +7091,9 @@ function userPermCheck(attrs, label) {
 
 function renderUserPerms() {
   const body = userEl('perm-body');
+  const admin = userEl('role').value === 'admin';
+  userEl('perms-admin').hidden = !admin;
+  userEl('perms-table').hidden = admin;
   const focused = document.activeElement;
   const focusKey = body.contains(focused) ? [focused.dataset.permKey, focused.dataset.permModule, focused.dataset.permAction, focused.dataset.permToggle].join('|') : null;
   const rows = [];
@@ -6343,8 +7117,8 @@ function renderUserPerms() {
     name.append(badge, text);
     cell.append(toggle, name);
     row.append(cell);
-    const managersOnly = MANAGER_ONLY_MODULES.includes(module.key) && userEl('role').value !== 'manager';
-    if (managersOnly) { row.classList.add('is-locked'); text.lastChild.textContent = 'Managers only: not for staff'; }
+    const managersOnly = MANAGER_ONLY_MODULES.includes(module.key) && !USER_ROLES_MANAGERIAL.includes(userEl('role').value);
+    if (managersOnly) { row.classList.add('is-locked'); text.lastChild.textContent = 'Not for staff: Manager, HR, Accounts and Admin'; }
     for (const action of ['access', ...PERM_ACTIONS]) {
       const td = empEl('td', 'us-col-check');
       const box = userPermCheck({ permModule: module.key, permAction: action }, `${module.name}: ${action}`);
@@ -6404,7 +7178,7 @@ function renderUserWho() {
   userEl('who-meta').textContent = employee
     ? [employee.email, employee.designation || 'Staff'].filter(Boolean).join(' · ')
     : 'Pick a user below to set their login and access';
-  if (employee) userEl('who-meta').textContent = [employee.email, userEl('role').value === 'manager' ? 'Manager' : 'Staff'].filter(Boolean).join(' · ');
+  if (employee) userEl('who-meta').textContent = [employee.email, userRoleName(userEl('role').value)].filter(Boolean).join(' · ');
   const active = userEl('active').checked;
   userEl('active-label').textContent = active ? 'Active' : 'Inactive';
   userEl('active-label').classList.toggle('is-off', !active);
@@ -6485,7 +7259,7 @@ async function loadUserList() {
   renderUserList();
 }
 
-const userModulesAllowed = user => (user.admin ? null
+const userModulesAllowed = user => (user.admin || user.role === 'admin' ? null
   : userAccess.modules.filter(module => module.subs.some(sub => user.permissions?.[`${module.key}/${sub.key}`]?.view)).length);
 const userInitials = name => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join('') || '?';
 const userIsLocked = user => user.admin || user.id === userAccess.userId;
@@ -6519,7 +7293,7 @@ function renderUserList() {
     pass.append(el('span', 'ul-dots', '••••••••'));
     pass.title = 'Hidden here: open Edit to see or change it.';
     const role = el('td');
-    role.append(el('span', `ul-role ul-role-${user.admin ? 'admin' : user.role}`, user.admin ? 'Admin' : user.role === 'manager' ? 'Manager' : 'Staff'));
+    role.append(el('span', `ul-role ul-role-${user.admin ? 'admin' : user.role}`, user.admin ? 'Admin' : userRoleName(user.role)));
     const status = el('td');
     status.append(el('span', `ul-status${user.active ? '' : ' is-off'}`, user.active ? 'Active' : 'Inactive'));
     const allowed = userModulesAllowed(user);
@@ -6732,12 +7506,15 @@ const userForm = createFormPage({
   init() {
     userEl('employee').addEventListener('input', userPicked);
     userEl('active').addEventListener('change', () => { renderUserWho(); userForm.record(); });
-    // A manager gets the dashboard figures and Employee (view); staff have neither, so their ticks are cleared and locked.
+    // Manager, HR and Accounts get the dashboard figures and Employee Management (view); staff have neither, so their
+    // ticks are cleared and locked. HR also gets Leave HR Approval (view and edit: HR Approval). Admin needs no ticks.
     userEl('role').addEventListener('change', () => {
+      const role = userEl('role').value;
+      const managerial = USER_ROLES_MANAGERIAL.includes(role);
       for (const module of userState.modules.filter(entry => MANAGER_ONLY_MODULES.includes(entry.key))) {
-        const manager = userEl('role').value === 'manager';
-        for (const key of userModuleKeys(module)) userSetFlag(key, manager ? 'view' : 'access', manager);
+        for (const key of userModuleKeys(module)) userSetFlag(key, managerial ? 'view' : 'access', managerial);
       }
+      if (role === 'hr') userSetFlag('employee/leave-hr-approval', 'edit', true);
       renderUserPerms();
       renderUserWho();
       userForm.absorb();
@@ -21288,6 +22065,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   initEmployeesPage();
   initDocCenterPage();
   initDocBell();
+  initLeavePage();
+  initLeaveRequestPage();
   userForm.init();
   initUserSettingPage();
   initNoAccessPage();

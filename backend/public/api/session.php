@@ -21,9 +21,11 @@ if ($user !== null) {
     }
     $user['admin'] = $access['admin'];
     $user['role'] = $access['admin'] ? 'admin' : $access['role'];
-    // Where the app opens: the dashboard for admins and managers, the module cards for staff.
-    $user['landing'] = $access['admin'] || $access['role'] === 'manager' ? 'dashboard' : 'modules';
+    // Where the app opens: the dashboard for admins, managers, HR and accounts; the module cards for staff.
+    $user['landing'] = $access['admin'] || in_array($access['role'], USER_ROLES_MANAGERIAL, true) ? 'dashboard' : 'modules';
     $user['permissions'] = $access['admin'] ? null : (object) $access['permissions'];
+    // The employee this login belongs to, or null: Employee Management › Leave Request is theirs (staff included).
+    $user['employeeId'] = $access['employeeId'];
     $user['modules'] = PERMISSION_MODULES;
     // The company's base currency and VAT (Create a Company): the page prices, converts and labels in them.
     $user['baseCurrency'] = company_base_currency();

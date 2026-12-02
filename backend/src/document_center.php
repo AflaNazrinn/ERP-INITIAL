@@ -62,10 +62,47 @@ function document_center_employee(int $id): array
 
 /* Adds documents to an employee's record (employee_documents: Employee › Edit and the profile show them too), each
    with its type; all or nothing. Returns { employee, documents }. */
-function document_center_employee_upload(int $employeeId, array $files, array $types): array
+function document_center_employee_upload(int $employeeId, array $files, array $details): array
 {
-    employee_documents_upload($employeeId, $files, $types);
+    employee_row($employeeId);
+    $meta = document_store_details($details, $files, 60);   // employee_documents.doc_type
+    validate_uploads($files);
+    $stored = null;
+    try {
+        [$stored, $original] = store_upload($files[0], EMPLOYEE_DOCUMENT_FOLDER);
+        query('INSERT INTO employee_documents (employee_id, doc_type, file_path, original_name, expiry_date, remarks) VALUES (?, ?, ?, ?, ?, ?)',
+            [$employeeId, $meta['doc_name'], $stored, $original, $meta['expiry_date'], $meta['remarks'] === '' ? null : $meta['remarks']]);
+    } catch (Throwable $e) {
+        if ($stored !== null) {
+            delete_stored($stored);   // no orphan file when the insert fails
+        }
+        throw $e;
+    }
     return document_center_employee($employeeId);
+}
+
+/*
+ * Store Doc's details, checked: { docName (required; $nameMax characters), expiryDate (required, 2000–2099), remarks }
+ * and exactly one file. Returns { doc_name, expiry_date, remarks }; throws ValidationError.
+ */
+function document_store_details(array $details, array $files, int $nameMax = 150): array
+{
+    $in = new Input($details);
+    $meta = [
+        'doc_name'    => $in->text('docName', 'Document name', $nameMax, true),
+        'expiry_date' => $in->date('expiryDate', 'Expiry date'),
+        'remarks'     => $in->text('remarks', 'Remarks', 2000),
+    ];
+    if ($meta['expiry_date'] === null) {
+        $in->fail('expiryDate', 'Expiry date is required.');
+    } elseif ($meta['expiry_date'] < '2000-01-01' || $meta['expiry_date'] > '2099-12-31') {
+        $in->fail('expiryDate', 'Enter a valid expiry date.');
+    }
+    if (count($files) > 1) {
+        $in->fail('files', 'Choose one file for this document.');
+    }
+    $in->done();
+    return $meta;
 }
 
 /* An employee's document, as a download (or inline for a PDF / image). */
@@ -100,21 +137,7 @@ function company_documents_list(string $category = 'company'): array
 function company_documents_upload(array $files, string $category = 'company', array $details = []): array
 {
     $category = document_category($category);
-    $in = new Input($details);
-    $meta = [
-        'doc_name'    => $in->text('docName', 'Document name', 150, true),
-        'expiry_date' => $in->date('expiryDate', 'Expiry date'),
-        'remarks'     => $in->text('remarks', 'Remarks', 2000),
-    ];
-    if ($meta['expiry_date'] === null) {
-        $in->fail('expiryDate', 'Expiry date is required.');
-    } elseif ($meta['expiry_date'] < '2000-01-01' || $meta['expiry_date'] > '2099-12-31') {
-        $in->fail('expiryDate', 'Enter a valid expiry date.');
-    }
-    if (count($files) > 1) {
-        $in->fail('files', 'Choose one file for this document.');
-    }
-    $in->done();
+    $meta = document_store_details($details, $files);
     validate_uploads($files);
     $userId = (int) ($_SESSION['user']['id'] ?? 0);
     $stored = [];
@@ -144,16 +167,23 @@ function documents_expiry_notices(): array
 {
     $today = date('Y-m-d');
     $until = date('Y-m-d', strtotime('+' . DOCUMENT_EXPIRY_NOTICE_DAYS . ' days'));
+    // Company / Other Docs, and employees' documents (category 'employee', named "Passport · Abin Joseph").
     $soon = query(
-        'SELECT id, category, doc_name, original_name, expiry_date FROM company_documents
-          WHERE expiry_date BETWEEN ? AND ? ORDER BY expiry_date, id',
-        [$today, $until]
+        "SELECT id, category, IF(doc_name <> '', doc_name, original_name) AS name, expiry_date, NULL AS employee_id
+           FROM company_documents WHERE expiry_date BETWEEN ? AND ?
+         UNION ALL
+         SELECT d.id, 'employee', CONCAT(IF(d.doc_type <> '', d.doc_type, d.original_name), ' · ', TRIM(CONCAT(e.first_name, ' ', e.last_name))),
+                d.expiry_date, d.employee_id
+           FROM employee_documents d JOIN employees e ON e.id = d.employee_id WHERE d.expiry_date BETWEEN ? AND ?
+         ORDER BY expiry_date, id",
+        [$today, $until, $today, $until]
     )->fetchAll();
     return [
         'soon' => array_map(static fn (array $row): array => [
             'id'         => (int) $row['id'],
             'category'   => $row['category'],
-            'name'       => $row['doc_name'] !== '' ? $row['doc_name'] : $row['original_name'],
+            'name'       => $row['name'],
+            'employeeId' => $row['employee_id'] === null ? null : (int) $row['employee_id'],
             'expiryDate' => $row['expiry_date'],
             'days'       => (int) round((strtotime($row['expiry_date']) - strtotime($today)) / 86400),
         ], $soon),
@@ -165,7 +195,9 @@ function documents_expiry_notices(): array
 /* How many documents are past their expiry date (the dashboard's Expired Documents tile). */
 function documents_expired_count(): int
 {
-    return (int) query('SELECT COUNT(*) FROM company_documents WHERE expiry_date < ?', [date('Y-m-d')])->fetchColumn();
+    $today = date('Y-m-d');
+    return (int) query('SELECT (SELECT COUNT(*) FROM company_documents WHERE expiry_date < ?) + (SELECT COUNT(*) FROM employee_documents WHERE expiry_date < ?)',
+        [$today, $today])->fetchColumn();
 }
 
 function company_document_row(int $id): array
