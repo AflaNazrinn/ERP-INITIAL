@@ -23,12 +23,30 @@ const PARTY_STATUSES = ['active', 'inactive'];
 
 /*
  * The C.R No column of suppliers / customers (migration 2026_12_01_003). A server whose database has not had that
- * migration yet saves the record without it, rather than refusing every save. Asked once per request.
+ * migration yet keeps the number in the comments instead (party_cr_no_row()). Asked once per request.
  */
 function party_has_cr_no(string $table): bool
 {
     static $has = [];
     return $has[$table] ??= (bool) query("SHOW COLUMNS FROM `$table` LIKE 'cr_no'")->fetch();
+}
+
+/*
+ * $row ready to save: as it is, or without the C.R No column a database does not have yet. The number is then a
+ * "C.R No: 1234567" line at the start of the comments ($notes: the column's name), where the migration finds it and
+ * moves it to its own field.
+ */
+function party_cr_no_row(string $table, array $row, string $notes): array
+{
+    if (party_has_cr_no($table)) {
+        return $row;
+    }
+    $note = 'C.R No: ' . $row['cr_no'];
+    if ($row['cr_no'] !== '' && !preg_match('~' . preg_quote($note, '~') . '(?![\w/])~', $row[$notes])) {
+        $row[$notes] = rtrim("$note\n" . $row[$notes]);
+    }
+    unset($row['cr_no']);
+    return $row;
 }
 
 /* Reads each row of $key with $read(Input $row) → clean array, or null for a blank row. Errors name the row. */

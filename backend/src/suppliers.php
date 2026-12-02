@@ -121,9 +121,7 @@ function supplier_save(array $data, ?int $id = null): array
         'account_details' => $in->text('accountDetails', 'Bank details', 65535),
         'status'          => $in->choice('status', 'Status', PARTY_STATUSES, 'active'),
     ];
-    if (!party_has_cr_no('suppliers')) {
-        unset($row['cr_no']);
-    }
+    $row = party_cr_no_row('suppliers', $row, 'remarks');
     $brandIds = $in->ids('brandIds', 'brand', 'brands');
     $rows = party_rows_input($in, 'supplier');
     $in->done();

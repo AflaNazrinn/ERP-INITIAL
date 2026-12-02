@@ -135,9 +135,7 @@ function customer_save(array $data, ?int $id = null): array
         'po_delivery_date'  => $in->date('poDeliveryDate', 'Delivery date'),
         'status'            => $in->choice('status', 'Status', PARTY_STATUSES, 'active'),
     ];
-    if (!party_has_cr_no('customers')) {
-        unset($row['cr_no']);
-    }
+    $row = party_cr_no_row('customers', $row, 'comments');
     $rows = party_rows_input($in, 'customer');
     $poItems = customer_po_items_input($in);
     if ($poItems && $row['po_number'] === '') {

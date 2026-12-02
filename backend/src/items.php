@@ -186,8 +186,9 @@ function item_save(array $data, ?int $id = null): array
     $quantity = $data['openingStock'] ?? null;
     $price = $data['sellingPrice'] ?? null;
     $cost = $data['buyingRate'] ?? null;            // the buying rate: the first sourcing line's cost
-    unset($data['openingStock'], $data['sellingPrice'], $data['buyingRate']);
-    if (($quantity !== null && $quantity !== '') || ($price !== null && $price !== '') || ($cost !== null && $cost !== '')) {
+    $brand = $data['importBrandId'] ?? null;        // the brand: on the first sourcing line, see below
+    unset($data['openingStock'], $data['sellingPrice'], $data['buyingRate'], $data['importBrandId']);
+    if (($quantity !== null && $quantity !== '') || ($price !== null && $price !== '') || ($cost !== null && $cost !== '') || $brand !== null) {
         $lines = is_array($data['sourcing'] ?? null) && $data['sourcing'] ? array_values($data['sourcing']) : [['warehouseId' => $data['warehouseId'] ?? null]];
         if ($quantity !== null && $quantity !== '') {
             foreach ($lines as $index => $line) {
@@ -199,6 +200,14 @@ function item_save(array $data, ?int $id = null): array
         }
         if ($cost !== null && $cost !== '') {
             $lines[0]['cost'] = $cost;
+        }
+        // The first line's brand when it has none; an item with other brands gets a line for this one. None is replaced.
+        if ($brand !== null && !in_array($brand, array_column($lines, 'brandId'))) {
+            if (($lines[0]['brandId'] ?? null) === null) {
+                $lines[0]['brandId'] = $brand;
+            } else {
+                $lines[] = ['brandId' => $brand];
+            }
         }
         $data['sourcing'] = $lines;
     }
