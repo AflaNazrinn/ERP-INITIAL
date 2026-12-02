@@ -41,4 +41,5 @@ if ($queue !== null) {
     json_out(loans_queue(in_array($queue, ['hr', 'accounts'], true) ? $queue : 'manager'));
 }
 $id = query_id('id') ?? json_error('id is required.', 400);
-json_out(loan_find($id));
+// &as=manager / hr / accounts: opened from that tab's Review (notes when that step first saw it).
+json_out(loan_find($id, in_array($_GET['as'] ?? '', ['manager', 'hr', 'accounts'], true) ? $_GET['as'] : null));

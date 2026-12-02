@@ -6749,14 +6749,6 @@ const LN_FILTERS = {
   accounts: [['pending_accounts', 'Pending Payment'], ['paid', 'Paid'], ['rejected', 'Rejected'], ['all', 'All']],
 };
 const LN_CLOSED = ['rejected', 'declined', 'cancelled'];
-const LN_EVENTS = {
-  requested: 'Requested', accepted: 'New terms accepted by employee',
-  declined: 'New terms declined by employee', cancelled: 'Cancelled by employee', paid: 'Paid by accounts',
-};
-// approved / revised / rejected name their step: "Approved by HR".
-const lnEventLabel = event => ({ approved: 'Approved by', revised: 'Terms changed by', rejected: 'Rejected by' }[event.action]
-  ? `${{ approved: 'Approved by', revised: 'Terms changed by', rejected: 'Rejected by' }[event.action]} ${LN_STAGES[event.stage]?.who || event.stage}`
-  : (LN_EVENTS[event.action] || event.action));
 const loanState = {
   tab: 'mine', mine: null, queue: lnEmptyQueues(), filter: Object.fromEntries(LN_QUEUES.map(stage => [stage, LN_STAGES[stage].pending])),
   creating: false, review: null, mode: null, busy: false, seq: 0, wantTab: null,
@@ -6774,6 +6766,100 @@ const lnHasSelf = () => userAccess.employeeId != null;
 const lnCanRaise = () => canDo(LOAN_ROUTE, 'create');
 const lnCanCreate = () => lnHasSelf() || lnCanRaise();
 let lnEmployees = null;                     // Create a Request › Employee (loaded once a visit)
+
+/* ---------- The request's tracker (like a parcel's): Request Sent → Manager Approval → HR Approval → Payment ----------
+   Built from the request's steps (events) and where it waits now. Each step: done (a tick, its date and who), changed
+   (the terms were changed: violet), rejected (red), current (waiting: "Seen by HR · being reviewed" once opened) or to
+   come (grey). A closed request (rejected, declined, cancelled) shows no steps after it. */
+const LN_TRACK_STAGES = { manager: 'Manager Approval', hr: 'HR Approval', accounts: 'Payment' };
+function lnTrackSteps(loan) {
+  const steps = [];
+  const events = loan.events || [];
+  const sent = events.find(event => event.action === 'requested');
+  steps.push({ label: 'Request Sent', state: 'done', at: sent?.at || loan.createdAt,
+    note: lnTerms(loan.requested.amount, loan.requested.installments, loan.requested.installmentAmount, loan.currency) });
+  const reached = new Set();
+  const by = event => (event.by ? ` by ${event.by}` : '');
+  for (const event of events) {
+    const terms = event.amount !== null && event.installments ? lnTerms(event.amount, event.installments, event.installmentAmount, loan.currency) : '';
+    if (event.action === 'approved') {
+      reached.add(event.stage);
+      steps.push({ label: LN_TRACK_STAGES[event.stage], state: 'done', at: event.at, note: `Approved${by(event)}`, remarks: event.remarks });
+    } else if (event.action === 'revised') {
+      // Changed terms: the step shows the pencil until the employee accepts them (then it is approved).
+      reached.add(event.stage);
+      steps.push({ label: LN_TRACK_STAGES[event.stage], state: 'changed', at: event.at, note: `Terms changed${by(event)}: ${terms}`, remarks: event.remarks, revisedBy: event.by });
+    } else if (event.action === 'accepted') {
+      const changed = steps.findLast(step => step.state === 'changed');
+      if (changed) Object.assign(changed, { state: 'done', note: `Approved with new terms${changed.revisedBy ? ` by ${changed.revisedBy}` : ''}` });
+    } else if (event.action === 'rejected') {
+      reached.add(event.stage);
+      steps.push({ label: LN_TRACK_STAGES[event.stage], state: 'rejected', at: event.at, note: `Rejected${by(event)}`, remarks: event.remarks });
+    } else if (event.action === 'cancelled') {
+      steps.push({ label: 'Cancelled', state: 'rejected', at: event.at, note: 'The request was withdrawn', remarks: event.remarks });
+    } else if (event.action === 'paid') {
+      reached.add('accounts');
+      steps.push({ label: 'Paid', state: 'done', at: event.at, note: `${lnMoney(event.amount, loan.currency)} paid${by(event)}`, remarks: event.remarks });
+    }
+  }
+  if (['rejected', 'declined', 'cancelled', 'paid'].includes(loan.status)) return steps;
+  if (loan.status === 'revised') {
+    const changed = steps.findLast(step => step.state === 'changed');
+    if (changed) changed.note += ' · accept or decline them (Review New Terms)';
+  }
+  const waiting = { pending_manager: 'manager', pending_hr: 'hr', pending_accounts: 'accounts' }[loan.status];
+  for (const stage of Object.keys(LN_TRACK_STAGES)) {
+    if (reached.has(stage)) continue;
+    const who = LN_STAGES[stage].who;
+    if (stage === waiting) {
+      const seen = loan[`${stage}SeenAt`];
+      steps.push({ label: LN_TRACK_STAGES[stage], state: 'current', at: seen,
+        note: seen ? `Seen by ${who} · being reviewed` : `Waiting for ${who}` });
+    } else {
+      steps.push({ label: LN_TRACK_STAGES[stage], state: 'todo', note: '' });
+    }
+  }
+  return steps;
+}
+const LN_TRACK_ICONS = {
+  done: '<path d="m5 12 5 5L20 7"></path>',
+  changed: '<path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>',
+  rejected: '<path d="M18 6 6 18M6 6l12 12"></path>',
+};
+const lnTrackDate = at => (at ? new Date(String(at).replace(' ', 'T')).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '');
+function lnTrackDot(step) {
+  const dot = empEl('span', 'ln-track-dot');
+  dot.setAttribute('aria-hidden', 'true');
+  if (LN_TRACK_ICONS[step.state]) dot.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${LN_TRACK_ICONS[step.state]}</svg>`;
+  return dot;
+}
+const LN_TRACK_STATE_WORDS = { done: 'done', changed: 'terms changed', rejected: 'stopped', current: 'in progress', todo: 'to come' };
+// The card's tracker: one row of steps joined by a bar, each with its date.
+function lnTracker(loan) {
+  const list = empEl('ol', 'ln-track');
+  list.setAttribute('aria-label', 'Request progress');
+  for (const step of lnTrackSteps(loan)) {
+    const li = empEl('li', `ln-track-step is-${step.state}`);
+    li.title = [step.note, step.at ? dcWhen(step.at) : ''].filter(Boolean).join(' · ');
+    li.setAttribute('aria-label', `${step.label}: ${LN_TRACK_STATE_WORDS[step.state]}${step.at ? `, ${dcWhen(step.at)}` : ''}`);
+    li.append(lnTrackDot(step), empEl('span', 'ln-track-label', step.label), empEl('span', 'ln-track-date', step.state === 'current' && !step.at ? 'Now' : lnTrackDate(step.at)));
+    list.append(li);
+  }
+  return list;
+}
+// The Review popup's tracker: the same steps down the page, with who, when, the terms and the remarks.
+function lnTrackerDetailed(loan) {
+  return lnTrackSteps(loan).map(step => {
+    const li = empEl('li', `ln-event is-${step.state}`);
+    li.append(lnTrackDot(step));
+    const head = empEl('div', 'ln-event-head');
+    head.append(empEl('strong', '', step.label), empEl('span', '', step.at ? dcWhen(step.at) : step.state === 'current' ? 'Now' : ''));
+    li.append(head);
+    if (step.note) li.append(empEl('span', 'ln-event-terms', step.note));
+    if (step.remarks) li.append(empEl('p', 'ln-event-remarks', step.remarks));
+    return li;
+  });
+}
 
 function lnStatusPill(status, mine = false) {
   const [label, tone] = (mine && LN_STATUS_MINE[status]) || LN_STATUS[status] || [status, 'is-grey'];
@@ -6822,7 +6908,7 @@ function lnShowTab(tab, focus = false) {
 function lnFocusTarget() {
   if (loanState.tab === 'mine') {
     if (loanState.creating) return lnEl('f-employee-field').hidden ? byId('ln-f-type') : byId('ln-f-employee');
-    return lnEl('mine-list').querySelector('button') || (lnEl('new').offsetParent ? lnEl('new') : lnEl(`tab-${loanState.tab}`));
+    return lnEl('mine-list').querySelector('button') || (lnEl('header-new').offsetParent ? lnEl('header-new') : lnEl(`tab-${loanState.tab}`));
   }
   return lnEl('rows').querySelector('button') || lnEl('search');
 }
@@ -6853,7 +6939,6 @@ function renderLnMine() {
     : 'Your sign-in is not linked to an employee, so you have no loan requests. An admin can link it on User Setting.';
   lnEl('mine-body').hidden = !shown;
   if (!shown) return;
-  lnEl('new').hidden = !lnCanCreate();
   document.querySelector('#ln-mine .ln-profile').hidden = !linked;
   document.querySelector('#ln-mine .dc-heading').textContent = linked ? 'My Requests & Active Loans' : 'Requests You Raised';
   document.querySelector('#ln-mine .ln-bar-sub').textContent = linked ? 'Track the status of your requests and current balances.'
@@ -6878,8 +6963,8 @@ function renderLnMine() {
     fig('Amount', lnMoney(loan.amount, loan.currency));
     fig('Installments', `${loan.installments} × ${lnNumber(loan.installmentAmount)}`);
     fig('Deduction Starts', lnStart(loan.startMonth, loan.startYear));
-    fig('Requested On', empDate(loan.requestDate, { day: '2-digit', month: 'short', year: 'numeric' }));
-    card.append(top, type, figures);
+    fig('Sent On', dcWhen(loan.createdAt) || empDate(loan.requestDate, { day: '2-digit', month: 'short', year: 'numeric' }));
+    card.append(top, type, figures, lnTracker(loan));
     if (loan.status === 'revised') {
       const note = empEl('p', 'ln-card-note');
       note.append(empEl('strong', '', `${loan.revisedStage === 'hr' ? 'HR' : 'Your manager'} changed the terms. `),
@@ -6896,6 +6981,9 @@ function renderLnMine() {
       node.addEventListener('click', handler);
       actions.append(node);
     };
+    // The employee only sends, then answers changed terms: no editing. Cancel until the manager has opened it.
+    if (loan.status === 'pending_manager' && loan.managerSeenAt) actions.append(empEl('span', 'ln-card-lock', 'Your manager has opened it: it can no longer be cancelled'));
+    if (loan.status === 'pending_manager' && !loan.managerSeenAt) button('Cancel Request', false, () => openLnReview(loan.id));
     if (loan.status === 'revised') button('Review New Terms', true, () => openLnReview(loan.id));
     else button('View Details', false, () => openLnReview(loan.id));
     card.append(actions);
@@ -7129,7 +7217,8 @@ function renderLnQueue() {
 async function openLnReview(id) {
   let loan;
   try {
-    loan = await apiRequest(`${LN_API}?id=${id}`);
+    // From an approver's tab: &as= notes that this step has seen it (the employee's tracker, and no more cancelling).
+    loan = await apiRequest(`${LN_API}?id=${id}${loanState.tab !== 'mine' ? `&as=${loanState.tab}` : ''}`);
   } catch (error) {
     showToast('The request could not be opened', error.message, true);
     return;
@@ -7139,7 +7228,8 @@ async function openLnReview(id) {
   const mode = (tab === 'manager' || tab === 'hr') && loan.status === LN_STAGES[tab].pending && lnCanAct(tab) ? tab
     : tab === 'accounts' && loan.status === 'pending_accounts' && lnCanAct('accounts') ? 'accounts'
       : own && tab === 'mine' && loan.status === 'revised' ? 'accept'
-        : own && tab === 'mine' && loan.status === 'pending_manager' ? 'cancel' : 'view';
+        // Cancel only until the manager has opened it: after that the request is the approvers'.
+        : own && tab === 'mine' && loan.status === 'pending_manager' && !loan.managerSeenAt ? 'cancel' : 'view';
   loanState.review = loan;
   loanState.mode = mode;
   const dialog = lnEl('review');
@@ -7217,17 +7307,8 @@ async function openLnReview(id) {
     lnEl('step-note').textContent = titles[mode][1];
     lnEl('s-remarks-label').textContent = titles[mode][2];
   }
-  // History
-  lnEl('review-history').replaceChildren(...(loan.events || []).map(event => {
-    const li = empEl('li', `ln-event is-${event.action}`);
-    const label = lnEventLabel(event);
-    const head = empEl('div', 'ln-event-head');
-    head.append(empEl('strong', '', label), empEl('span', '', [event.by, dcWhen(event.at)].filter(Boolean).join(' · ')));
-    li.append(head);
-    if (event.amount !== null && event.installments) li.append(empEl('span', 'ln-event-terms', `${lnTerms(event.amount, event.installments, event.installmentAmount, loan.currency)}${event.startMonth ? `, from ${lnStart(event.startMonth, event.startYear)}` : ''}`));
-    if (event.remarks) li.append(empEl('p', 'ln-event-remarks', event.remarks));
-    return li;
-  }));
+  // Request Status: the tracker, step by step
+  lnEl('review-history').replaceChildren(...lnTrackerDetailed(loan));
   // Buttons
   const main = lnEl('act-main');
   const reject = lnEl('act-reject');
@@ -7440,7 +7521,6 @@ function initLoanPage() {
       lnShowTab(button.dataset.lnTab, true);
     });
   }
-  lnEl('new').addEventListener('click', lnStartCreate);
   lnEl('header-new').addEventListener('click', lnStartCreate);
   lnEl('f-employee').addEventListener('change', renderLnLimit);
   lnEl('create-back').addEventListener('click', closeLnCreate);

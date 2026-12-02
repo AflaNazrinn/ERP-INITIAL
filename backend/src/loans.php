@@ -131,6 +131,10 @@ function loan_format(array $row): array
         'basicSalary'       => $money($row['basic_salary']),
         'status'            => $row['status'],
         'revisedStage'      => $row['revised_stage'] ?? null,   // who changed the terms: manager or hr
+        // When each approver first opened it (Review): the employee's tracker says "Seen by …".
+        'managerSeenAt'     => $row['manager_seen_at'] ?? null,
+        'hrSeenAt'          => $row['hr_seen_at'] ?? null,
+        'accountsSeenAt'    => $row['accounts_seen_at'] ?? null,
         'hrRemarks'         => (string) ($row['hr_remarks'] ?? ''),
         'hrBy'              => (string) ($row['hr_name'] ?? ''),
         'hrAt'              => $row['hr_at'] ?? null,
@@ -146,6 +150,12 @@ function loan_format(array $row): array
         'updatedAt'         => $row['updated_at'],
         'raisedByMe'        => $row['created_user_id'] !== null && (int) $row['created_user_id'] === loan_user_id(),
     ];
+}
+
+/* A request with its steps (events): My Requests draws each card's tracker from them. */
+function loan_format_tracked(array $row): array
+{
+    return loan_format($row) + ['events' => loan_events((int) $row['id'])];
 }
 
 /* May this user answer for the request's employee (cancel, accept or decline)? Its employee, or whoever raised it. */
@@ -198,14 +208,24 @@ function loan_event(int $loanId, string $action, string $stage, string $status, 
     );
 }
 
-/* One request with its history: its employee, a manager or Accounts (with view) may read it. */
-function loan_find(int $id): array
+/*
+ * One request with its history: its employee, the manager, HR or Accounts (with view) may read it.
+ * $as (manager, hr, accounts): opened from that tab's Review. When the request waits for that step and this user may
+ * take it, the first opening is noted ({stage}_seen_at): the employee's tracker shows it, and they can no longer cancel.
+ */
+function loan_find(int $id, ?string $as = null): array
 {
     $row = loan_row($id);
     $access = loan_access();
     $own = loan_is_mine($row, loan_own_employee_id());
     if (!$own && !$access['manager']['view'] && !$access['hr']['view'] && !$access['accounts']['view']) {
         loan_denied();
+    }
+    $pending = ['manager' => 'pending_manager', 'hr' => 'pending_hr', 'accounts' => 'pending_accounts'];
+    if ($as !== null && isset($pending[$as]) && $row['status'] === $pending[$as] && $access[$as]['edit']
+        && array_key_exists("{$as}_seen_at", $row) && $row["{$as}_seen_at"] === null) {
+        query("UPDATE loan_requests SET {$as}_seen_at = NOW() WHERE id = ? AND {$as}_seen_at IS NULL", [$id]);
+        $row = loan_row($id);
     }
     return loan_format($row) + ['events' => loan_events($id)];
 }
@@ -219,12 +239,12 @@ function loans_mine(): array
     $forOthers = loan_can_raise_for_others();
     if ($employeeId === null) {
         // No employee on this sign-in: the requests it raised for employees (admins, managers).
-        $loans = $forOthers ? array_map('loan_format', query(LOAN_SELECT . ' WHERE l.created_user_id = ? ORDER BY l.id DESC', [loan_user_id()])->fetchAll()) : [];
+        $loans = $forOthers ? array_map('loan_format_tracked', query(LOAN_SELECT . ' WHERE l.created_user_id = ? ORDER BY l.id DESC', [loan_user_id()])->fetchAll()) : [];
         return ['employee' => null, 'forOthers' => $forOthers, 'loans' => $loans, 'owed' => '0.000', 'limit' => null,
             'share' => LOAN_SALARY_SHARE, 'currency' => company_base_currency()];
     }
     $employee = employee_row($employeeId);
-    $loans = array_map('loan_format', query(LOAN_SELECT . ' WHERE l.employee_id = ? OR l.created_user_id = ? ORDER BY l.id DESC', [$employeeId, loan_user_id()])->fetchAll());
+    $loans = array_map('loan_format_tracked', query(LOAN_SELECT . ' WHERE l.employee_id = ? OR l.created_user_id = ? ORDER BY l.id DESC', [$employeeId, loan_user_id()])->fetchAll());
     $owed = 0.0;
     foreach ($loans as $loan) {
         if ($loan['status'] === 'paid' && $loan['employee']['id'] === $employeeId) {
@@ -435,6 +455,9 @@ function loan_act(int $id, array $data): array
             case 'cancel':
                 if (!$own) loan_denied();
                 if ($status !== 'pending_manager') $wrongStep();
+                if (($row['manager_seen_at'] ?? null) !== null) {
+                    throw new Conflict('Your manager has already opened this request, so it can no longer be cancelled.');
+                }
                 $remarks = $in->text('remarks', 'Remarks', 2000);
                 $in->done();
                 query("UPDATE loan_requests SET status = 'cancelled', employee_response_at = NOW() WHERE id = ?", [$id]);

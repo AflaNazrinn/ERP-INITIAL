@@ -4621,7 +4621,7 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .ln-owed-label { font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); opacity: .75; }
 .ln-owed-value { font-size: 20px; font-weight: 800; color: var(--accent-hover); }
 
-.ln-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.ln-cards { display: grid; grid-template-columns: 1fr; gap: 16px; }
 .ln-cards:empty { display: none; }
 .ln-card { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
 .ln-card.is-action { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft-2); }
@@ -4656,7 +4656,7 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .ln-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .ln-field[hidden] { display: none; }
 .ln-span-2 { grid-column: 1 / -1; }
-#ln-header-new[hidden], #ln-new[hidden], .ln-profile[hidden] { display: none; }
+#ln-header-new[hidden], .ln-profile[hidden] { display: none; }
 .ln-card-for { font-size: 14px; font-weight: 600; color: var(--ink-500); }
 .ln-label { font-size: 12.5px; font-weight: 700; color: var(--ink-800); }
 .ln-label > span[aria-hidden] { color: var(--danger); }
@@ -4734,13 +4734,48 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .ln-agree { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; color: var(--ink-800); cursor: pointer; }
 .ln-agree[hidden] { display: none; }
 .ln-agree input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
-.ln-history { display: flex; flex-direction: column; margin: 10px 0 0; padding: 0; list-style: none; }
-.ln-event { position: relative; padding: 0 0 14px 22px; border-left: 2px solid var(--line); margin-left: 6px; }
-.ln-event:last-child { border-left-color: transparent; padding-bottom: 0; }
-.ln-event::before { content: ""; position: absolute; left: -7px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); }
-.ln-event.is-paid::before, .ln-event.is-accepted::before, .ln-event.is-approved::before { background: var(--tone-green-ink); border-color: var(--tone-green-ink); }
-.ln-event.is-rejected::before, .ln-event.is-declined::before, .ln-event.is-cancelled::before { background: var(--danger); border-color: var(--danger); }
-.ln-event.is-revised::before { background: var(--accent); }
+.ln-history { display: flex; flex-direction: column; margin: 12px 0 0; padding: 0; list-style: none; }
+
+/* The tracker. A step's dot: done green with a tick, changed violet, rejected red with a cross, current violet ring
+   (pulsing), to come grey. */
+.ln-track-dot {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none; box-sizing: border-box;
+  border: 2px solid #cbd5e1; background: var(--surface); color: #fff; position: relative; z-index: 1;
+}
+.is-done > .ln-track-dot { border-color: #059669; background: #059669; }
+.is-changed > .ln-track-dot { border-color: var(--accent); background: var(--accent); }
+.is-rejected > .ln-track-dot { border-color: var(--danger); background: var(--danger); }
+.is-current > .ln-track-dot { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft-2); }
+.is-current > .ln-track-dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: ln-pulse 1.4s ease-in-out infinite; }
+@keyframes ln-pulse { 50% { opacity: .35; transform: scale(.75); } }
+@media (prefers-reduced-motion: reduce) { .is-current > .ln-track-dot::after { animation: none; } }
+
+/* On a card: one row, the steps joined by a bar that is green as far as the request has come. */
+.ln-track { display: flex; margin: 4px 0 0; padding: 14px 4px 2px; list-style: none; border-top: 1px dashed var(--line); }
+.ln-track-step { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; text-align: center; }
+.ln-track-step::before { content: ""; position: absolute; top: 10px; right: 50%; width: 100%; height: 3px; background: #e2e8f0; }
+.ln-track-step:first-child::before { display: none; }
+.ln-track-step.is-done::before, .ln-track-step.is-changed::before, .ln-track-step.is-current::before { background: #059669; }
+.ln-track-step.is-rejected::before { background: var(--danger); }
+.ln-track-label { font-size: 12px; font-weight: 700; color: var(--ink-800); line-height: 1.25; }
+.ln-track-step.is-todo .ln-track-label { color: var(--ink-400); font-weight: 600; }
+.ln-track-step.is-current .ln-track-label { color: var(--accent-hover); }
+.ln-track-step.is-rejected .ln-track-label { color: var(--danger); }
+.ln-track-date { font-size: 11px; color: var(--ink-500); min-height: 14px; }
+.ln-track-step.is-current .ln-track-date { font-weight: 800; color: var(--accent); }
+.ln-card-lock { margin-right: auto; align-self: center; font-size: 12px; color: var(--ink-500); }
+
+/* In the Review popup: the same steps down the page, joined by a line. */
+.ln-event { position: relative; display: grid; grid-template-columns: 22px 1fr; column-gap: 12px; padding-bottom: 16px; }
+.ln-event > .ln-track-dot { grid-row: 1 / span 3; }
+.ln-event::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: 0; width: 2px; background: #e2e8f0; }
+.ln-event:last-child { padding-bottom: 0; }
+.ln-event:last-child::before { display: none; }
+.ln-event.is-done::before, .ln-event.is-changed::before { background: #059669; }
+.ln-event > :not(.ln-track-dot) { grid-column: 2; }
+.ln-event.is-todo .ln-event-head strong { color: var(--ink-400); }
+.ln-event.is-current .ln-event-head strong { color: var(--accent-hover); }
+.ln-event.is-rejected .ln-event-head strong { color: var(--danger); }
 .ln-event-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .ln-event-head strong { font-size: 13.5px; color: var(--ink-900); }
 .ln-event-head span { font-size: 12px; color: var(--ink-500); }
