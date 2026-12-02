@@ -116,6 +116,7 @@ const PERMISSION_ENDPOINTS = [
     'damage-restock'        => 'supply/stock-report',      // Stock Ledger › Damaged Stock › Move to Stock (a create)
     'employees'             => 'employee/employee',
     'employee-files'        => 'employee/employee',
+    'documents'             => 'employee/document',   // Document Storage Center: company docs, employees' docs (read)
 ];
 
 /* Endpoints that hold uploaded files: adding or removing one changes the record (create or edit). */
@@ -128,7 +129,7 @@ const PERMISSION_ADMIN_WRITES = ['company-icon', 'company-seal'];
 const PERMISSION_ADMIN_ONLY = ['users'];
 
 /* Endpoints whose reads need the view permission too (personal records no other form reads). */
-const PERMISSION_GUARDED_READS = ['employees', 'employee-files'];
+const PERMISSION_GUARDED_READS = ['employees', 'employee-files', 'documents'];
 
 const PERMISSION_DENIED = "You don't have permission to do this. Please contact your manager or admin.";
 

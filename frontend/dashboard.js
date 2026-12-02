@@ -116,6 +116,7 @@ const KPI_ICONS = {
   creditors: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"></path><path d="M15 18H9"></path><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"></path><circle cx="17" cy="18" r="2"></circle><circle cx="7" cy="18" r="2"></circle>',
   debtors: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path>',
   employees: '<circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path>',
+  documents: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M12 12v4M12 19h.01"></path>',
 };
 // Each tile opens the page behind its number (route).
 const KPI_TILES = [
@@ -126,12 +127,17 @@ const KPI_TILES = [
   { key: 'creditors', label: 'Creditors', money: false, tone: 'masters', icon: 'creditors', admin: true, route: 'masters/supplier' },
   { key: 'debtors', label: 'Debtors', money: false, tone: 'masters', icon: 'debtors', admin: true, route: 'masters/customer' },
   { key: 'totalEmployees', label: 'Total Employees', money: false, tone: 'employee', icon: 'employees', admin: true, route: 'employee/employee' },
+  // Company / Other Docs past their expiry date: for whoever may open the documents (the server sends null otherwise).
+  { key: 'expiredDocuments', label: 'Expired Documents', money: false, tone: 'employee', icon: 'documents', optional: true, alert: true, route: 'employee/document' },
 ];
 
 function renderKpis(kpis) {
   const grid = byId('dashboard-kpis');
-  // A manager's dashboard has the first four tiles; creditors, debtors and employees are the admins'.
-  grid.replaceChildren(...KPI_TILES.filter(tile => userAccess.admin || !tile.admin).map(tile => {
+  // A manager's dashboard has the first four tiles; creditors, debtors and employees are the admins'. An optional tile
+  // shows only when its figure came (Expired Documents: with the Document permission).
+  const tiles = KPI_TILES.filter(tile => (userAccess.admin || !tile.admin) && (!tile.optional || (kpis[tile.key] ?? null) !== null));
+  grid.style.setProperty('--kpi-cols', String(Math.max(tiles.length, 1)));
+  grid.replaceChildren(...tiles.map(tile => {
     // A link to the tile's page; a plain card when this user may not open that page.
     const link = tile.route && routeAllowed(tile.route);
     const card = el(link ? 'a' : 'div', `metric-card kpi-card tone-${tile.tone}`);
@@ -142,6 +148,7 @@ function renderKpis(kpis) {
     icon.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${KPI_ICONS[tile.icon]}</svg>`;
     head.append(el('span', 'card-label', tile.label), icon);
     card.append(head, el('div', 'kpi-value', tile.money ? formatOmr(kpis[tile.key]) : formatCount(kpis[tile.key])));
+    if (tile.alert && Number(kpis[tile.key]) > 0) card.classList.add('is-alert');
     return card;
   }));
 }
@@ -4911,6 +4918,725 @@ function initEmployeesPage() {
     if (action) employeeProfileAction(action);
   });
   dialog.addEventListener('cancel', event => { event.preventDefault(); closeEmployeeProfile(); });
+}
+
+/* ---------- Document Storage Center  (#/employee/document · Employee Management › Document) ----------
+   Employee Docs: every employee as a card with the number of documents uploaded on their record; a card opens that
+   employee's documents (View opens a PDF or image in a new tab, Download saves it, Delete removes it) and Add documents:
+   a popup to choose or drop files and give each a type. Both work on the employee's record, so Employee › Edit and the
+   profile show the same documents. Delete needs Document's delete permission.
+   Company Docs: the company's own files: Upload documents (or drop files on the tab) and the list (View, Download,
+   Delete). Upload needs Document's create permission, Delete its delete permission.
+   Other Docs: any other files, kept apart from the company's (company_documents.category 'other'): the same list and upload.
+   Keys: C Company Docs, E Employee Docs, O Other Docs, / search, U upload, A add documents (an employee's), arrows move between cards (or rows), Enter opens a card,
+   Esc goes back (a filled search is cleared first; one employee's documents go back to all the employees). */
+
+const DOC_CENTER_ROUTE = 'employee/document';
+const DC_API = 'api/documents.php';
+// files: the Company Docs and Other Docs tabs (company_documents by category), each { rows, loaded }.
+const DC_FILE_TABS = ['company', 'other'];
+const DC_FILE_NOUN = { company: 'company documents', other: 'other documents' };
+const docCenter = { tab: 'employees', employees: [], employeesLoaded: false, files: { company: { rows: [], loaded: false }, other: { rows: [], loaded: false } }, employee: null, docs: [], seq: 0 };
+const dcIsFileTab = tab => DC_FILE_TABS.includes(tab);
+const DC_NOTICE_DAYS = 10;                 // the bell lists documents expiring within this many days (as the server)
+const DC_TAB_TITLE = { company: 'Company', other: 'Other' };
+const dcEl = suffix => byId(`dc-${suffix}`);
+const DC_ICONS = {
+  view: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5M12 15V3"></path>',
+  delete: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>',
+};
+// "2026-12-02 10:15:00" → "02 Dec 2026, 10:15".
+function dcWhen(value) {
+  const date = new Date(String(value || '').replace(' ', 'T'));
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, ${date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+}
+function dcIconButton(icon, label, extra = '') {
+  const button = empEl('button', `emp-icon-btn ${extra}`.trim());
+  button.type = 'button';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DC_ICONS[icon]}</svg>`;
+  return button;
+}
+function dcIconLink(icon, label, href, download = false) {
+  const link = empEl('a', 'emp-icon-btn');
+  link.href = href;
+  link.title = label;
+  link.setAttribute('aria-label', label);
+  if (download) link.setAttribute('download', ''); else { link.target = '_blank'; link.rel = 'noopener'; }
+  link.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DC_ICONS[icon]}</svg>`;
+  return link;
+}
+// One document's row: number, file (type badge + name, opening it), the given cells, then View / Download (/ Delete).
+// A cell is [text, className] or [node, className] (an expiry pill).
+function dcDocRow(index, doc, url, cells, onDelete) {
+  const tr = empEl('tr');
+  const fileName = doc.originalName || 'Document';
+  const name = doc.name || fileName;                     // a stored document's own name, over its file name
+  const extension = fileName.includes('.') ? fileName.split('.').pop().slice(0, 4) : 'file';
+  const file = empEl('div', 'dc-file');
+  const link = empEl('a', 'dc-file-name', name);
+  link.href = url(true);
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.title = fileName;
+  const text = empEl('div', 'dc-file-text');
+  text.append(link);
+  if (doc.name && doc.name !== fileName) text.append(empEl('span', 'dc-file-sub', [fileName, viewFileSize(doc.size)].filter(Boolean).join(' · ')));
+  file.append(empEl('span', 'dc-file-icon', extension), text);
+  const fileCell = empEl('td');
+  fileCell.append(file);
+  const actions = empEl('div', 'dc-actions');
+  if (PREVIEW_EXTENSIONS.includes(extension.toLowerCase())) actions.append(dcIconLink('view', `View ${name}`, url(true)));
+  actions.append(dcIconLink('download', `Download ${name}`, url(false), true));
+  if (onDelete) {
+    const remove = dcIconButton('delete', `Delete ${name}`, 'dc-del');
+    remove.addEventListener('click', () => onDelete(doc, remove));
+    actions.append(remove);
+  }
+  const actionCell = empEl('td', 'dc-col-act');
+  actionCell.append(actions);
+  tr.append(empEl('td', 'dc-col-no', String(index + 1)), fileCell, ...cells.map(([value, className]) => {
+    const td = empEl('td', className || '');
+    if (value instanceof Node) td.append(value); else { td.textContent = value || '—'; if (value) td.title = value; }
+    return td;
+  }), actionCell);
+  return tr;
+}
+// A document's expiry: Expired (red), Expires today / in N days within 10 days (amber), Valid till (green), No expiry.
+function dcExpiry(expiry) {
+  if (!expiry) return empEl('span', 'mv-expiry', 'No expiry');
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((new Date(`${String(expiry).slice(0, 10)}T00:00`) - today) / 86400000);
+  const when = empDate(String(expiry).slice(0, 10), { day: '2-digit', month: 'short', year: 'numeric' });
+  const pill = days < 0 ? empEl('span', 'mv-expiry is-expired', `Expired ${when}`)
+    : days <= DC_NOTICE_DAYS ? empEl('span', 'mv-expiry is-soon', days === 0 ? 'Expires today' : `Expires in ${days} day${days === 1 ? '' : 's'}`)
+      : empEl('span', 'mv-expiry is-valid', `Valid till ${when}`);
+  pill.title = `Expiry date: ${when}`;
+  return pill;
+}
+
+/* Tabs */
+function dcShowTab(tab, focus = false) {
+  docCenter.tab = tab;
+  for (const button of document.querySelectorAll('#doc-center-page [data-dc-tab]')) {
+    const on = button.dataset.dcTab === tab;
+    button.setAttribute('aria-selected', String(on));
+    button.tabIndex = on ? 0 : -1;
+  }
+  for (const kind of DC_FILE_TABS) dcEl(kind).hidden = tab !== kind;
+  dcEl('employees').hidden = tab !== 'employees' || Boolean(docCenter.employee);
+  dcEl('employee').hidden = tab !== 'employees' || !docCenter.employee;
+  dcEl('key-upload').hidden = !dcIsFileTab(tab) || !canDo(DOC_CENTER_ROUTE, 'create');
+  dcEl('key-add').hidden = tab !== 'employees' || !docCenter.employee || !canDo(DOC_CENTER_ROUTE, 'create');
+  if (dcIsFileTab(tab) && !docCenter.files[tab].loaded) loadDcFiles(tab, focus);
+  else if (tab === 'employees' && !docCenter.employeesLoaded) loadDcEmployees(focus);
+  else if (focus) dcFocusTarget().focus();
+}
+// Where the keys start on the shown tab: the first card or row, else the search (or the tab itself).
+function dcFocusTarget() {
+  const tab = docCenter.tab;
+  if (dcIsFileTab(tab)) return dcEl(`${tab}-rows`).querySelector('a, button') || (canDo(DOC_CENTER_ROUTE, 'create') ? dcEl(`${tab}-upload`) : dcEl(`tab-${tab}`));
+  if (docCenter.employee) return dcEl('employee-rows').querySelector('a, button') || dcEl('employee-back');
+  // No employees yet: the tab, so C / E still switch tabs (in the search they would be typed).
+  return dcEl('emp-grid').querySelector('.dc-card') || (docCenter.employees.length ? dcEl('emp-search') : dcEl('tab-employees'));
+}
+
+/* Employee Docs */
+async function loadDcEmployees(focus = false) {
+  const seq = ++docCenter.seq;
+  try {
+    const rows = await apiRequest(`${DC_API}?employees=1`);
+    if (seq !== docCenter.seq) return;
+    docCenter.employees = rows;
+  } catch (error) {
+    if (seq !== docCenter.seq) return;
+    docCenter.employees = [];
+    showToast('The employees could not be loaded', error.message, true);
+  }
+  docCenter.employeesLoaded = true;
+  renderDcEmployees();
+  if (focus && currentPage === 'doc-center') dcFocusTarget().focus();
+}
+function dcCard(employee) {
+  const card = empEl('article', `dc-card${employee.status === 'Resigned' ? ' dc-card-resigned' : ''}`);
+  card.tabIndex = 0;
+  card.dataset.id = employee.id;
+  const role = [employee.department, employee.designation].filter(Boolean).join(' • ') || 'No team or designation';
+  card.setAttribute('aria-label', `${employee.name}, ${role}, ${employee.documentCount} document${employee.documentCount === 1 ? '' : 's'}`);
+  const top = empEl('div', 'dc-card-top');
+  top.append(empAvatar(employee), empEl('span', `emp-pill emp-pill-${EMP_STATUS_CLASS[employee.status] || 'active'}`, employee.status || 'Active'));
+  const foot = empEl('div', 'dc-card-foot');
+  foot.append(empEl('span', '', 'Total Documents'), empEl('span', `dc-badge${employee.documentCount ? ' is-on' : ''}`, String(employee.documentCount)));
+  card.append(top, empEl('h3', 'dc-card-name', employee.name), empEl('p', 'dc-card-role', role), foot);
+  return card;
+}
+function renderDcEmployees() {
+  const search = dcEl('emp-search').value.trim().toLowerCase();
+  const rows = docCenter.employees;
+  const shown = rows.filter(row => !search || [row.name, row.code, row.department, row.designation].some(value => String(value || '').toLowerCase().includes(search)));
+  dcEl('emp-grid').replaceChildren(...shown.map(dcCard));
+  dcEl('emp-count').textContent = docCenter.employeesLoaded ? String(rows.length) : '';
+  const empty = dcEl('emp-empty');
+  empty.hidden = !docCenter.employeesLoaded || shown.length > 0;
+  empty.textContent = rows.length ? 'No employees match your search.' : 'No employees yet. Employee › Add employee creates them, with their documents.';
+}
+async function openDcEmployee(id) {
+  const employee = docCenter.employees.find(row => String(row.id) === String(id));
+  if (!employee) return;
+  docCenter.employee = employee;
+  docCenter.docs = [];
+  dcEl('employee-avatar').replaceChildren(empAvatar(employee));
+  dcEl('employee-name').textContent = employee.name;
+  dcEl('employee-role').textContent = [employee.code, employee.department, employee.designation].filter(Boolean).join(' • ');
+  dcEl('employee-add').hidden = !canDo(DOC_CENTER_ROUTE, 'create');
+  dcEl('employee-rows').replaceChildren();
+  dcEl('employee-empty').hidden = false;
+  dcEl('employee-empty').textContent = 'Loading documents…';
+  dcShowTab('employees');
+  dcEl('employee-back').focus();
+  try {
+    const result = await apiRequest(`${DC_API}?employeeId=${employee.id}`);
+    if (docCenter.employee?.id !== employee.id) return;
+    docCenter.docs = result.documents || [];
+    employee.documentCount = docCenter.docs.length;
+  } catch (error) {
+    if (docCenter.employee?.id !== employee.id) return;
+    showToast('The documents could not be loaded', error.message, true);
+  }
+  renderDcEmployeeDocs();
+  dcFocusTarget().focus();
+}
+function renderDcEmployeeDocs() {
+  const docs = docCenter.docs;
+  dcEl('employee-rows').replaceChildren(...docs.map((doc, index) => dcDocRow(index, doc,
+    inline => `${DC_API}?employeeDoc=${doc.id}${inline ? '&inline=1' : ''}`,
+    [[doc.docType || 'Document'], [viewFileSize(doc.size), 'dc-muted'], [dcWhen(doc.uploadedAt), 'dc-muted']],
+    canDo(DOC_CENTER_ROUTE, 'delete') ? deleteDcEmployeeDoc : null)));
+  const empty = dcEl('employee-empty');
+  empty.hidden = docs.length > 0;
+  empty.textContent = `No documents uploaded for ${docCenter.employee?.name || 'this employee'} yet.`
+    + (canDo(DOC_CENTER_ROUTE, 'create') ? ' Add documents uploads the first ones.' : '');
+}
+// Delete (an employee's document): removed from the employee's record, so Employee › Edit and the profile lose it too.
+async function deleteDcEmployeeDoc(doc, button) {
+  const employee = docCenter.employee;
+  if (!employee) return;
+  const ok = await confirmAction({ title: 'Delete this document?', message: `${doc.originalName} will be deleted from ${employee.name}'s record.`, confirm: 'Delete Document' });
+  if (!ok) { button.focus(); return; }
+  try {
+    await apiRequest(`${DC_API}?employeeDoc=${doc.id}`, { method: 'DELETE' });
+  } catch (error) { showToast('The document was not deleted', error.message, true); return; }
+  if (docCenter.employee?.id !== employee.id) return;
+  const at = [...dcEl('employee-rows').children].indexOf(button.closest('tr'));
+  docCenter.docs = docCenter.docs.filter(row => row.id !== doc.id);
+  employee.documentCount = docCenter.docs.length;
+  renderDcEmployeeDocs();
+  showToast('Document deleted', `${doc.originalName} · ${employee.name}`);
+  const rows = [...dcEl('employee-rows').children];
+  (rows[Math.min(at, rows.length - 1)]?.querySelector('a, button') || dcFocusTarget()).focus();
+}
+function closeDcEmployee() {
+  const id = docCenter.employee?.id;
+  docCenter.employee = null;
+  renderDcEmployees();                                   // its count may have changed
+  dcShowTab('employees');
+  (dcEl('emp-grid').querySelector(`.dc-card[data-id="${CSS.escape(String(id))}"]`) || dcFocusTarget()).focus();
+}
+
+/* Company Docs and Other Docs: the same list and upload, one per category (kind: 'company' or 'other'). */
+async function loadDcFiles(kind, focus = false) {
+  const tab = docCenter.files[kind];
+  try {
+    tab.rows = await apiRequest(`${DC_API}?category=${kind}`);
+  } catch (error) {
+    tab.rows = [];
+    showToast(`The ${DC_FILE_NOUN[kind]} could not be loaded`, error.message, true);
+  }
+  tab.loaded = true;
+  renderDcFiles(kind);
+  if (focus && currentPage === 'doc-center' && docCenter.tab === kind) dcFocusTarget().focus();
+}
+function renderDcFiles(kind) {
+  const tab = docCenter.files[kind];
+  const search = dcEl(`${kind}-search`).value.trim().toLowerCase();
+  const shown = tab.rows.filter(doc => !search || [doc.name, doc.originalName, doc.remarks, doc.uploadedBy].some(value => String(value || '').toLowerCase().includes(search)));
+  const canDelete = canDo(DOC_CENTER_ROUTE, 'delete');
+  dcEl(`${kind}-rows`).replaceChildren(...shown.map((doc, index) => dcDocRow(index, doc,
+    inline => `${DC_API}?id=${doc.id}${inline ? '&inline=1' : ''}`,
+    [[dcExpiry(doc.expiryDate)], [doc.remarks, 'dc-remarks'], [[dcWhen(doc.uploadedAt), doc.uploadedBy].filter(Boolean).join(' · '), 'dc-muted']],
+    canDelete ? (row, button) => deleteDcFile(kind, row, button) : null)));
+  dcEl(`${kind}-count`).textContent = tab.loaded ? String(tab.rows.length) : '';
+  const empty = dcEl(`${kind}-empty`);
+  empty.hidden = !tab.loaded || shown.length > 0;
+  const none = `No ${DC_FILE_NOUN[kind]} yet.`;
+  empty.textContent = tab.rows.length ? 'No documents match your search.'
+    : canDo(DOC_CENTER_ROUTE, 'create') ? `${none} Upload documents stores the first one.` : none;
+}
+/* Store Doc (Upload documents on Company Docs / Other Docs): one document with its name, file, expiry date and remarks. */
+const dcStore = { kind: 'company', file: null, busy: false, opener: null };
+const dcStoreFields = ['name', 'file', 'expiry'];
+function dcStoreError(field, message) {
+  const error = dcEl(`store-${field}-error`);
+  error.textContent = message || '';
+  error.hidden = !message;
+  (field === 'file' ? dcEl('store-drop') : dcEl(`store-${field}`)).classList.toggle('is-invalid', Boolean(message));
+}
+function openDcStore(kind, file = null) {
+  if (!canDo(DOC_CENTER_ROUTE, 'create')) { showToast('Action denied', "You don't have permission to upload documents. Please contact your manager or admin.", true); return; }
+  Object.assign(dcStore, { kind, file: null, busy: false, opener: document.activeElement });
+  dcEl('store-title').textContent = `Store Doc (${DC_TAB_TITLE[kind]})`;
+  dcEl('store-name').value = '';
+  dcEl('store-expiry').value = '';
+  dcEl('store-remarks').value = '';
+  for (const field of dcStoreFields) dcStoreError(field, '');
+  setDcStoreFile(file);
+  renderDcStoreSave();
+  document.documentElement.classList.add('has-modal');
+  dcEl('store').showModal();
+  dcEl('store-name').focus();
+}
+function closeDcStore() {
+  const dialog = dcEl('store');
+  if (!dialog.open || dcStore.busy) return;
+  dialog.close();
+  if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
+  (dcStore.opener && document.contains(dcStore.opener) ? dcStore.opener : dcEl(`${dcStore.kind}-upload`)).focus();
+}
+// The chosen file: kept when it is a PDF, Word, Excel or image of up to 10 MB. An empty name takes the file's name.
+function setDcStoreFile(file) {
+  if (file) {
+    const problem = !EMP_DOC_TYPES.includes(docExtension(file.name)) ? `${file.name} is not a PDF, Word, Excel or image file.`
+      : file.size > DOC_MAX_BYTES ? `${file.name} is larger than 10 MB.` : '';
+    if (problem) { dcStoreError('file', problem); file = null; } else dcStoreError('file', '');
+  }
+  dcStore.file = file;
+  const drop = dcEl('store-drop');
+  drop.classList.toggle('has-file', Boolean(file));
+  dcEl('store-drop-text').textContent = file ? file.name : 'Choose file or drag & drop';
+  dcEl('store-drop-hint').textContent = file ? `${viewFileSize(file.size)} · click to choose another file` : 'PDF, DOC, DOCX, XLS, XLSX, JPG, PNG (Max 10MB)';
+  if (file && !dcEl('store-name').value.trim()) {
+    dcEl('store-name').value = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 150);
+    dcStoreError('name', '');
+  }
+}
+function renderDcStoreSave() {
+  dcEl('store-save').disabled = dcStore.busy;
+  dcEl('store-save-label').textContent = dcStore.busy ? 'Saving…' : 'Save Document';
+}
+async function saveDcStore() {
+  if (dcStore.busy) return;
+  const name = dcEl('store-name').value.trim();
+  const expiry = dcEl('store-expiry').value;
+  const problems = { name: name ? '' : 'Document name is required.', file: dcStore.file ? '' : 'Choose the file to upload.', expiry: expiry ? '' : 'Expiry date is required.' };
+  // The date field gives YYYY-MM-DD once a whole date is typed (DD/MM/YYYY); a year this century.
+  if (expiry && (!/^\d{4}-\d{2}-\d{2}$/.test(expiry) || expiry < '2000-01-01' || expiry > '2099-12-31')) problems.expiry = 'Enter a valid expiry date (DD/MM/YYYY).';
+  for (const field of dcStoreFields) dcStoreError(field, problems[field]);
+  const first = dcStoreFields.find(field => problems[field]);
+  if (first) { (first === 'file' ? dcEl('store-drop') : dcEl(`store-${first}`)).focus(); return; }
+  const kind = dcStore.kind;
+  const form = new FormData();
+  form.append('category', kind);
+  form.append('docName', name);
+  form.append('expiryDate', expiry);
+  form.append('remarks', dcEl('store-remarks').value.trim());
+  form.append('files[]', dcStore.file);
+  dcStore.busy = true;
+  renderDcStoreSave();
+  let rows = null;
+  try {
+    rows = await apiRequest(DC_API, { method: 'POST', body: form });
+  } catch (error) {
+    const fields = error.fields || {};
+    const map = { docName: 'name', expiryDate: 'expiry', files: 'file' };
+    const shown = Object.entries(fields).filter(([key]) => map[key]);
+    for (const [key, message] of shown) dcStoreError(map[key], message);
+    if (!shown.length) showToast('The document was not saved', error.message, true);
+  } finally {
+    dcStore.busy = false;
+    renderDcStoreSave();
+  }
+  if (!rows) return;
+  const tab = docCenter.files[kind];
+  tab.rows = rows;
+  tab.loaded = true;
+  dcEl(`${kind}-search`).value = '';
+  closeDcStore();
+  renderDcFiles(kind);
+  showToast('Document saved', `${name} · ${DC_TAB_TITLE[kind]} Docs`);
+  loadDocNotices();                                     // the bell may have one more
+}
+// The popup's keys: Esc closes, Ctrl+Enter / Shift+Enter / Ctrl+S saves, Enter moves Name → File → Expiry → Remarks.
+function handleDcStoreKeys(event) {
+  const { key, target } = event;
+  if (key === 'Escape') { event.preventDefault(); if (!event.repeat) closeDcStore(); return true; }
+  if ((key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) || ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 's')) {
+    event.preventDefault();
+    if (!event.repeat) saveDcStore();
+    return true;
+  }
+  if (key === 'Enter' && (target === dcEl('store-name') || target === dcEl('store-expiry'))) {
+    event.preventDefault();
+    (target === dcEl('store-name') ? (dcStore.file ? dcEl('store-expiry') : dcEl('store-drop')) : dcEl('store-remarks')).focus();
+    return true;
+  }
+  return false;
+}
+async function deleteDcFile(kind, doc, button) {
+  const ok = await confirmAction({ title: 'Delete this document?', message: `${doc.originalName} will be deleted for everyone.`, confirm: 'Delete Document' });
+  if (!ok) { button.focus(); return; }
+  try {
+    await apiRequest(`${DC_API}?id=${doc.id}`, { method: 'DELETE' });
+  } catch (error) { showToast('The document was not deleted', error.message, true); return; }
+  const at = [...dcEl(`${kind}-rows`).children].indexOf(button.closest('tr'));
+  docCenter.files[kind].rows = docCenter.files[kind].rows.filter(row => row.id !== doc.id);
+  renderDcFiles(kind);
+  showToast('Document deleted', doc.originalName);
+  const rows = [...dcEl(`${kind}-rows`).children];
+  (rows[Math.min(at, rows.length - 1)]?.querySelector('a, button') || dcFocusTarget()).focus();
+}
+
+/* Add documents (an employee's): the chosen files, each with its type, until Upload. */
+const dcAdd = { items: [], busy: false, opener: null };
+function openDcAdd() {
+  const employee = docCenter.employee;
+  if (!employee) return;
+  if (!canDo(DOC_CENTER_ROUTE, 'create')) { showToast('Action denied', "You don't have permission to add documents. Please contact your manager or admin.", true); return; }
+  dcAdd.items = [];
+  dcAdd.opener = document.activeElement;
+  dcEl('add-sub').textContent = `For ${employee.name}${employee.code ? ` · ${employee.code}` : ''}. They are saved on the employee's record.`;
+  renderDcAdd();
+  document.documentElement.classList.add('has-modal');
+  dcEl('add').showModal();
+  dcEl('add-choose').focus();
+}
+function closeDcAdd() {
+  const dialog = dcEl('add');
+  if (!dialog.open || dcAdd.busy) return;
+  dialog.close();
+  if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
+  (dcAdd.opener && document.contains(dcAdd.opener) ? dcAdd.opener : dcEl('employee-add')).focus();
+}
+// Files chosen or dropped: kept when they are a PDF, Word, Excel or image of up to 10 MB (the others are named).
+function addDcFiles(files) {
+  const refused = [];
+  const start = dcAdd.items.length;
+  for (const file of files) {
+    if (!EMP_DOC_TYPES.includes(docExtension(file.name))) refused.push(`${file.name} is not a PDF, Word, Excel or image file.`);
+    else if (file.size > DOC_MAX_BYTES) refused.push(`${file.name} is larger than 10 MB.`);
+    else dcAdd.items.push({ file, type: '' });
+  }
+  if (refused.length) showToast(refused.length === 1 ? 'File not added' : `${refused.length} files not added`, refused.join(' '), true);
+  renderDcAdd();
+  dcEl('add-list').children[start]?.querySelector('input')?.focus();   // the first new file's type
+}
+function renderDcAdd() {
+  dcEl('add-list').replaceChildren(...dcAdd.items.map((item, index) => {
+    const li = empEl('li', 'dc-add-item');
+    const name = item.file.name;
+    const file = empEl('div', 'dc-add-file');
+    file.append(empEl('strong', '', name), empEl('span', '', viewFileSize(item.file.size)));
+    file.title = name;
+    const type = empEl('input', 'fp-input');
+    Object.assign(type, { type: 'text', maxLength: 60, autocomplete: 'off', placeholder: 'Document type (e.g. Visa)', value: item.type });
+    type.setAttribute('list', 'dc-doc-kinds');
+    type.setAttribute('aria-label', `Document type of ${name}`);
+    type.addEventListener('input', () => { item.type = type.value; });
+    const remove = dcIconButton('delete', `Remove ${name}`, 'dc-del');
+    remove.addEventListener('click', () => {
+      dcAdd.items.splice(index, 1);
+      renderDcAdd();
+      (dcEl('add-list').children[Math.min(index, dcAdd.items.length - 1)]?.querySelector('input') || dcEl('add-choose')).focus();
+    });
+    li.append(empEl('span', 'dc-file-icon', name.includes('.') ? name.split('.').pop().slice(0, 4) : 'file'), file, type, remove);
+    return li;
+  }));
+  const count = dcAdd.items.length;
+  dcEl('add-save').disabled = count === 0 || dcAdd.busy;
+  dcEl('add-save-label').textContent = dcAdd.busy ? 'Uploading…' : count ? `Upload ${count} document${count === 1 ? '' : 's'}` : 'Upload';
+}
+async function saveDcAdd() {
+  const employee = docCenter.employee;
+  if (!employee || !dcAdd.items.length || dcAdd.busy) return;
+  const form = new FormData();
+  form.append('employeeId', String(employee.id));
+  for (const item of dcAdd.items) { form.append('files[]', item.file); form.append('types[]', item.type.trim()); }
+  dcAdd.busy = true;
+  dcEl('add-drop').classList.add('is-busy');
+  renderDcAdd();
+  let result = null;
+  try {
+    result = await apiRequest(DC_API, { method: 'POST', body: form });
+  } catch (error) {
+    showToast('The documents were not uploaded', error.message, true);
+  } finally {
+    dcAdd.busy = false;
+    dcEl('add-drop').classList.remove('is-busy');
+    renderDcAdd();
+  }
+  if (!result) return;
+  const added = dcAdd.items.length;
+  dcAdd.items = [];
+  closeDcAdd();
+  if (docCenter.employee?.id === employee.id) {
+    docCenter.docs = result.documents || [];
+    employee.documentCount = docCenter.docs.length;
+    renderDcEmployeeDocs();
+  }
+  showToast('Documents added', `${added} document${added === 1 ? '' : 's'} added to ${employee.name}.`);
+}
+// The popup: Esc closes, Ctrl+Enter / Shift+Enter / Ctrl+S uploads, C chooses files (outside a type box).
+function handleDcAddKeys(event) {
+  const { key, target } = event;
+  if (key === 'Escape') { event.preventDefault(); if (!event.repeat) closeDcAdd(); return true; }
+  if ((key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) || ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 's')) {
+    event.preventDefault();
+    if (!event.repeat) saveDcAdd();
+    return true;
+  }
+  if (key === 'Enter' && target.matches?.('.dc-add-item input')) {    // Enter: the next file's type, then Upload
+    event.preventDefault();
+    const inputs = [...dcEl('add-list').querySelectorAll('input')];
+    (inputs[inputs.indexOf(target) + 1] || dcEl('add-save')).focus();
+    return true;
+  }
+  if (key.toLowerCase() === 'c' && !isTextEntry(target) && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); dcEl('add-input').click(); return true; }
+  return false;
+}
+
+/* Keys */
+// The cards: ← → previous / next, ↑ ↓ the card above / below (↑ from the top row: the search), Home End, Enter opens.
+function handleDcCardKeys(event) {
+  const { key, target } = event;
+  const grid = dcEl('emp-grid');
+  const cards = [...grid.querySelectorAll('.dc-card')];
+  if (!target.classList?.contains('dc-card')) {
+    if (target === dcEl('emp-search') && key === 'ArrowDown' && cards.length) { event.preventDefault(); cards[0].focus(); return true; }
+    return false;
+  }
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(key)) return false;
+  event.preventDefault();
+  if (key === 'Enter') { if (!event.repeat) openDcEmployee(target.dataset.id); return true; }
+  const index = cards.indexOf(target);
+  const columns = Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length);
+  const go = i => cards[Math.max(0, Math.min(cards.length - 1, i))].focus();
+  if (key === 'ArrowRight') go(index + 1);
+  else if (key === 'ArrowLeft') go(index - 1);
+  else if (key === 'ArrowDown') { if (index + columns < cards.length) go(index + columns); else if (Math.floor(index / columns) < Math.floor((cards.length - 1) / columns)) go(cards.length - 1); }
+  else if (key === 'ArrowUp') { if (index - columns >= 0) go(index - columns); else dcEl('emp-search').focus(); }
+  else if (key === 'Home') go(0);
+  else go(cards.length - 1);
+  return true;
+}
+// A table's links and buttons: ↑ ↓ the same one in the row above / below, ← → along the row.
+function handleDcTableKeys(event, body, above) {
+  const { key, target } = event;
+  const rows = [...body.children];
+  const row = target.closest?.('tr');
+  if (!row || !body.contains(row) || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) return false;
+  event.preventDefault();
+  const stops = tr => [...tr.querySelectorAll('a, button')];
+  const at = stops(row).indexOf(target);
+  if (key === 'ArrowLeft' || key === 'ArrowRight') { stops(row)[Math.max(0, Math.min(stops(row).length - 1, at + (key === 'ArrowRight' ? 1 : -1)))]?.focus(); return true; }
+  const next = rows[rows.indexOf(row) + (key === 'ArrowDown' ? 1 : -1)];
+  if (next) (stops(next)[Math.min(at, stops(next).length - 1)] || stops(next)[0]).focus();
+  else if (key === 'ArrowUp') above.focus();
+  return true;
+}
+function handleDocCenterKeys(event) {
+  if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  if (dcEl('add').open) return handleDcAddKeys(event);
+  if (dcEl('store').open) return handleDcStoreKeys(event);
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  const { key, target } = event;
+  const fileTab = dcIsFileTab(docCenter.tab) ? docCenter.tab : null;
+  const search = fileTab ? dcEl(`${fileTab}-search`) : dcEl('emp-search');
+  if (key === 'Escape') {
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (target === search && search.value) { search.value = ''; if (fileTab) renderDcFiles(fileTab); else renderDcEmployees(); return true; }
+    if (docCenter.tab === 'employees' && docCenter.employee) { closeDcEmployee(); return true; }
+    goBack();
+    return true;
+  }
+  if (docCenter.tab === 'employees' && !docCenter.employee && handleDcCardKeys(event)) return true;
+  if (docCenter.tab === 'employees' && docCenter.employee && handleDcTableKeys(event, dcEl('employee-rows'), dcEl('employee-back'))) return true;
+  if (fileTab) {
+    if (handleDcTableKeys(event, dcEl(`${fileTab}-rows`), search)) return true;
+    if (target === search && key === 'ArrowDown') { const first = dcEl(`${fileTab}-rows`).querySelector('a, button'); if (first) { event.preventDefault(); first.focus(); return true; } }
+  }
+  if (target.matches?.('[data-dc-tab]') && (key === 'ArrowLeft' || key === 'ArrowRight')) {   // along the tabs, wrapping
+    event.preventDefault();
+    const tabs = [...document.querySelectorAll('#doc-center-page [data-dc-tab]')].map(button => button.dataset.dcTab);
+    const next = tabs[(tabs.indexOf(target.dataset.dcTab) + (key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    if (docCenter.employee && next !== 'employees') docCenter.employee = null;
+    dcShowTab(next);
+    byId(`dc-tab-${docCenter.tab}`).focus();
+    return true;
+  }
+  if (isTextEntry(target) || event.shiftKey) return false;
+  const letter = key.toLowerCase();
+  const tabKey = { c: 'company', e: 'employees', o: 'other' }[letter];
+  if (tabKey) { event.preventDefault(); if (docCenter.employee && tabKey === 'employees') closeDcEmployee(); else dcShowTab(tabKey, true); return true; }
+  if (key === '/') { event.preventDefault(); if (docCenter.tab === 'employees' && docCenter.employee) closeDcEmployee(); search.focus(); return true; }
+  if (letter === 'a' && docCenter.tab === 'employees' && docCenter.employee && canDo(DOC_CENTER_ROUTE, 'create')) { event.preventDefault(); if (!event.repeat) openDcAdd(); return true; }
+  if (letter === 'u' && fileTab && canDo(DOC_CENTER_ROUTE, 'create')) { event.preventDefault(); if (!event.repeat) openDcStore(fileTab); return true; }
+  return false;
+}
+
+
+/* ---------- Dashboard bell: documents expiring soon ----------
+   The header's bell (for whoever may open Employee Management › Document) shows how many Company / Other Docs expire
+   within the next 10 days; it opens their list (soonest first), and an entry opens its tab on the Document Storage
+   Center, searched for it. Once a session, a notice says so too. Esc or a click elsewhere closes the list. */
+const docNotices = { soon: [], expired: 0, days: DC_NOTICE_DAYS, seq: 0 };
+async function loadDocNotices() {
+  const bell = byId('doc-bell');
+  if (!bell) return;
+  if (!canDo(DOC_CENTER_ROUTE, 'view')) { bell.hidden = true; return; }
+  const seq = ++docNotices.seq;
+  let data;
+  try {
+    data = await apiRequest(`${DC_API}?expiring=1`);
+  } catch {
+    return;                                              // e.g. the documents tables are not there yet: no bell
+  }
+  if (seq !== docNotices.seq) return;
+  Object.assign(docNotices, { soon: data.soon || [], expired: data.expired || 0, days: data.days || DC_NOTICE_DAYS });
+  bell.hidden = false;
+  renderDocNotices();
+  const count = docNotices.soon.length;
+  const seen = `docNoticeShown:${pageCompany || ''}`;
+  if (count && !sessionStorage.getItem(seen)) {
+    sessionStorage.setItem(seen, '1');
+    showToast('Documents expiring soon', `${count} document${count === 1 ? '' : 's'} expire${count === 1 ? 's' : ''} within ${docNotices.days} days. The bell at the top lists them.`);
+  }
+}
+function renderDocNotices() {
+  const count = docNotices.soon.length;
+  const bell = byId('doc-bell');
+  bell.classList.toggle('has-alerts', count > 0);
+  byId('doc-bell-count').hidden = count === 0;
+  byId('doc-bell-count').textContent = count > 99 ? '99+' : String(count);
+  bell.setAttribute('aria-label', count ? `${count} document${count === 1 ? '' : 's'} expiring soon` : 'No documents expiring soon');
+  bell.title = bell.getAttribute('aria-label');
+  byId('doc-bell-sub').textContent = `Within the next ${docNotices.days} days`
+    + (docNotices.expired ? ` · ${docNotices.expired} already expired` : '');
+  const list = byId('doc-bell-list');
+  if (!count) { list.replaceChildren(empEl('li', 'doc-bell-empty', `No documents expire in the next ${docNotices.days} days.`)); return; }
+  list.replaceChildren(...docNotices.soon.map(doc => {
+    const li = empEl('li');
+    const link = empEl('a', 'doc-bell-item');
+    link.href = `#/${DOC_CENTER_ROUTE}`;
+    link.dataset.kind = doc.category;
+    link.dataset.name = doc.name;
+    const today = doc.days <= 0;
+    const icon = empEl('span', `doc-bell-icon${today ? ' is-today' : ''}`);
+    icon.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path></svg>';
+    const text = empEl('span', 'doc-bell-text');
+    text.append(empEl('strong', '', doc.name), empEl('span', '', `${DC_TAB_TITLE[doc.category] || 'Company'} Docs · ${empDate(doc.expiryDate, { day: '2-digit', month: 'short', year: 'numeric' })}`));
+    const when = empEl('span', `doc-bell-when${today ? ' is-today' : ''}`, today ? 'Today' : `${doc.days} day${doc.days === 1 ? '' : 's'}`);
+    link.append(icon, text, when);
+    li.append(link);
+    return li;
+  }));
+}
+function toggleDocBell(open = byId('doc-bell-panel').hidden) {
+  byId('doc-bell-panel').hidden = !open;
+  byId('doc-bell').setAttribute('aria-expanded', String(open));
+  if (open) (byId('doc-bell-list').querySelector('a') || byId('doc-bell-all')).focus();
+}
+function initDocBell() {
+  byId('doc-bell').addEventListener('click', () => toggleDocBell());
+  // An entry opens its tab, searched for that document.
+  byId('doc-bell-list').addEventListener('click', event => {
+    const link = event.target.closest('.doc-bell-item');
+    if (!link) return;
+    docCenter.tab = link.dataset.kind === 'other' ? 'other' : 'company';
+    docCenter.findName = link.dataset.name;
+    toggleDocBell(false);
+  });
+  byId('doc-bell-all').addEventListener('click', () => toggleDocBell(false));
+  document.addEventListener('click', event => { if (!byId('doc-bell-panel').hidden && !event.target.closest('.doc-bell-wrap')) toggleDocBell(false); });
+  // Esc closes the list first (before the page's own keys); ↑ ↓ move along it.
+  document.addEventListener('keydown', event => {
+    if (byId('doc-bell-panel').hidden) return;
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); toggleDocBell(false); byId('doc-bell').focus(); return; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const stops = [...byId('doc-bell-panel').querySelectorAll('a')];
+      const at = stops.indexOf(document.activeElement);
+      if (at < 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      stops[Math.max(0, Math.min(stops.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)))].focus();
+    }
+  }, true);
+}
+
+function initDocCenterPage() {
+  FORM_PAGES[DOC_CENTER_ROUTE] = {
+    page: 'doc-center',
+    alwaysReset: true,                     // every visit reads the documents afresh
+    isEditing: () => false,
+    reset() {
+      Object.assign(docCenter, { employeesLoaded: false, employee: null, docs: [] });
+      dcEl('emp-search').value = '';
+      dcEl('emp-grid').replaceChildren();
+      dcEl('emp-empty').hidden = true;
+      const find = docCenter.findName || '';            // from the bell: that document, searched for
+      docCenter.findName = '';
+      for (const kind of DC_FILE_TABS) {
+        docCenter.files[kind] = { rows: [], loaded: false };
+        dcEl(`${kind}-search`).value = kind === docCenter.tab ? find : '';
+        dcEl(`${kind}-rows`).replaceChildren();
+        dcEl(`${kind}-empty`).hidden = true;
+        dcEl(`${kind}-upload`).hidden = !canDo(DOC_CENTER_ROUTE, 'create');
+      }
+      dcShowTab(dcIsFileTab(docCenter.tab) ? docCenter.tab : 'employees', true);
+    },
+    firstField: () => dcFocusTarget(),
+  };
+  FORM_KEY_HANDLERS['doc-center'] = handleDocCenterKeys;
+  for (const button of document.querySelectorAll('#doc-center-page [data-dc-tab]')) {
+    button.addEventListener('click', () => { if (docCenter.employee && button.dataset.dcTab === 'employees') closeDcEmployee(); else dcShowTab(button.dataset.dcTab, true); });
+  }
+  dcEl('emp-search').addEventListener('input', renderDcEmployees);
+  dcEl('emp-grid').addEventListener('click', event => { const card = event.target.closest('.dc-card'); if (card) openDcEmployee(card.dataset.id); });
+  dcEl('employee-back').addEventListener('click', closeDcEmployee);
+  for (const kind of DC_FILE_TABS) {
+    dcEl(`${kind}-search`).addEventListener('input', () => renderDcFiles(kind));
+    dcEl(`${kind}-upload`).addEventListener('click', () => openDcStore(kind));
+    // A file dropped anywhere on the tab opens Store Doc with it (the tab is outlined while it is dragged over it).
+    enableFileDrop(dcEl(kind), files => { if (files.length && canDo(DOC_CENTER_ROUTE, 'create')) openDcStore(kind, files[0]); });
+  }
+  // Store Doc
+  dcEl('store-drop').addEventListener('click', () => dcEl('store-input').click());
+  dcEl('store-input').addEventListener('change', event => { const [file] = event.target.files; event.target.value = ''; if (file) { setDcStoreFile(file); if (dcStore.file) dcEl('store-expiry').focus(); } });
+  enableFileDrop(dcEl('store-drop'), files => { if (files[0]) setDcStoreFile(files[0]); });
+  dcEl('store-name').addEventListener('input', () => dcStoreError('name', ''));
+  dcEl('store-expiry').addEventListener('input', () => dcStoreError('expiry', ''));
+  const storeDialog = dcEl('store');
+  storeDialog.addEventListener('cancel', event => { event.preventDefault(); closeDcStore(); });
+  storeDialog.addEventListener('click', event => {
+    if (event.target === storeDialog) { closeDcStore(); return; }      // the backdrop
+    const action = event.target.closest('[data-dc-store]')?.dataset.dcStore;
+    if (action === 'close') closeDcStore(); else if (action === 'save') saveDcStore();
+  });
+  // Add documents (an employee's)
+  dcEl('employee-add').addEventListener('click', openDcAdd);
+  dcEl('add-choose').addEventListener('click', () => dcEl('add-input').click());
+  dcEl('add-input').addEventListener('change', event => { const files = [...event.target.files]; event.target.value = ''; addDcFiles(files); });
+  enableFileDrop(dcEl('add-drop'), addDcFiles);
+  const addDialog = dcEl('add');
+  addDialog.addEventListener('cancel', event => { event.preventDefault(); closeDcAdd(); });
+  addDialog.addEventListener('click', event => {
+    if (event.target === addDialog) { closeDcAdd(); return; }          // the backdrop
+    const action = event.target.closest('[data-dc-add]')?.dataset.dcAdd;
+    if (action === 'close') closeDcAdd(); else if (action === 'save') saveDcAdd();
+  });
 }
 
 // The Employee pages' dropdowns (the form's and the Filter popup's; the phone codes keep theirs): a click opens the
@@ -20501,6 +21227,7 @@ async function loadDashboard(pending) {
   renderQuotations(data.quotations);
   renderInsights(data.insights);
   renderActivities(data.activities, data.activityTotal);
+  loadDocNotices();                        // the bell: documents expiring soon
   const chartIsCurrent = state.chartYear === currentPeriod.year && state.chartMonth === currentPeriod.month;
   if (chartIsCurrent) { chartSeq++; renderChart(data.chart); }   // a month still loading must not overwrite it
   else loadChart();
@@ -20565,6 +21292,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   initAuditPage();
   employeeForm.init();
   initEmployeesPage();
+  initDocCenterPage();
+  initDocBell();
   userForm.init();
   initUserSettingPage();
   initNoAccessPage();

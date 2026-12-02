@@ -200,6 +200,12 @@ foreach ($sources as [$table]) {
     }
 }
 
+// Expired Documents (Document Storage Center: Company / Other Docs past their expiry date), for whoever may open the
+// documents; null for the rest (no tile). 0 on a database without the documents tables yet.
+$expiredDocuments = can('employee/document', 'view')
+    ? (int) $safe(static fn () => $scalar('SELECT COUNT(*) FROM company_documents WHERE expiry_date < ?', [date('Y-m-d')]), 0)
+    : null;
+
 // A manager (not an admin) sees the sales, purchase, items, chart, returns and quotations: no audit trail, profit & loss,
 // creditors, debtors or employees, which are the admins' alone.
 if (!(current_access()['admin'] ?? false)) {
@@ -207,6 +213,7 @@ if (!(current_access()['admin'] ?? false)) {
         'kpis' => [
             'totalSales' => $money($totalSales), 'totalPurchase' => $money($totalPurchase), 'pendingPurchase' => $money($pendingPurchase),
             'totalItems' => (int) $scalar('SELECT COUNT(*) FROM items'),
+            'expiredDocuments' => $expiredDocuments,
         ],
         'chart' => $chart,
         'returns' => $returns,
@@ -222,6 +229,7 @@ json_out([
         'totalEmployees' => (int) $safe(static fn () => $scalar('SELECT COUNT(*) FROM employees'), $scalar('SELECT COUNT(*) FROM users')),
         'creditors' => (int) $scalar('SELECT COUNT(*) FROM suppliers'),
         'debtors' => (int) $scalar('SELECT COUNT(*) FROM customers'),
+        'expiredDocuments' => $expiredDocuments,
     ],
     'profitLoss' => ['overall' => ['margin' => $margin('', [])], 'lastMonth' => ['margin' => $margin(' AND so_date BETWEEN ? AND ?', [$lastFrom, $lastTo])]],
     'chart' => $chart,

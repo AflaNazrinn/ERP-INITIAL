@@ -25,6 +25,22 @@
       <h1 class="brand-name">Growth Engine</h1>
     </div>
     <div class="header-actions">
+      <!-- Documents expiring within 10 days (Document Storage Center): a bell with their number, opening the list. Shown to
+           whoever may open the documents (Employee Management › Document). -->
+      <div class="doc-bell-wrap">
+        <button type="button" id="doc-bell" class="doc-bell" aria-haspopup="true" aria-expanded="false" aria-controls="doc-bell-panel" title="Documents expiring soon" hidden>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+          <span id="doc-bell-count" class="doc-bell-count" hidden></span>
+        </button>
+        <div id="doc-bell-panel" class="doc-bell-panel" role="region" aria-labelledby="doc-bell-title" hidden>
+          <div class="doc-bell-head">
+            <strong id="doc-bell-title">Documents expiring soon</strong>
+            <span id="doc-bell-sub"></span>
+          </div>
+          <ul id="doc-bell-list" class="doc-bell-list"></ul>
+          <a id="doc-bell-all" class="doc-bell-foot" href="#/employee/document">Open Document Storage Center</a>
+        </div>
+      </div>
       <!-- Opens the Quick Menu (also Ctrl + D). -->
       <button type="button" id="header-quick-menu" class="quick-menu-btn" aria-haspopup="dialog" aria-keyshortcuts="Control+D" title="Quick Menu (Ctrl + D)">
         <span class="quick-menu-label">Quick Menu</span>
@@ -1659,6 +1675,136 @@
   <p class="emp-count" id="employee-list-count" aria-live="polite"></p>
   <div id="employee-list-grid" class="emp-grid"></div>
   <div id="employee-list-empty" class="emp-empty" hidden></div>
+</section>
+
+<!-- DOCUMENT STORAGE CENTER  (#/employee/document · Employee Management › Document). Three tabs:
+     Employee Docs  every employee as a card with the number of documents on their record; a card opens that employee's
+                    documents (View / Download / Delete) and Add documents (the popup below): both on the employee's
+                    record, so Employee › Edit and the profile show the same documents.
+     Company Docs   the company's own files: Upload documents (or drop files on the list) and the list (View / Download / Delete).
+     Other Docs     any other files, kept apart from the company's: the same Upload and list. -->
+<section id="doc-center-page" class="form-page form-page-auto emp-theme" aria-labelledby="dc-title" hidden>
+  <header class="emp-head dc-head">
+    <div class="emp-brand">
+      <div class="emp-brand-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg></div>
+      <div>
+        <p class="emp-kicker">Employee Management</p>
+        <h1 id="dc-title" class="emp-title">Document Storage Center</h1>
+        <p class="emp-subtitle">Upload, manage and open the company's and the employees' documents</p>
+      </div>
+    </div>
+    <div class="dc-tools">
+      <div class="fp-keys emp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>C</kbd> Company</span>
+        <span class="fp-key"><kbd>E</kbd> Employees</span>
+        <span class="fp-key"><kbd>O</kbd> Other</span>
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key" id="dc-key-upload"><kbd>U</kbd> Upload</span>
+        <span class="fp-key" id="dc-key-add" hidden><kbd>A</kbd> Add</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <div class="dc-tabs" role="tablist" aria-label="Documents">
+        <button type="button" id="dc-tab-company" class="dc-tab" role="tab" data-dc-tab="company" aria-controls="dc-company" aria-selected="false" aria-keyshortcuts="C">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"></rect><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"></path></svg>
+          <span>Company Docs</span>
+        </button>
+        <button type="button" id="dc-tab-employees" class="dc-tab" role="tab" data-dc-tab="employees" aria-controls="dc-employees" aria-selected="true" aria-keyshortcuts="E">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"></path></svg>
+          <span>Employee Docs</span>
+        </button>
+        <button type="button" id="dc-tab-other" class="dc-tab" role="tab" data-dc-tab="other" aria-controls="dc-other" aria-selected="false" aria-keyshortcuts="O">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg>
+          <span>Other Docs</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Employee Docs: the employees -->
+  <div id="dc-employees" class="dc-panel" role="tabpanel" aria-labelledby="dc-tab-employees">
+    <div class="dc-bar">
+      <h2 class="dc-heading">Select Employee <span id="dc-emp-count" class="dc-count"></span></h2>
+      <label class="emp-search dc-search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="dc-emp-search" type="search" placeholder="Search name, team, role or ID" autocomplete="off" aria-label="Search employees" aria-keyshortcuts="/">
+      </label>
+    </div>
+    <div id="dc-emp-grid" class="dc-grid"></div>
+    <div id="dc-emp-empty" class="emp-empty" hidden></div>
+  </div>
+
+  <!-- Employee Docs: one employee's documents -->
+  <div id="dc-employee" class="dc-panel" hidden>
+    <div class="dc-who">
+      <button type="button" id="dc-employee-back" class="emp-btn emp-btn-plain">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>All employees</span>
+      </button>
+      <span id="dc-employee-avatar"></span>
+      <div class="dc-who-text">
+        <h2 id="dc-employee-name" class="dc-who-name"></h2>
+        <p id="dc-employee-role" class="dc-who-role"></p>
+      </div>
+      <button type="button" id="dc-employee-add" class="emp-btn emp-btn-primary" aria-haspopup="dialog" aria-keyshortcuts="A">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+        <span>Add documents</span>
+      </button>
+    </div>
+    <div class="dc-table-wrap">
+      <table class="dc-table">
+        <thead><tr><th class="dc-col-no">#</th><th>Document</th><th>Type</th><th>Size</th><th>Uploaded On</th><th class="dc-col-act">Actions</th></tr></thead>
+        <tbody id="dc-employee-rows"></tbody>
+      </table>
+    </div>
+    <div id="dc-employee-empty" class="emp-empty" hidden></div>
+  </div>
+
+  <!-- Company Docs -->
+  <div id="dc-company" class="dc-panel" role="tabpanel" aria-labelledby="dc-tab-company" hidden>
+    <div class="dc-bar">
+      <h2 class="dc-heading">Company Documents <span id="dc-company-count" class="dc-count"></span></h2>
+      <div class="dc-bar-tools">
+        <label class="emp-search dc-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="dc-company-search" type="search" placeholder="Search documents" autocomplete="off" aria-label="Search company documents" aria-keyshortcuts="/">
+        </label>
+        <button type="button" id="dc-company-upload" class="emp-btn emp-btn-primary" aria-keyshortcuts="U" title="Store a document: its name, the file and its expiry date. A file can also be dropped on the list.">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5M12 3v12"></path></svg>
+          <span id="dc-company-upload-label">Upload documents</span>
+        </button>
+      </div>
+    </div>
+    <div class="dc-table-wrap">
+      <table class="dc-table">
+        <thead><tr><th class="dc-col-no">#</th><th>Document</th><th>Expiry</th><th>Remarks</th><th>Uploaded</th><th class="dc-col-act">Actions</th></tr></thead>
+        <tbody id="dc-company-rows"></tbody>
+      </table>
+    </div>
+    <div id="dc-company-empty" class="emp-empty" hidden></div>
+  </div>
+  <!-- Other Docs: any other files (not the company's own, not an employee's) -->
+  <div id="dc-other" class="dc-panel" role="tabpanel" aria-labelledby="dc-tab-other" hidden>
+    <div class="dc-bar">
+      <h2 class="dc-heading">Other Documents <span id="dc-other-count" class="dc-count"></span></h2>
+      <div class="dc-bar-tools">
+        <label class="emp-search dc-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="dc-other-search" type="search" placeholder="Search documents" autocomplete="off" aria-label="Search other documents" aria-keyshortcuts="/">
+        </label>
+        <button type="button" id="dc-other-upload" class="emp-btn emp-btn-primary" aria-keyshortcuts="U" title="Store a document: its name, the file and its expiry date. A file can also be dropped on the list.">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5M12 3v12"></path></svg>
+          <span id="dc-other-upload-label">Upload documents</span>
+        </button>
+      </div>
+    </div>
+    <div class="dc-table-wrap">
+      <table class="dc-table">
+        <thead><tr><th class="dc-col-no">#</th><th>Document</th><th>Expiry</th><th>Remarks</th><th>Uploaded</th><th class="dc-col-act">Actions</th></tr></thead>
+        <tbody id="dc-other-rows"></tbody>
+      </table>
+    </div>
+    <div id="dc-other-empty" class="emp-empty" hidden></div>
+  </div>
 </section>
 
 <!-- EMPLOYEE CREATION  (#/employee/employee/new · Add employee; #/employee/employee/edit/ID · the card's edit button).
@@ -8213,7 +8359,7 @@
         <kbd class="qm-kbd">E</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <!-- Document, Leave Approval and Loan Approval: their pages are not built yet (the route shows "Not built yet"). -->
+      <!-- Leave Approval and Loan Approval: their pages are not built yet (the route shows "Not built yet"). -->
       <h3 class="qm-section">Document</h3>
       <a class="qm-item qm-item-sm" href="#/employee/document" data-key="d" aria-keyshortcuts="D">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg></span>
@@ -8322,6 +8468,87 @@
   </footer>
 </dialog>
 <!-- Employee profile (Employees › View profile): every detail of one employee; Edit opens the form, Esc closes. -->
+<!-- Document Storage Center › an employee › Add documents: choose or drop files, give each a type (optional), Upload.
+     They are stored on the employee's record (employee_documents). -->
+<dialog id="dc-add" class="emp-profile emp-theme dc-add" aria-labelledby="dc-add-title" aria-describedby="dc-add-sub">
+  <div class="dc-add-head">
+    <span class="dc-drop-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M12 18v-6M9 15h6"></path></svg></span>
+    <div class="dc-add-who">
+      <h2 id="dc-add-title" class="dc-who-name">Add documents</h2>
+      <p id="dc-add-sub" class="dc-who-role"></p>
+    </div>
+    <button type="button" class="emp-icon-btn" data-dc-add="close" aria-label="Close">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+    </button>
+  </div>
+  <div class="dc-add-body">
+    <div id="dc-add-drop" class="dc-drop dc-drop-sm">
+      <div class="dc-drop-text">
+        <strong>Drop files here, or choose them</strong>
+        <span>PDF, Word, Excel or an image, up to 10 MB each</span>
+      </div>
+      <button type="button" id="dc-add-choose" class="emp-btn emp-btn-plain" aria-keyshortcuts="C">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5M12 3v12"></path></svg>
+        <span>Choose files</span>
+      </button>
+      <input id="dc-add-input" type="file" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png">
+    </div>
+    <ul id="dc-add-list" class="dc-add-list"></ul>
+    <datalist id="dc-doc-kinds">
+      <option value="Passport"></option><option value="Visa"></option><option value="Resident Card"></option><option value="Labour Card"></option>
+      <option value="National ID"></option><option value="Contract"></option><option value="Offer Letter"></option><option value="Degree"></option>
+      <option value="Certificate"></option><option value="Medical"></option><option value="Driving Licence"></option><option value="Other"></option>
+    </datalist>
+  </div>
+  <div class="emp-profile-foot">
+    <button type="button" class="emp-btn emp-btn-plain" data-dc-add="close">Cancel</button>
+    <button type="button" id="dc-add-save" class="emp-btn emp-btn-primary" data-dc-add="save" disabled>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5M12 3v12"></path></svg>
+      <span id="dc-add-save-label">Upload</span>
+    </button>
+  </div>
+</dialog>
+<!-- Document Storage Center › Company Docs / Other Docs › Upload documents: one document with its name, file, expiry date
+     (all required) and remarks. A file dropped on the tab opens it with that file. The dashboard's bell lists the
+     documents expiring within 10 days. -->
+<dialog id="dc-store" class="emp-profile emp-theme dc-store" aria-labelledby="dc-store-title">
+  <div class="dc-store-head">
+    <h2 id="dc-store-title" class="dc-who-name">Store Doc</h2>
+    <button type="button" class="emp-icon-btn" data-dc-store="close" aria-label="Close">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+    </button>
+  </div>
+  <div class="dc-store-body">
+    <div class="dc-store-field">
+      <label class="dc-store-label" for="dc-store-name">Document Name <span aria-hidden="true">*</span></label>
+      <input id="dc-store-name" class="fp-input" type="text" maxlength="150" autocomplete="off" placeholder="e.g. Trading Licence, Passport Copy" required>
+      <p class="dc-store-error" id="dc-store-name-error" hidden></p>
+    </div>
+    <div class="dc-store-field">
+      <span class="dc-store-label" id="dc-store-file-label">Upload File <span aria-hidden="true">*</span></span>
+      <button type="button" id="dc-store-drop" class="dc-store-drop" aria-describedby="dc-store-file-label">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"></path><path d="M12 12v9M8 16l4-4 4 4"></path></svg>
+        <strong id="dc-store-drop-text">Choose file or drag &amp; drop</strong>
+        <span id="dc-store-drop-hint">PDF, DOC, DOCX, XLS, XLSX, JPG, PNG (Max 10MB)</span>
+      </button>
+      <input id="dc-store-input" type="file" hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png">
+      <p class="dc-store-error" id="dc-store-file-error" hidden></p>
+    </div>
+    <div class="dc-store-field">
+      <label class="dc-store-label" for="dc-store-expiry">Expiry Date <span aria-hidden="true">*</span></label>
+      <input id="dc-store-expiry" class="fp-input" type="date" required>
+      <p class="dc-store-error" id="dc-store-expiry-error" hidden></p>
+    </div>
+    <div class="dc-store-field">
+      <label class="dc-store-label" for="dc-store-remarks">Remarks (optional)</label>
+      <textarea id="dc-store-remarks" class="fp-input fp-textarea" rows="3" maxlength="2000" placeholder="Enter any extra details or reference numbers..."></textarea>
+    </div>
+  </div>
+  <div class="emp-profile-foot">
+    <button type="button" class="emp-btn emp-btn-plain" data-dc-store="close">Cancel</button>
+    <button type="button" id="dc-store-save" class="emp-btn emp-btn-primary" data-dc-store="save"><span id="dc-store-save-label">Save Document</span></button>
+  </div>
+</dialog>
 <dialog id="emp-profile" class="emp-profile" aria-labelledby="emp-profile-name">
   <div class="emp-profile-top">
     <span id="emp-profile-avatar" class="emp-avatar emp-avatar-lg" aria-hidden="true"></span>
