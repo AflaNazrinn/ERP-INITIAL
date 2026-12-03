@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/employees.php';
+require_once __DIR__ . '/sales_book.php';   // PB_CURRENCIES, sb_rate(): a loan may be asked in another currency
 
 /*
  * Employee Management › Loan Request and Loan Approval: loan and salary advance requests (loan_requests,
@@ -473,10 +474,12 @@ function loan_create(array $data): array
     } else {
         $type = $in->choice('loanType', 'Loan type', LOAN_TYPES, LOAN_TYPES[0]);
     }
-    $currency = strtoupper(trim((string) ($data['currency'] ?? '')));
+    // The currency: the company's own unless another is chosen (the purchase order's list: OMR, AED, INR, ...).
     $base = company_base_currency();
-    if ($currency !== '' && $currency !== $base) {
-        $in->fail('currency', "Loans are paid in $base.");
+    $currency = strtoupper(trim((string) ($data['currency'] ?? ''))) ?: $base;
+    if ($currency !== $base && !in_array($currency, PB_CURRENCIES, true)) {
+        $in->fail('currency', 'Choose a currency from the list.');
+        $currency = $base;
     }
     $date = $in->date('requestDate', 'Request date');
     if ($date === null) {
@@ -485,7 +488,8 @@ function loan_create(array $data): array
     $terms = loan_terms($in);
     $basic = $employee['basic_salary'] === null ? null : (string) $employee['basic_salary'];
     $limit = loan_limit($basic);
-    if ($limit !== null && $terms['amount'] !== null && (float) $terms['amount'] > (float) $limit) {
+    // The limit is in the company's currency: an amount in another one is converted at the fixed rates first.
+    if ($limit !== null && $terms['amount'] !== null && (float) $terms['amount'] * sb_rate($currency, $base) > (float) $limit + 0.0005) {
         $in->fail('amount', "The most you may request is $base $limit (" . (int) (LOAN_SALARY_SHARE * 100) . '% of your basic salary).');
     }
     $reason = $in->text('reason', 'Reason / remarks', 2000, true);
@@ -494,14 +498,14 @@ function loan_create(array $data): array
 
     $route = loan_route_for($employeeId);
     $first = LOAN_STEPS[LOAN_ROUTES[$route][0]]['status'];
-    $id = transaction(static function () use ($employeeId, $type, $base, $date, $terms, $basic, $reason, $autoDeduct, $route, $first): int {
+    $id = transaction(static function () use ($employeeId, $type, $currency, $date, $terms, $basic, $reason, $autoDeduct, $route, $first): int {
         $no = next_code('loan_requests', 'loan_no', 'LN');
         query(
             'INSERT INTO loan_requests (loan_no, employee_id, loan_type, currency, request_date, requested_amount, requested_installments,
                 requested_installment_amount, amount, installments, installment_amount, start_month, start_year, auto_deduct, reason,
                 basic_salary, status, route, created_user_id)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [$no, $employeeId, $type, $base, $date, $terms['amount'], $terms['installments'], $terms['installment_amount'],
+            [$no, $employeeId, $type, $currency, $date, $terms['amount'], $terms['installments'], $terms['installment_amount'],
                 $terms['amount'], $terms['installments'], $terms['installment_amount'], $terms['start_month'], $terms['start_year'],
                 $autoDeduct ? 1 : 0, $reason, $basic, $first, $route, loan_user_id() ?: null]
         );

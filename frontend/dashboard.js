@@ -7280,6 +7280,8 @@ function lnShowTab(tab, focus = false) {
   lnEl('tabs').hidden = self;
   lnEl('tabs').style.setProperty('--ln-cols', String(Math.max(4, Object.values(allowed).filter(Boolean).length)));
   lnEl('subtitle').hidden = !self;
+  document.getElementById('loan-page').classList.toggle('ln-approval', !self);
+  lnEl('header-back').hidden = self;
   lnEl('mine').hidden = tab !== 'mine' || loanState.creating;
   lnEl('create').hidden = tab !== 'mine' || !loanState.creating;
   lnEl('queue').hidden = tab === 'mine';
@@ -7414,6 +7416,10 @@ function lnCreateFor() {
   const chosen = (lnEmployees || []).find(row => String(row.id) === lnEl('f-employee').value);
   return chosen ? { name: `${chosen.name}'s`, basicSalary: chosen.basicSalary, limit: chosen.limit } : null;
 }
+// The currency chosen on Create a Request: the amount labels follow it.
+function lnSetFormCurrency() {
+  for (const node of document.querySelectorAll('#loan-page .ln-cur')) node.textContent = lnEl('f-currency').value;
+}
 function renderLnLimit() {
   const data = loanState.mine || {};
   const currency = data.currency || BASE_CURRENCY;
@@ -7437,8 +7443,11 @@ async function openLnCreate() {
   form.reset();
   lnShowErrors(form);
   const currency = data.currency || BASE_CURRENCY;
-  lnEl('f-currency').replaceChildren(new Option(currency, currency));
-  for (const node of document.querySelectorAll('#loan-page .ln-cur, #ln-review .ln-cur')) node.textContent = currency;
+  // The company's currency first and chosen, then the purchase order's list (AED, INR, ...).
+  const codes = [currency, ...PO_CURRENCIES.map(row => row.code).filter(code => code !== currency)];
+  lnEl('f-currency').replaceChildren(...codes.map(code => new Option(`${code} – ${PO_CURRENCIES.find(row => row.code === code)?.name || code}`, code)));
+  lnEl('f-currency').value = currency;
+  lnSetFormCurrency();
   lnFillMonths(lnEl('f-month'));
   const today = new Date();
   lnEl('f-date').value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -7509,8 +7518,10 @@ async function submitLnCreate(event) {
     if (!payload.employeeId) { lnShowErrors(form, { employeeId: 'Choose the employee this request is for.' }); return; }
   }
   const limit = lnCreateFor()?.limit;
-  if (limit !== null && limit !== undefined && Number(payload.amount) > Number(limit)) {
-    lnShowErrors(form, { amount: `The most you may request is ${lnMoney(limit, payload.currency)}.` });
+  // The limit is in the company's currency: another currency's amount is converted first (the server does the same).
+  const rate = payload.currency === BASE_CURRENCY ? 1 : rateToBase(payload.currency) || 1;
+  if (limit !== null && limit !== undefined && Number(payload.amount) * rate > Number(limit) + 0.0005) {
+    lnShowErrors(form, { amount: `The most you may request is ${lnMoney(limit, BASE_CURRENCY)}${rate !== 1 ? ` (about ${lnMoney(Number(limit) / rate, payload.currency)})` : ''}.` });
     return;
   }
   loanState.busy = true;
@@ -7579,7 +7590,7 @@ function renderLnQueue() {
   const all = loanState.queue[stage] || [];
   const rows = all.filter(loan => lnMatchesFilter(loan, loanState.filter[stage])
     && (!term || [loan.loanNo, loan.employee.name, loan.employee.code, loan.employee.department, loan.loanType].some(value => String(value || '').toLowerCase().includes(term))));
-  lnEl('queue-count').textContent = loanState.queue[stage] ? String(rows.length) : '';
+  lnEl('queue-count').textContent = loanState.queue[stage] ? `(${rows.length})` : '';
   lnEl('rows').replaceChildren(...rows.map((loan, index) => {
     const tr = empEl('tr');
     const request = empEl('td');
@@ -7600,7 +7611,7 @@ function renderLnQueue() {
     const action = empEl('td', 'dc-col-act');
     // The step this user may take on it (the server says): Review, Verify or Review & Pay; otherwise View.
     const step = loan.myStep;
-    const button = empEl('button', 'emp-btn emp-btn-primary ln-row-btn',
+    const button = empEl('button', `emp-btn ${step ? 'emp-btn-primary' : 'emp-btn-plain ln-row-view'} ln-row-btn`,
       !step ? 'View' : step === 'verify' ? 'Verify' : step === 'pay' ? 'Review & Pay' : 'Review');
     button.type = 'button';
     button.addEventListener('click', () => openLnReview(loan.id));
@@ -7958,6 +7969,8 @@ function initLoanPage() {
     });
   }
   lnEl('header-new').addEventListener('click', lnStartCreate);
+  lnEl('f-currency').addEventListener('change', lnSetFormCurrency);
+  lnEl('header-back').addEventListener('click', () => { location.hash = '#/home'; });
   lnEl('f-employee').addEventListener('change', renderLnLimit);
   lnEl('create-back').addEventListener('click', closeLnCreate);
   lnEl('form-cancel').addEventListener('click', closeLnCreate);

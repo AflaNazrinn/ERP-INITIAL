@@ -1828,6 +1828,10 @@
       </div>
     </div>
     <div class="dc-tools">
+      <button type="button" id="ln-header-back" class="emp-btn emp-btn-plain" title="Back to the Dashboard" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
       <button type="button" id="ln-header-new" class="emp-btn emp-btn-primary" aria-keyshortcuts="N" title="Create a loan or salary advance request (N)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
         <span>Create a Request</span>
@@ -1843,7 +1847,7 @@
       <span class="ln-stage-name">My Requests</span><span id="ln-tab-mine-count" class="ln-tab-count" hidden></span>
     </button>
     <button type="button" id="ln-tab-all" class="ln-stage" role="tab" data-ln-tab="all" aria-controls="ln-queue" aria-selected="false" aria-keyshortcuts="E" hidden>
-      <span class="ln-stage-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span>
+      <span class="ln-stage-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg></span>
       <span class="ln-stage-name">Employee Requests</span><span id="ln-tab-all-count" class="ln-tab-count" hidden></span>
     </button>
     <button type="button" id="ln-tab-manager" class="ln-stage" role="tab" data-ln-tab="manager" aria-controls="ln-queue" aria-selected="false" aria-keyshortcuts="M" hidden>
@@ -1980,13 +1984,13 @@
   <!-- Employee Requests, Manager Approval, HR Approval and Accounts: the requests in one card, filtered by status -->
   <div id="ln-queue" class="dc-panel ln-list-card" hidden>
     <div class="dc-bar ln-list-head">
-      <h2 id="ln-queue-title" class="dc-heading">Requests <span id="ln-queue-count" class="dc-count"></span></h2>
+      <h2 id="ln-queue-title" class="dc-heading">Requests <span id="ln-queue-count" class="ln-list-count"></span></h2>
+      <div id="ln-filters" class="ln-filters" role="group" aria-label="Status"></div>
       <label class="emp-search dc-search ln-list-search">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
         <input id="ln-search" type="search" placeholder="Search employee, ID or request no." autocomplete="off" aria-label="Search loan requests" aria-keyshortcuts="/">
       </label>
     </div>
-    <div id="ln-filters" class="ln-filters" role="group" aria-label="Status"></div>
     <div class="dc-table-wrap">
       <table class="dc-table ln-table">
         <thead><tr><th>Request</th><th>Employee</th><th>Type</th><th class="ln-num">Asked</th><th class="ln-num">Terms Now</th><th>Status</th><th class="dc-col-act">Action</th></tr></thead>
