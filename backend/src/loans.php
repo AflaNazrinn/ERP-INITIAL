@@ -4,42 +4,138 @@ declare(strict_types=1);
 require_once __DIR__ . '/employees.php';
 
 /*
- * Employee Management › Loan Approval: loan and salary advance requests (loan_requests, loan_request_events).
+ * Employee Management › Loan Request and Loan Approval: loan and salary advance requests (loan_requests,
+ * loan_request_events).
  *
- * The flow:
- *   1. The employee asks (My Requests › Create a Request): loan type, amount, number of installments, deduction
- *      start, reason. At most LOAN_SALARY_SHARE of their basic salary when one is on their record.  → pending_manager
- *   2. The manager (Loan Approval › edit) approves as asked                                         → pending_hr
- *      or changes the terms (amount, installments, deduction start) with a remark                   → revised
- *      or rejects it with a remark                                                                   → rejected
- *   3. HR (Loan HR Approval › edit) does the same: approves                                          → pending_accounts
- *      or changes the terms                                                                          → revised
- *      or rejects it                                                                                 → rejected
- *   On revised terms, the employee accepts them (agreeing to the terms and the loan policy): on to the step after
- *   whoever changed them (revised_stage: manager → pending_hr, hr → pending_accounts), or declines   → declined
- *   4. Accounts (Loan Payment › edit) may change the terms once more and pays                       → paid
- *      or rejects it with a remark                                                                   → rejected
- *   The employee may cancel a request the manager has not decided yet                                → cancelled
+ * The employee asks (Loan Request › Create a Request): loan type, amount, number of installments, deduction start,
+ * reason. At most LOAN_SALARY_SHARE of their basic salary when one is on their record. The steps it then takes depend
+ * on who asks: the Role on User Setting of the login linked to the employee (route, kept on the request):
+ *   staff     Manager → HR → Accounts pays
+ *   manager   Accounts verifies → HR → Accounts pays
+ *   accounts  HR → Accounts pays
+ *   hr        Accounts verifies → Admin → Accounts pays
+ * At each approval step (manager, verify, hr, admin) the approver approves as asked (→ the next step), changes the
+ * terms with a remark (→ revised: back to the employee, who accepts them, on to the step after, or declines them →
+ * declined) or rejects with a remark (→ rejected). At the paying step (Accounts) the terms
+ * may change once more and the loan is paid (→ paid), or rejected. The employee may cancel a request until its first
+ * step has opened it (→ cancelled).
  *
- * Who: anyone signed in with an employee on their login asks for and answers their own requests. The manager's step
- * needs Loan Approval's edit permission (view to see the requests); HR's Loan HR Approval's edit; Accounts' Loan
- * Payment's edit (view to see them). Admins may do every step. Every step is kept in loan_request_events (the
- * request's history).
+ * Who: the manager's step needs Loan Approval's edit permission, HR's Loan HR Approval's, the admin step an admin;
+ * the view permissions show the lists. Accounts (verify and pay) is the Accounts team's: Role Accounts on User Setting,
+ * no permission needed. Admins see the Accounts list but do not pay.
+ * Nobody approves (or verifies) their own request; paying, which comes after the others have approved it, is the
+ * Accounts team's even on an Accounts employee's own loan (there may be only one person in Accounts). Every step is kept in loan_request_events (the request's history).
  */
 
 const LOAN_TYPES = ['Salary Advance', 'Personal Loan', 'Emergency Loan', 'Other'];
-const LOAN_STATUSES = ['pending_manager', 'pending_hr', 'revised', 'pending_accounts', 'paid', 'rejected', 'declined', 'cancelled'];
+const LOAN_STATUSES = ['pending_manager', 'pending_verify', 'pending_hr', 'pending_admin', 'revised', 'pending_accounts', 'paid', 'rejected', 'declined', 'cancelled'];
 const LOAN_SALARY_SHARE = 0.6;                 // a request may be at most 60% of the basic salary
 const LOAN_MAX_INSTALLMENTS = 60;
 const LOAN_MAX_AMOUNT = '9999999.999';
 const LOAN_MANAGER_KEY = 'employee/loan-approval';
 const LOAN_HR_KEY = 'employee/loan-hr';
 const LOAN_ACCOUNTS_KEY = 'employee/loan-payment';
-// The approval steps that may change the terms: the status they act on, and where an approval sends the request.
-const LOAN_REVIEW_STEPS = [
-    'manager' => ['status' => 'pending_manager', 'next' => 'pending_hr'],
-    'hr'      => ['status' => 'pending_hr', 'next' => 'pending_accounts'],
+// The steps: the status a request waits in there, the columns of whoever takes it (prefix_user_id, _remarks, _at,
+// _seen_at), what it is called, and whether it pays (pay: the Accounts team only) or approves (the others).
+const LOAN_STEPS = [
+    'manager'   => ['status' => 'pending_manager',  'col' => 'manager',  'label' => 'Manager Approval',      'who' => 'the manager', 'pays' => false],
+    'verify'    => ['status' => 'pending_verify',   'col' => 'verify',   'label' => 'Accounts Verification', 'who' => 'Accounts',    'pays' => false],
+    'hr'        => ['status' => 'pending_hr',       'col' => 'hr',       'label' => 'HR Approval',           'who' => 'HR',          'pays' => false],
+    'admin'     => ['status' => 'pending_admin',    'col' => 'admin',    'label' => 'Admin Approval',        'who' => 'the admin',   'pays' => false],
+    'pay'       => ['status' => 'pending_accounts', 'col' => 'accounts', 'label' => 'Payment',               'who' => 'Accounts',    'pays' => true],
 ];
+// Who asks (their login's Role) → the steps their request takes, in order.
+const LOAN_ROUTES = [
+    'staff'    => ['manager', 'hr', 'pay'],
+    'manager'  => ['verify', 'hr', 'pay'],
+    'accounts' => ['hr', 'pay'],
+    'hr'       => ['verify', 'admin', 'pay'],
+];
+
+/* The request's route (an unknown one: staff's). */
+function loan_route(array $row): array
+{
+    return LOAN_ROUTES[$row['route'] ?? 'staff'] ?? LOAN_ROUTES['staff'];
+}
+
+/* The step the request waits at now (null: it waits for none: revised, paid, closed). */
+function loan_current_step(array $row): ?string
+{
+    foreach (loan_route($row) as $step) {
+        if (LOAN_STEPS[$step]['status'] === $row['status']) {
+            return $step;
+        }
+    }
+    return null;
+}
+
+/* The status after $step on the request's route (paid after the last). */
+function loan_status_after(array $row, string $step): string
+{
+    $route = loan_route($row);
+    $at = array_search($step, $route, true);
+    $next = $at === false ? null : ($route[$at + 1] ?? null);
+    return $next === null ? 'paid' : LOAN_STEPS[$next]['status'];
+}
+
+/* The route a new request for this employee takes: the Role of the login linked to them (none, or Staff / Admin: staff). */
+function loan_route_for(int $employeeId): string
+{
+    $role = query('SELECT role FROM users WHERE employee_id = ? LIMIT 1', [$employeeId])->fetchColumn();
+    return in_array($role, ['manager', 'hr', 'accounts'], true) ? (string) $role : 'staff';
+}
+
+/* May this user take this step (their permission; the admin steps: an admin)? */
+function loan_may_take(string $step): bool
+{
+    return match ($step) {
+        'manager'          => can(LOAN_MANAGER_KEY, 'edit'),
+        'verify'           => loan_is_accounts_team('edit') || loan_is_admin(),
+        'pay'              => loan_is_accounts_team('edit'),
+        'hr'               => can(LOAN_HR_KEY, 'edit'),
+        'admin'            => loan_is_admin(),
+        default            => false,
+    };
+}
+
+function loan_is_admin(): bool
+{
+    return (bool) (current_access()['admin'] ?? false);
+}
+
+/*
+ * Is this user in the Accounts team? Their Role on User Setting is Accounts: that alone lets them see the Accounts list,
+ * verify and pay, with no permission needed. Nobody else pays, whatever is ticked for them (Loan Payment's permission
+ * does not make HR or a manager a payer), and admins do not pay. ($action: view or edit, the same for the team.)
+ */
+function loan_is_accounts_team(string $action = 'edit'): bool
+{
+    $access = current_access();
+    return $access !== null && $access['active'] && !$access['admin'] && $access['role'] === 'accounts';
+}
+
+/* Is this request the signed-in user's own (their employee's)? They take no step on it. */
+function loan_is_own_employee(array $row, ?int $ownEmployeeId): bool
+{
+    return $ownEmployeeId !== null && (int) $row['employee_id'] === $ownEmployeeId;
+}
+
+/* The step this user may take on the request now, or null. Not an approval on their own request (paying is allowed). */
+function loan_my_step(array $row, ?int $ownEmployeeId): ?string
+{
+    $step = loan_current_step($row);
+    if ($step === null || !loan_may_take($step)) {
+        return null;
+    }
+    return LOAN_STEPS[$step]['pays'] || !loan_is_own_employee($row, $ownEmployeeId) ? $step : null;
+}
+
+/* May the employee still cancel it? While it waits at its first step and that step has not opened it. */
+function loan_can_cancel(array $row): bool
+{
+    $first = loan_route($row)[0];
+    return $row['status'] === LOAN_STEPS[$first]['status'] && ($row[LOAN_STEPS[$first]['col'] . '_seen_at'] ?? null) === null;
+}
 
 /* The signed-in user's id and their employee (null when the login has none). */
 function loan_user_id(): int
@@ -49,8 +145,13 @@ function loan_user_id(): int
 
 function loan_own_employee_id(): ?int
 {
-    $id = query('SELECT employee_id FROM users WHERE id = ?', [loan_user_id()])->fetchColumn();
-    return $id === false || $id === null ? null : (int) $id;
+    static $cache = [];                          // read once a request (every listed row asks)
+    $user = loan_user_id();
+    if (!array_key_exists($user, $cache)) {
+        $id = query('SELECT employee_id FROM users WHERE id = ?', [$user])->fetchColumn();
+        $cache[$user] = $id === false || $id === null ? null : (int) $id;
+    }
+    return $cache[$user];
 }
 
 /* May this user raise a request for another employee? Admins, and managers with Loan Approval's create permission. */
@@ -67,7 +168,9 @@ function loan_access(): array
         'forOthers' => loan_can_raise_for_others(),
         'manager'  => ['view' => can(LOAN_MANAGER_KEY, 'view'), 'edit' => can(LOAN_MANAGER_KEY, 'edit')],
         'hr'       => ['view' => can(LOAN_HR_KEY, 'view'), 'edit' => can(LOAN_HR_KEY, 'edit')],
-        'accounts' => ['view' => can(LOAN_ACCOUNTS_KEY, 'view'), 'edit' => can(LOAN_ACCOUNTS_KEY, 'edit')],
+        // Accounts' list: the Accounts team, and admins to follow it (they see it but do not pay: edit is the team's).
+        'accounts' => ['view' => loan_is_accounts_team('view') || loan_is_admin(), 'edit' => loan_is_accounts_team('edit')],
+        'admin'    => ['view' => loan_is_admin(), 'edit' => loan_is_admin()],
     ];
 }
 
@@ -94,7 +197,9 @@ function loan_installment(string $amount, int $installments): string
 const LOAN_SELECT = "SELECT l.*, e.emp_code, e.first_name, e.last_name, e.designation, e.department, e.status AS employee_status, e.photo_path,
         (SELECT COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) FROM users u WHERE u.id = l.manager_user_id) AS manager_name,
         (SELECT COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) FROM users u WHERE u.id = l.hr_user_id) AS hr_name,
-        (SELECT COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) FROM users u WHERE u.id = l.accounts_user_id) AS accounts_name
+        (SELECT COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) FROM users u WHERE u.id = l.accounts_user_id) AS accounts_name,
+        (SELECT COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) FROM users u WHERE u.id = l.verify_user_id) AS verify_name,
+        (SELECT COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) FROM users u WHERE u.id = l.admin_user_id) AS admin_name
    FROM loan_requests l JOIN employees e ON e.id = l.employee_id";
 
 function loan_format(array $row): array
@@ -130,7 +235,19 @@ function loan_format(array $row): array
         'reason'            => $row['reason'],
         'basicSalary'       => $money($row['basic_salary']),
         'status'            => $row['status'],
-        'revisedStage'      => $row['revised_stage'] ?? null,   // who changed the terms: manager or hr
+        'revisedStage'      => $row['revised_stage'] ?? null,   // who changed the terms: manager, verify, hr or admin
+        // The route (who asked) and its steps in order, where it waits now, and what this user may do on it.
+        'route'             => $row['route'] ?? 'staff',
+        'steps'             => array_map(static fn (string $step): array => ['key' => $step, 'label' => LOAN_STEPS[$step]['label'],
+            'who' => LOAN_STEPS[$step]['who'], 'pays' => LOAN_STEPS[$step]['pays'],
+            'seenAt' => $row[LOAN_STEPS[$step]['col'] . '_seen_at'] ?? null], loan_route($row)),
+        'waitingAt'         => loan_current_step($row),
+        'myStep'            => loan_my_step($row, loan_own_employee_id()),
+        'canCancel'         => loan_can_cancel($row),
+        'verifyRemarks'     => (string) ($row['verify_remarks'] ?? ''),
+        'verifyBy'          => (string) ($row['verify_name'] ?? ''),
+        'adminRemarks'      => (string) ($row['admin_remarks'] ?? ''),
+        'adminBy'           => (string) ($row['admin_name'] ?? ''),
         // When each approver first opened it (Review): the employee's tracker says "Seen by …".
         'managerSeenAt'     => $row['manager_seen_at'] ?? null,
         'hrSeenAt'          => $row['hr_seen_at'] ?? null,
@@ -216,16 +333,17 @@ function loan_event(int $loanId, string $action, string $stage, string $status, 
 function loan_find(int $id, ?string $as = null): array
 {
     $row = loan_row($id);
-    $access = loan_access();
-    $own = loan_is_mine($row, loan_own_employee_id());
-    if (!$own && !$access['manager']['view'] && !$access['hr']['view'] && !$access['accounts']['view']) {
+    if (!loan_visible($row)) {
         loan_denied();
     }
-    $pending = ['manager' => 'pending_manager', 'hr' => 'pending_hr', 'accounts' => 'pending_accounts'];
-    if ($as !== null && isset($pending[$as]) && $row['status'] === $pending[$as] && $access[$as]['edit']
-        && array_key_exists("{$as}_seen_at", $row) && $row["{$as}_seen_at"] === null) {
-        query("UPDATE loan_requests SET {$as}_seen_at = NOW() WHERE id = ? AND {$as}_seen_at IS NULL", [$id]);
-        $row = loan_row($id);
+    // Opened from an approver's list by whoever may take the step it waits at: that step has seen it.
+    $step = $as !== null ? loan_my_step($row, loan_own_employee_id()) : null;
+    if ($step !== null) {
+        $col = LOAN_STEPS[$step]['col'] . '_seen_at';
+        if (($row[$col] ?? null) === null) {
+            query("UPDATE loan_requests SET $col = NOW() WHERE id = ? AND $col IS NULL", [$id]);
+            $row = loan_row($id);
+        }
     }
     return loan_format($row) + ['events' => loan_events($id)];
 }
@@ -374,77 +492,141 @@ function loan_create(array $data): array
     $autoDeduct = !array_key_exists('autoDeduct', $data) || in_array($data['autoDeduct'], [true, 1, '1', 'true'], true);
     $in->done();
 
-    $id = transaction(static function () use ($employeeId, $type, $base, $date, $terms, $basic, $reason, $autoDeduct): int {
+    $route = loan_route_for($employeeId);
+    $first = LOAN_STEPS[LOAN_ROUTES[$route][0]]['status'];
+    $id = transaction(static function () use ($employeeId, $type, $base, $date, $terms, $basic, $reason, $autoDeduct, $route, $first): int {
         $no = next_code('loan_requests', 'loan_no', 'LN');
         query(
             'INSERT INTO loan_requests (loan_no, employee_id, loan_type, currency, request_date, requested_amount, requested_installments,
                 requested_installment_amount, amount, installments, installment_amount, start_month, start_year, auto_deduct, reason,
-                basic_salary, status, created_user_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                basic_salary, status, route, created_user_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [$no, $employeeId, $type, $base, $date, $terms['amount'], $terms['installments'], $terms['installment_amount'],
                 $terms['amount'], $terms['installments'], $terms['installment_amount'], $terms['start_month'], $terms['start_year'],
-                $autoDeduct ? 1 : 0, $reason, $basic, 'pending_manager', loan_user_id() ?: null]
+                $autoDeduct ? 1 : 0, $reason, $basic, $first, $route, loan_user_id() ?: null]
         );
         $id = (int) db()->lastInsertId();
-        loan_event($id, 'requested', 'employee', 'pending_manager', $terms, $reason);
+        loan_event($id, 'requested', 'employee', $first, $terms, $reason);
         return $id;
     });
     return loan_find($id);
 }
 
-/* ---------- Manager Approval and Accounts ---------- */
+/* ---------- Employee Requests, Manager, HR and Accounts Approval ---------- */
 
-/* Every request for the manager's, HR's or Accounts' tab, newest first (the page filters them by status). */
-function loans_queue(string $stage): array
+// The lists. Employee Requests (every request) is the admins'; they take the admin steps from there.
+const LOAN_QUEUES = ['all', 'manager', 'hr', 'accounts'];
+
+/*
+ * Who sees a request. An admin: every request (Employee Requests). An approver: only what is theirs now: the requests
+ * waiting at their step, those they sent back to the employee with changed terms, and, once finished (paid, rejected,
+ * declined, cancelled), those their step decided. While a request is with another step, it is not in their list (a
+ * manager's request with HR is HR's alone, even when Accounts verified it first).
+ */
+const LOAN_FINISHED = "('paid', 'rejected', 'declined', 'cancelled')";
+
+function loan_list_where(string $list): string
 {
-    $access = loan_access();
-    if (!$access[$stage]['view']) {
-        loan_denied();
-    }
-    $where = match ($stage) {
-        // HR: everything the manager has passed on (and what HR itself sent back to the employee or rejected).
-        'hr'       => "WHERE l.status IN ('pending_hr', 'pending_accounts', 'paid') OR l.hr_user_id IS NOT NULL
-                          OR (l.status = 'revised' AND l.revised_stage = 'hr')",
-        'accounts' => "WHERE l.status IN ('pending_accounts', 'paid') OR (l.status = 'rejected' AND l.accounts_user_id IS NOT NULL)",
-        default    => '',
+    return match ($list) {
+        'manager'  => "(l.status = 'pending_manager' OR (l.status = 'revised' AND l.revised_stage = 'manager')
+                        OR (l.manager_user_id IS NOT NULL AND l.status IN " . LOAN_FINISHED . '))',
+        'hr'       => "(l.status = 'pending_hr' OR (l.status = 'revised' AND l.revised_stage = 'hr')
+                        OR (l.hr_user_id IS NOT NULL AND l.status IN " . LOAN_FINISHED . '))',
+        'accounts' => "(l.status IN ('pending_verify', 'pending_accounts') OR (l.status = 'revised' AND l.revised_stage = 'verify')
+                        OR ((l.verify_user_id IS NOT NULL OR l.accounts_user_id IS NOT NULL) AND l.status IN " . LOAN_FINISHED . '))',
+        default    => '1 = 1',
     };
-    return array_map('loan_format', query(LOAN_SELECT . " $where ORDER BY l.id DESC")->fetchAll());
 }
 
-/* How many requests wait for this user: { mine (revised terms to answer), manager, accounts }. */
+/* The lists this user sees: Employee Requests for an admin; each step's list for whoever has its view permission. */
+function loan_my_lists(): array
+{
+    $access = loan_access();
+    $lists = $access['admin']['view'] ? ['all'] : [];
+    foreach (['manager', 'hr', 'accounts'] as $list) {
+        if ($access[$list]['view']) {
+            $lists[] = $list;
+        }
+    }
+    return $lists;
+}
+
+/* May this user open the request: its employee (or who raised it), an admin, or one of their lists holds it? */
+function loan_visible(array $row): bool
+{
+    if (loan_is_mine($row, loan_own_employee_id())) {
+        return true;
+    }
+    foreach (loan_my_lists() as $list) {
+        if ($list === 'all' || query('SELECT 1 FROM loan_requests l WHERE l.id = ? AND ' . loan_list_where($list), [(int) $row['id']])->fetchColumn()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Each list, newest first (the page filters them by status). */
+function loans_queue(string $list): array
+{
+    if (!in_array($list, loan_my_lists(), true)) {
+        loan_denied();
+    }
+    return array_map('loan_format', query(LOAN_SELECT . ' WHERE ' . loan_list_where($list) . ' ORDER BY l.id DESC')->fetchAll());
+}
+
+/* How many requests wait for this user ({ mine, manager, hr, accounts, admin }), and each list's card number (counts). */
 function loans_waiting(): array
 {
     $access = loan_access();
     $employeeId = loan_own_employee_id();
     $count = static fn (string $sql, array $params = []): int => (int) query($sql, $params)->fetchColumn();
-    return [
-        'mine'     => $count("SELECT COUNT(*) FROM loan_requests WHERE (employee_id = ? OR created_user_id = ?) AND status = 'revised'", [$employeeId ?? 0, loan_user_id()]),
-        'manager'  => $access['manager']['edit'] ? $count("SELECT COUNT(*) FROM loan_requests WHERE status = 'pending_manager'") : 0,
-        'hr'       => $access['hr']['edit'] ? $count("SELECT COUNT(*) FROM loan_requests WHERE status = 'pending_hr'") : 0,
-        'accounts' => $access['accounts']['edit'] ? $count("SELECT COUNT(*) FROM loan_requests WHERE status = 'pending_accounts'") : 0,
-        'access'   => $access,
-    ];
+    // Waiting at a step: not counting the user's own requests (they take no step on them).
+    $waiting = static fn (string $statuses): int => $count("SELECT COUNT(*) FROM loan_requests WHERE status IN ($statuses) AND employee_id <> ?", [$employeeId ?? 0]);
+    $all = static fn (string $statuses): int => $count("SELECT COUNT(*) FROM loan_requests WHERE status IN ($statuses)");
+    $steps = ['manager' => "'pending_manager'", 'hr' => "'pending_hr'", 'accounts' => "'pending_verify', 'pending_accounts'", 'admin' => "'pending_admin'"];
+    $result = ['mine' => $count("SELECT COUNT(*) FROM loan_requests WHERE (employee_id = ? OR created_user_id = ?) AND status = 'revised'", [$employeeId ?? 0, loan_user_id()])];
+    foreach ($steps as $step => $statuses) {
+        $result[$step] = $access[$step]['edit'] ? $waiting($statuses) : 0;
+    }
+    // Loan Approval's cards: every request (Employee Requests: admins) and those waiting at each step, for whoever sees that list.
+    $result['counts'] = ['all' => $access['admin']['view'] ? $count('SELECT COUNT(*) FROM loan_requests') : 0];
+    foreach ($steps as $step => $statuses) {
+        $result['counts'][$step] = $access[$step]['view'] ? $all($statuses) : 0;
+    }
+    $result['access'] = $access;
+    return $result;
 }
 
 /*
  * One step on a request: POST ?id=N { action, …terms, remarks, agree, paymentReference }.
- *   employee: cancel (pending_manager), accept (revised, agree: true), decline (revised)
- *   manager:  approve (pending_manager: as asked → HR, or with changed terms → back to the employee), reject
- *   HR:       approve (pending_hr: as asked → Accounts, or with changed terms → back to the employee), reject
- *   accounts: pay (pending_accounts, with the terms as Accounts leaves them), reject
+ *   the employee: cancel (until the first step has opened it), accept (revised, agree: true), decline (revised)
+ *   an approval step (manager, verify, hr, admin): approve (as asked → the next step, or with changed terms → back to
+ *     the employee), reject
+ *   the paying step (pay, the Accounts team): pay (with the terms as left there), reject
+ * Each by whoever may take the step it waits at (loan_may_take), never on their own request.
  */
 function loan_act(int $id, array $data): array
 {
     $action = (string) ($data['action'] ?? '');
-    $access = loan_access();
     $ownId = loan_own_employee_id();
-    transaction(static function () use ($id, $action, $data, $access, $ownId): void {
+    transaction(static function () use ($id, $action, $data, $ownId): void {
         $row = loan_row($id, true);
         $status = $row['status'];
         $own = loan_is_mine($row, $ownId);
         $in = new Input($data);
         $wrongStep = static function () use ($status): never {
             throw new Conflict('This request has moved on meanwhile (it is now ' . str_replace('_', ' ', $status) . '). Reload to see it.');
+        };
+        // The approver's step: the one it waits at, which this user may take and which is not on their own request.
+        $takeStep = static function (bool $pays) use ($row, $ownId, $wrongStep): string {
+            $step = loan_current_step($row);
+            if ($step === null || LOAN_STEPS[$step]['pays'] !== $pays) $wrongStep();
+            if (!loan_may_take($step)) loan_denied();
+            // Nobody approves their own request; paying it (once others approved it) is the Accounts team's job.
+            if (!LOAN_STEPS[$step]['pays'] && loan_is_own_employee($row, $ownId)) {
+                throw new Conflict('This is your own loan request: someone else takes this step.');
+            }
+            return $step;
         };
         $current = [
             'amount' => $row['amount'], 'installments' => (int) $row['installments'], 'installment_amount' => $row['installment_amount'],
@@ -454,9 +636,9 @@ function loan_act(int $id, array $data): array
         switch ($action) {
             case 'cancel':
                 if (!$own) loan_denied();
-                if ($status !== 'pending_manager') $wrongStep();
-                if (($row['manager_seen_at'] ?? null) !== null) {
-                    throw new Conflict('Your manager has already opened this request, so it can no longer be cancelled.');
+                if (loan_current_step($row) !== loan_route($row)[0]) $wrongStep();
+                if (!loan_can_cancel($row)) {
+                    throw new Conflict(ucfirst(LOAN_STEPS[loan_route($row)[0]]['who']) . ' has already opened this request, so it can no longer be cancelled.');
                 }
                 $remarks = $in->text('remarks', 'Remarks', 2000);
                 $in->done();
@@ -473,30 +655,29 @@ function loan_act(int $id, array $data): array
                     $in->fail('agree', 'Tick that you agree to the terms and the loan policy.');
                 }
                 $in->done();
-                // Accepted: on to the step after whoever changed the terms (the manager's → HR, HR's → Accounts).
-                $next = $action === 'accept' ? LOAN_REVIEW_STEPS[($row['revised_stage'] ?? '') === 'hr' ? 'hr' : 'manager']['next'] : 'declined';
+                // Accepted: on to the step after whoever changed the terms.
+                $next = $action === 'accept' ? loan_status_after($row, isset(LOAN_STEPS[$row['revised_stage'] ?? '']) ? $row['revised_stage'] : 'manager') : 'declined';
                 query('UPDATE loan_requests SET status = ?, employee_response_at = NOW() WHERE id = ?', [$next, $id]);
                 loan_event($id, $action === 'accept' ? 'accepted' : 'declined', 'employee', $next, $action === 'accept' ? $current : null, $remarks);
                 return;
 
             case 'approve':
-                // The manager's step (pending_manager) or HR's (pending_hr): the same choices, each on its own columns.
-                $stage = $status === 'pending_manager' ? 'manager' : ($status === 'pending_hr' ? 'hr' : null);
-                if ($stage === null) $wrongStep();
-                if (!$access[$stage]['edit']) loan_denied();
+                // An approval step (manager, verify, hr, admin): the same choices, each on its own columns.
+                $stage = $takeStep(false);
+                $col = LOAN_STEPS[$stage]['col'];
                 $terms = loan_terms($in);
                 $changed = $terms['amount'] !== null && $terms['installments'] !== null && (
                     (float) $terms['amount'] !== (float) $current['amount'] || $terms['installments'] !== $current['installments']
                     || $terms['start_month'] !== $current['start_month'] || $terms['start_year'] !== $current['start_year']);
-                $remarks = $in->text('remarks', $stage === 'hr' ? 'HR remarks' : 'Manager remarks', 2000);
+                $remarks = $in->text('remarks', 'Remarks', 2000);
                 if ($changed && $remarks === '') {
                     $in->fail('remarks', 'Say why the terms changed: the employee reads it before accepting.');
                 }
                 $in->done();
-                $next = $changed ? 'revised' : LOAN_REVIEW_STEPS[$stage]['next'];
+                $next = $changed ? 'revised' : loan_status_after($row, $stage);
                 query(
                     "UPDATE loan_requests SET status = ?, revised_stage = ?, amount = ?, installments = ?, installment_amount = ?, start_month = ?, start_year = ?,
-                            {$stage}_user_id = ?, {$stage}_remarks = ?, {$stage}_at = NOW() WHERE id = ?",
+                            {$col}_user_id = ?, {$col}_remarks = ?, {$col}_at = NOW() WHERE id = ?",
                     [$next, $changed ? $stage : null, $terms['amount'], $terms['installments'], $terms['installment_amount'], $terms['start_month'], $terms['start_year'],
                         loan_user_id() ?: null, $remarks === '' ? null : $remarks, $id]
                 );
@@ -504,29 +685,31 @@ function loan_act(int $id, array $data): array
                 return;
 
             case 'pay':
-                if (!$access['accounts']['edit']) loan_denied();
-                if ($status !== 'pending_accounts') $wrongStep();
+                // The paying step: the Accounts team alone (not an admin, not the employee themselves).
+                $stage = $takeStep(true);
+                $col = LOAN_STEPS[$stage]['col'];
                 $terms = loan_terms($in);
                 $reference = $in->text('paymentReference', 'Payment reference', 60);
-                $remarks = $in->text('remarks', 'Accounts remarks', 2000);
+                $remarks = $in->text('remarks', 'Remarks', 2000);
                 $in->done();
                 query(
                     "UPDATE loan_requests SET status = 'paid', amount = ?, installments = ?, installment_amount = ?, start_month = ?, start_year = ?,
-                            accounts_user_id = ?, accounts_remarks = ?, payment_reference = ?, paid_at = NOW() WHERE id = ?",
+                            {$col}_user_id = ?, {$col}_remarks = ?, payment_reference = ?, paid_at = NOW() WHERE id = ?",
                     [$terms['amount'], $terms['installments'], $terms['installment_amount'], $terms['start_month'], $terms['start_year'],
                         loan_user_id() ?: null, $remarks === '' ? null : $remarks, $reference, $id]
                 );
-                loan_event($id, 'paid', 'accounts', 'paid', $terms, trim($remarks . ($reference !== '' ? ($remarks !== '' ? ' · ' : '') . "Ref: $reference" : '')));
+                loan_event($id, 'paid', $stage, 'paid', $terms, trim($remarks . ($reference !== '' ? ($remarks !== '' ? ' · ' : '') . "Ref: $reference" : '')));
                 return;
 
             case 'reject':
-                $stage = ['pending_manager' => 'manager', 'pending_hr' => 'hr', 'pending_accounts' => 'accounts'][$status] ?? null;
-                if ($stage === null) $wrongStep();
-                if (!$access[$stage]['edit']) loan_denied();
+                $step = loan_current_step($row);
+                if ($step === null) $wrongStep();
+                $stage = $takeStep(LOAN_STEPS[$step]['pays']);
+                $col = LOAN_STEPS[$stage]['col'];
                 $remarks = $in->text('remarks', 'Reason for rejecting', 2000, true);
                 $in->done();
                 query(
-                    "UPDATE loan_requests SET status = 'rejected', {$stage}_user_id = ?, {$stage}_remarks = ?" . ($stage !== 'accounts' ? ", {$stage}_at = NOW()" : '') . ' WHERE id = ?',
+                    "UPDATE loan_requests SET status = 'rejected', {$col}_user_id = ?, {$col}_remarks = ?" . ($col !== 'accounts' ? ", {$col}_at = NOW()" : '') . ' WHERE id = ?',
                     [loan_user_id() ?: null, $remarks, $id]
                 );
                 loan_event($id, 'rejected', $stage, 'rejected', null, $remarks);

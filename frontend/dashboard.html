@@ -1810,6 +1810,9 @@
                        side only: their balance, their requests and Create a Request; a request the manager or HR changed
                        comes back here to accept (agreeing to the terms and policy) or decline. No approval tabs.
      Loan Approval (#/employee/loan-approval): the approvers' tabs only, each shown to whom it is for:
+     The steps depend on who asks (their login's Role): staff Manager → HR → Accounts pays; manager Accounts verifies →
+     HR → Accounts pays; accounts HR → Accounts pays; hr Accounts verifies → Admin → Accounts pays.
+     Employee Requests every request (Loan Approval's view permission). An admin takes the admin steps from here.
      Manager Approval  Loan Approval permission: approve as asked, change the amount / installments (back to the
                        employee) or reject.
      Accounts          Loan Payment permission: change the terms if needed and pay, or reject.
@@ -1829,26 +1832,33 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
         <span>Create a Request</span>
       </button>
-      <div id="ln-tabs" class="dc-tabs" role="tablist" aria-label="Loans">
-        <button type="button" id="ln-tab-mine" class="dc-tab" role="tab" data-ln-tab="mine" aria-controls="ln-mine" aria-selected="true" aria-keyshortcuts="Y">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
-          <span>My Requests</span><span id="ln-tab-mine-count" class="ln-tab-count" hidden></span>
-        </button>
-        <button type="button" id="ln-tab-manager" class="dc-tab" role="tab" data-ln-tab="manager" aria-controls="ln-queue" aria-selected="false" aria-keyshortcuts="M" hidden>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
-          <span>Manager Approval</span><span id="ln-tab-manager-count" class="ln-tab-count" hidden></span>
-        </button>
-        <button type="button" id="ln-tab-hr" class="dc-tab" role="tab" data-ln-tab="hr" aria-controls="ln-queue" aria-selected="false" aria-keyshortcuts="H" hidden>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="m16 11 2 2 4-4"></path></svg>
-          <span>HR Approval</span><span id="ln-tab-hr-count" class="ln-tab-count" hidden></span>
-        </button>
-        <button type="button" id="ln-tab-accounts" class="dc-tab" role="tab" data-ln-tab="accounts" aria-controls="ln-queue" aria-selected="false" aria-keyshortcuts="A" hidden>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20M6 15h4"></path></svg>
-          <span>Accounts</span><span id="ln-tab-accounts-count" class="ln-tab-count" hidden></span>
-        </button>
-      </div>
     </div>
   </header>
+
+  <!-- Loan Approval: one card per list (its count: all requests, or those waiting at that step); each shown only to whom
+       it is for. Loan Request shows none of them. -->
+  <div id="ln-tabs" class="ln-stages" role="tablist" aria-label="Loans">
+    <button type="button" id="ln-tab-mine" class="ln-stage" role="tab" data-ln-tab="mine" aria-controls="ln-mine" aria-selected="true" aria-keyshortcuts="Y">
+      <span class="ln-stage-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span>
+      <span class="ln-stage-name">My Requests</span><span id="ln-tab-mine-count" class="ln-tab-count" hidden></span>
+    </button>
+    <button type="button" id="ln-tab-all" class="ln-stage" role="tab" data-ln-tab="all" aria-controls="ln-queue" aria-selected="false" aria-keyshortcuts="E" hidden>
+      <span class="ln-stage-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span>
+      <span class="ln-stage-name">Employee Requests</span><span id="ln-tab-all-count" class="ln-tab-count" hidden></span>
+    </button>
+    <button type="button" id="ln-tab-manager" class="ln-stage" role="tab" data-ln-tab="manager" aria-controls="ln-queue" aria-selected="false" aria-keyshortcuts="M" hidden>
+      <span class="ln-stage-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg></span>
+      <span class="ln-stage-name">Manager Approval</span><span id="ln-tab-manager-count" class="ln-tab-count" hidden></span>
+    </button>
+    <button type="button" id="ln-tab-hr" class="ln-stage" role="tab" data-ln-tab="hr" aria-controls="ln-queue" aria-selected="false" aria-keyshortcuts="H" hidden>
+      <span class="ln-stage-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="m16 11 2 2 4-4"></path></svg></span>
+      <span class="ln-stage-name">HR Approval</span><span id="ln-tab-hr-count" class="ln-tab-count" hidden></span>
+    </button>
+    <button type="button" id="ln-tab-accounts" class="ln-stage" role="tab" data-ln-tab="accounts" aria-controls="ln-queue" aria-selected="false" aria-keyshortcuts="A" hidden>
+      <span class="ln-stage-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20M6 15h4"></path></svg></span>
+      <span class="ln-stage-name">Accounts</span><span id="ln-tab-accounts-count" class="ln-tab-count" hidden></span>
+    </button>
+  </div>
 
   <!-- My Requests: the employee's balance and requests -->
   <div id="ln-mine" class="dc-panel" role="tabpanel" aria-labelledby="ln-tab-mine">
@@ -1967,21 +1977,19 @@
     </form>
   </div>
 
-  <!-- Manager Approval and Accounts: the requests, filtered by status -->
-  <div id="ln-queue" class="dc-panel" hidden>
-    <div class="dc-bar">
+  <!-- Employee Requests, Manager Approval, HR Approval and Accounts: the requests in one card, filtered by status -->
+  <div id="ln-queue" class="dc-panel ln-list-card" hidden>
+    <div class="dc-bar ln-list-head">
       <h2 id="ln-queue-title" class="dc-heading">Requests <span id="ln-queue-count" class="dc-count"></span></h2>
-      <div class="dc-bar-tools">
-        <label class="emp-search dc-search">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-          <input id="ln-search" type="search" placeholder="Search employee, ID or request no." autocomplete="off" aria-label="Search loan requests" aria-keyshortcuts="/">
-        </label>
-      </div>
+      <label class="emp-search dc-search ln-list-search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="ln-search" type="search" placeholder="Search employee, ID or request no." autocomplete="off" aria-label="Search loan requests" aria-keyshortcuts="/">
+      </label>
     </div>
     <div id="ln-filters" class="ln-filters" role="group" aria-label="Status"></div>
     <div class="dc-table-wrap">
       <table class="dc-table ln-table">
-        <thead><tr><th class="dc-col-no">#</th><th>Request</th><th>Employee</th><th>Type</th><th class="ln-num">Asked</th><th class="ln-num">Terms Now</th><th>Status</th><th class="dc-col-act">Action</th></tr></thead>
+        <thead><tr><th>Request</th><th>Employee</th><th>Type</th><th class="ln-num">Asked</th><th class="ln-num">Terms Now</th><th>Status</th><th class="dc-col-act">Action</th></tr></thead>
         <tbody id="ln-rows"></tbody>
       </table>
     </div>
@@ -8756,29 +8764,25 @@
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
       </button>
     </div>
-    <nav class="qm-list qm-list-sm qm-list-fixed" aria-label="Employee Management">
-      <h3 class="qm-section">Employee</h3>
+    <nav class="qm-list qm-list-sm qm-list-fixed qm-list-plain" aria-label="Employee Management">
       <a class="qm-item qm-item-sm" href="#/employee/employee" data-key="e" aria-keyshortcuts="E">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">E</span>mployee</span><span class="qm-desc">Staff records and details</span></span>
         <kbd class="qm-kbd">E</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <h3 class="qm-section">Document</h3>
       <a class="qm-item qm-item-sm" href="#/employee/document" data-key="d" aria-keyshortcuts="D">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">D</span>ocument</span><span class="qm-desc">Employee documents and expiry dates</span></span>
         <kbd class="qm-kbd">D</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <h3 class="qm-section">Leave Request</h3>
       <a class="qm-item qm-item-sm" href="#/employee/leave-request" data-key="r" aria-keyshortcuts="R">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18M12 14v4M10 16h4"></path></svg></span>
         <span class="qm-text"><span class="qm-name">Leave <span class="qm-key">R</span>equest</span><span class="qm-desc">Apply for your leave</span></span>
         <kbd class="qm-kbd">R</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <h3 class="qm-section">Leave Approval</h3>
       <a class="qm-item qm-item-sm" href="#/employee/leave-approval" data-key="l" aria-keyshortcuts="L">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">L</span>eave Approval</span><span class="qm-desc">Approve or reject leave requests</span></span>
@@ -8786,7 +8790,6 @@
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
       <!-- Loan Request: #loan-page, the employee's own side (My Requests, Create a Request). -->
-      <h3 class="qm-section">Loan Request</h3>
       <a class="qm-item qm-item-sm" href="#/employee/loan-request" data-key="n" aria-keyshortcuts="N">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M19 2v4M17 4h4"></path></svg></span>
         <span class="qm-text"><span class="qm-name">Loa<span class="qm-key">n</span> Request</span><span class="qm-desc">Apply for a loan or salary advance</span></span>
@@ -8794,14 +8797,12 @@
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
       <!-- Loan Approval: #loan-page, the approvers' side (Manager, HR and Accounts tabs). -->
-      <h3 class="qm-section">Loan Approval</h3>
       <a class="qm-item qm-item-sm" href="#/employee/loan-approval" data-key="o" aria-keyshortcuts="O">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6 10v4M18 10v4"></path></svg></span>
         <span class="qm-text"><span class="qm-name">L<span class="qm-key">o</span>an Approval</span><span class="qm-desc">Approve or reject loan requests</span></span>
         <kbd class="qm-kbd">O</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <h3 class="qm-section">User Setting</h3>
       <!-- The page is not built yet: the route shows "Not built yet". -->
       <a class="qm-item qm-item-sm" href="#/employee/user-setting" data-key="u" aria-keyshortcuts="U">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"></circle><path d="M2 21a7 7 0 0 1 11-5.7"></path><circle cx="18" cy="17" r="2.5"></circle><path d="M18 12.5v2M18 19.5v2M13.5 17h2M20.5 17h2"></path></svg></span>
@@ -8929,71 +8930,96 @@
     <button type="button" id="dc-store-save" class="emp-btn emp-btn-primary" data-dc-store="save"><span id="dc-store-save-label">Save Document</span></button>
   </div>
 </dialog>
-<!-- Loan Approval › Review: one request, its history, and the step this user may take on it (filled by dashboard.js):
-     the manager's Approve / change terms / Reject, the employee's Accept / Decline of changed terms (or Cancel),
-     Accounts' Pay / Reject. -->
+<!-- Loan Approval › Review: one request and the step this user may take on it (filled by dashboard.js), in one layout
+     for every step (manager, Accounts verify / pay, HR, admin) and for the employee:
+     head        the employee, the request (no. · type) and its status
+     tracker     the request's own route across the top (Request Sent → … → Payment)
+     left        Asked For, the facts, the reason
+     right       the step: the terms (approvers), the payment reference (paying), the new terms to accept (employee),
+                 remarks; with no step to take, the request's history
+     foot        Reject (or Decline / Cancel Request) on the left; Close and the step's button on the right. -->
 <dialog id="ln-review" class="emp-profile emp-theme ln-review" aria-labelledby="ln-review-title">
-  <div class="dc-store-head">
-    <div class="ln-review-titles">
-      <h2 id="ln-review-title" class="dc-who-name"></h2>
-      <span id="ln-review-status"></span>
+  <div class="ln-rv-head">
+    <span id="ln-review-avatar" class="ln-rv-avatar"></span>
+    <div class="ln-rv-titles">
+      <div class="ln-rv-name-row">
+        <h2 id="ln-review-title" class="ln-rv-name"></h2>
+        <span id="ln-review-status"></span>
+      </div>
+      <p id="ln-review-sub" class="ln-rv-sub"></p>
     </div>
-    <button type="button" class="emp-icon-btn" data-ln-review="close" aria-label="Close">
+    <button type="button" class="emp-icon-btn ln-rv-close" data-ln-review="close" aria-label="Close">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
     </button>
   </div>
-  <div class="ln-review-body">
-    <div id="ln-review-who" class="ln-review-who"></div>
-    <dl id="ln-review-facts" class="ln-facts"></dl>
-    <div id="ln-review-compare" class="ln-compare" hidden></div>
-    <!-- The step: terms (manager, Accounts), the agreement (employee), remarks -->
-    <div id="ln-step" class="ln-step" hidden>
-      <h3 id="ln-step-title" class="ln-step-title"></h3>
-      <p id="ln-step-note" class="ln-hint"></p>
-      <div id="ln-step-terms" class="ln-grid">
-        <div class="ln-field">
-          <label class="ln-label" for="ln-s-amount">Amount (<span class="ln-cur">OMR</span>) <span aria-hidden="true">*</span></label>
-          <input id="ln-s-amount" class="fp-input" type="text" inputmode="decimal" autocomplete="off">
-          <p class="ln-error" data-for="amount" hidden></p>
-        </div>
-        <div class="ln-field">
-          <label class="ln-label" for="ln-s-installments">No. of Installments <span aria-hidden="true">*</span></label>
-          <input id="ln-s-installments" class="fp-input" type="text" inputmode="numeric" autocomplete="off">
-          <p class="ln-error" data-for="installments" hidden></p>
-        </div>
-        <div class="ln-field">
-          <label class="ln-label" for="ln-s-month">Deduction Start Month</label>
-          <select id="ln-s-month" class="fp-input"><option value="">-- Choose Month --</option></select>
-          <p class="ln-error" data-for="startMonth" hidden></p>
-        </div>
-        <div class="ln-field">
-          <label class="ln-label" for="ln-s-year">Deduction Start Year</label>
-          <input id="ln-s-year" class="fp-input" type="text" inputmode="numeric" maxlength="4" autocomplete="off">
-          <p class="ln-error" data-for="startYear" hidden></p>
-        </div>
-        <p id="ln-s-per" class="ln-per"></p>
+  <ol id="ln-review-track" class="ln-rv-track" aria-label="Request progress"></ol>
+  <div class="ln-rv-body">
+    <aside class="ln-rv-side">
+      <div class="ln-rv-asked">
+        <span class="ln-rv-asked-label">Asked For</span>
+        <strong id="ln-review-asked" class="ln-rv-asked-amount"></strong>
+        <span id="ln-review-asked-sub" class="ln-rv-asked-sub"></span>
       </div>
-      <div id="ln-step-reference" class="ln-field" hidden>
-        <label class="ln-label" for="ln-s-reference">Payment Reference</label>
-        <input id="ln-s-reference" class="fp-input" type="text" maxlength="60" autocomplete="off" placeholder="e.g. cheque no. or bank transfer ref.">
+      <dl id="ln-review-facts" class="ln-rv-facts"></dl>
+      <div class="ln-rv-reason">
+        <span class="ln-rv-reason-label">Reason</span>
+        <p id="ln-review-reason"></p>
       </div>
-      <label id="ln-step-agree" class="ln-agree" hidden>
-        <input id="ln-s-agree" type="checkbox">
-        <span>I accept these terms and agree to the company's loan policy, including the monthly deduction from my salary.</span>
-      </label>
-      <p class="ln-error" data-for="agree" hidden></p>
-      <div class="ln-field">
-        <label class="ln-label" for="ln-s-remarks" id="ln-s-remarks-label">Remarks</label>
-        <textarea id="ln-s-remarks" class="fp-input fp-textarea" rows="2" maxlength="2000"></textarea>
-        <p class="ln-error" data-for="remarks" hidden></p>
+    </aside>
+    <div class="ln-rv-main">
+      <div id="ln-review-compare" class="ln-compare" hidden></div>
+      <!-- The step: terms (approvers), payment reference (paying), the agreement (employee), remarks -->
+      <div id="ln-step" class="ln-step" hidden>
+        <h3 id="ln-step-title" class="ln-step-title"></h3>
+        <div id="ln-step-terms" class="ln-grid">
+          <div class="ln-field">
+            <label class="ln-label" for="ln-s-amount">Amount (<span class="ln-cur">OMR</span>)</label>
+            <input id="ln-s-amount" class="fp-input" type="text" inputmode="decimal" autocomplete="off">
+            <p class="ln-error" data-for="amount" hidden></p>
+          </div>
+          <div class="ln-field">
+            <label class="ln-label" for="ln-s-installments">No. of installments</label>
+            <input id="ln-s-installments" class="fp-input" type="text" inputmode="numeric" autocomplete="off">
+            <p class="ln-error" data-for="installments" hidden></p>
+          </div>
+          <div class="ln-field">
+            <label class="ln-label" for="ln-s-month">Deduction start month</label>
+            <select id="ln-s-month" class="fp-input"><option value="">-- Choose Month --</option></select>
+            <p class="ln-error" data-for="startMonth" hidden></p>
+          </div>
+          <div class="ln-field">
+            <label class="ln-label" for="ln-s-year">Deduction start year</label>
+            <input id="ln-s-year" class="fp-input" type="text" inputmode="numeric" maxlength="4" autocomplete="off">
+            <p class="ln-error" data-for="startYear" hidden></p>
+          </div>
+          <div class="ln-rv-per">
+            <span>Monthly installment</span>
+            <strong id="ln-s-per"></strong>
+          </div>
+        </div>
+        <div id="ln-step-reference" class="ln-field" hidden>
+          <label class="ln-label" for="ln-s-reference">Payment reference</label>
+          <input id="ln-s-reference" class="fp-input" type="text" maxlength="60" autocomplete="off" placeholder="e.g. cheque no. or bank transfer ref.">
+        </div>
+        <label id="ln-step-agree" class="ln-agree" hidden>
+          <input id="ln-s-agree" type="checkbox">
+          <span>I accept these terms and the company's loan policy, including the monthly deduction from my salary.</span>
+        </label>
+        <p class="ln-error" data-for="agree" hidden></p>
+        <div class="ln-field">
+          <label class="ln-label" for="ln-s-remarks" id="ln-s-remarks-label">Remarks</label>
+          <textarea id="ln-s-remarks" class="fp-input fp-textarea" rows="2" maxlength="2000"></textarea>
+          <p class="ln-error" data-for="remarks" hidden></p>
+        </div>
       </div>
-    </div>
-    <div>
-      <h3 class="ln-step-title">Request Status</h3>
-      <ol id="ln-review-history" class="ln-history"></ol>
+      <!-- No step to take: the request's history, step by step -->
+      <div id="ln-review-history-box" class="ln-rv-history">
+        <h3 class="ln-step-title">Request Status</h3>
+        <ol id="ln-review-history" class="ln-history"></ol>
+      </div>
     </div>
   </div>
-  <div class="emp-profile-foot">
+  <div class="emp-profile-foot ln-rv-foot">
     <button type="button" id="ln-act-reject" class="emp-btn emp-btn-danger" data-ln-review="reject" hidden>Reject</button>
     <button type="button" class="emp-btn emp-btn-plain" data-ln-review="close">Close</button>
     <button type="button" id="ln-act-main" class="emp-btn emp-btn-primary" data-ln-review="main" hidden></button>

@@ -6874,8 +6874,14 @@ const employeeForm = createFormPage({
    the amount / installments / start (→ back to the employee, remarks required) or rejects.
    HR Approval (Loan HR Approval permission): the same after the manager (approve → Accounts, change terms, reject).
    Accounts (Loan Payment permission): the requests past HR; Review may change the terms and pays, or rejects.
-   The server checks every step (backend/src/loans.php). Keys: Y / M / H / A the tabs, N Create a Request, / search,
-   Esc back (closes the form or the popup first). */
+   The steps a request takes depend on who asks (their login's Role; backend/src/loans.php LOAN_ROUTES):
+     staff: Manager → HR → Accounts pays · manager: Accounts verifies → HR → Accounts pays
+     accounts: HR → Accounts pays · hr: Accounts verifies → Admin → Accounts pays
+   Paying is the Accounts team's alone: admins see the Accounts card too, but only the team has the Pay button.
+   Each request says its steps (steps), where it waits (waitingAt) and the step this user may take on it (myStep): the
+   page follows them. An admin takes the admin steps (Accounts and HR employees' requests) from Employee Requests.
+   The server checks every step. Keys: Y / E / M / H / A the tabs, N Create a Request, / search, Esc back (closes
+   the form or the popup first). */
 
 const LOAN_ROUTE = 'employee/loan-approval';
 const LOAN_REQUEST_ROUTE = 'employee/loan-request';
@@ -6889,35 +6895,51 @@ const LOAN_PAY_KEY = 'employee/loan-payment';
 const LN_API = 'api/loans.php';
 const LN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 // The approval steps, in order: their permission, the status they act on, their tab's words.
+// The approvers' lists: their permission, the statuses that wait for them (the card's number, the Pending filter).
 const LN_STAGES = {
-  manager: { key: LOAN_ROUTE, pending: 'pending_manager', who: 'manager', title: 'Manager Approval ', action: 'Review', empty: 'No loan requests yet.', tab: 'Manager Approval' },
-  hr: { key: LOAN_HR_KEY, pending: 'pending_hr', who: 'HR', title: 'HR Approval ', action: 'Review', empty: 'No loans have reached HR yet.', tab: 'HR Approval' },
-  accounts: { key: LOAN_PAY_KEY, pending: 'pending_accounts', who: 'accounts', title: 'Accounts: Loans to Pay ', action: 'Review & Pay', empty: 'No loans have reached Accounts yet.', tab: 'Accounts' },
+  manager: { key: LOAN_ROUTE, waiting: ['pending_manager'], title: 'Manager Approval ', empty: 'No loan requests for the manager yet.', tab: 'Manager Approval' },
+  hr: { key: LOAN_HR_KEY, waiting: ['pending_hr'], title: 'HR Approval ', empty: 'No loans have reached HR yet.', tab: 'HR Approval' },
+  accounts: { key: LOAN_PAY_KEY, waiting: ['pending_verify', 'pending_accounts'], title: 'Accounts: Verify & Pay ', empty: 'No loans have reached Accounts yet.', tab: 'Accounts' },
 };
+// The steps (a request's steps[].key): who takes them, in words, and the review popup's title.
+const LN_STEP_WORDS = {
+  manager: { who: 'the manager', short: 'Manager', title: 'Manager Decision' },
+  verify: { who: 'Accounts', short: 'Accounts', title: 'Accounts: Verify' },
+  hr: { who: 'HR', short: 'HR', title: 'HR Decision' },
+  admin: { who: 'the admin', short: 'Admin', title: 'Admin Decision' },
+  pay: { who: 'Accounts', short: 'Accounts', title: 'Accounts: Pay Out' },
+};
+const lnStepWho = step => LN_STEP_WORDS[step]?.who || 'the approver';
 const LN_QUEUES = Object.keys(LN_STAGES);
-const lnEmptyQueues = () => Object.fromEntries(LN_QUEUES.map(stage => [stage, null]));
+// Employee Requests: every request, at any step (the overview: admins only; they take the admin steps from it).
+const LN_ALL = { key: LOAN_ROUTE, title: 'Employee Requests ', action: 'View', empty: 'No loan requests yet.', tab: 'Employee Requests' };
+const LN_LISTS = ['all', ...LN_QUEUES];
+const lnList = tab => (tab === 'all' ? LN_ALL : LN_STAGES[tab]);
+const lnEmptyQueues = () => Object.fromEntries(LN_LISTS.map(stage => [stage, null]));
 const LN_STATUS = {
-  pending_manager: ['Pending Manager', 'is-amber'],
-  pending_hr: ['Pending HR', 'is-amber'],
-  revised: ['Awaiting Employee', 'is-violet'],
-  pending_accounts: ['Pending Accounts', 'is-blue'],
+  pending_manager: ['With Manager', 'is-amber'],
+  pending_verify: ['Accounts Verifying', 'is-blue'],
+  pending_hr: ['With HR', 'is-amber'],
+  pending_admin: ['With Admin', 'is-violet'],
+  revised: ['With Employee', 'is-violet'],
+  pending_accounts: ['With Accounts', 'is-blue'],
   paid: ['Paid', 'is-green'],
   rejected: ['Rejected', 'is-red'],
   declined: ['Declined', 'is-grey'],
   cancelled: ['Cancelled', 'is-grey'],
 };
 // The employee's own words for some of them.
-const LN_STATUS_MINE = {
-  revised: ['New Terms: Your Answer', 'is-violet'], pending_hr: ['Manager Approved · With HR', 'is-amber'], pending_accounts: ['Approved · With Accounts', 'is-blue'],
-};
+const LN_STATUS_MINE = { revised: ['New Terms: Your Answer', 'is-violet'] };
+// Each list's status filters ('todo': waiting for this list's step).
 const LN_FILTERS = {
-  manager: [['pending_manager', 'Pending'], ['revised', 'With Employee'], ['pending_hr', 'With HR'], ['pending_accounts', 'With Accounts'], ['paid', 'Paid'], ['closed', 'Rejected / Closed'], ['all', 'All']],
-  hr: [['pending_hr', 'Pending'], ['revised', 'With Employee'], ['pending_accounts', 'With Accounts'], ['paid', 'Paid'], ['rejected', 'Rejected'], ['all', 'All']],
-  accounts: [['pending_accounts', 'Pending Payment'], ['paid', 'Paid'], ['rejected', 'Rejected'], ['all', 'All']],
+  all: [['all', 'All'], ['open', 'In Progress'], ['paid', 'Paid'], ['closed', 'Rejected / Closed']],
+  manager: [['todo', 'Pending'], ['revised', 'With Employee'], ['paid', 'Paid'], ['closed', 'Rejected / Closed'], ['all', 'All']],
+  hr: [['todo', 'Pending'], ['revised', 'With Employee'], ['paid', 'Paid'], ['closed', 'Rejected / Closed'], ['all', 'All']],
+  accounts: [['todo', 'Pending'], ['pending_verify', 'To Verify'], ['pending_accounts', 'To Pay'], ['revised', 'With Employee'], ['paid', 'Paid'], ['closed', 'Rejected / Closed'], ['all', 'All']],
 };
 const LN_CLOSED = ['rejected', 'declined', 'cancelled'];
 const loanState = {
-  tab: 'mine', mine: null, queue: lnEmptyQueues(), filter: Object.fromEntries(LN_QUEUES.map(stage => [stage, LN_STAGES[stage].pending])),
+  tab: 'mine', mine: null, queue: lnEmptyQueues(), filter: Object.fromEntries(LN_LISTS.map(stage => [stage, stage === 'all' ? 'all' : 'todo'])),
   creating: false, review: null, mode: null, busy: false, seq: 0, wantTab: null,
 };
 const lnEl = suffix => byId(`ln-${suffix}`);
@@ -6925,47 +6947,55 @@ const lnNumber = value => Number(value || 0).toLocaleString('en-US', { minimumFr
 const lnMoney = (value, currency) => `${currency || BASE_CURRENCY} ${lnNumber(value)}`;
 const lnStart = (month, year) => (month && year ? `${LN_MONTHS[month - 1].slice(0, 3)} ${year}` : 'Not set');
 const lnTerms = (amount, installments, per, currency) => `${lnMoney(amount, currency)} in ${installments} installment${installments === 1 ? '' : 's'} of ${lnNumber(per)}`;
-const lnCanSeeQueue = stage => canDo(LN_STAGES[stage].key, 'view');
-const lnCanAct = stage => canDo(LN_STAGES[stage].key, 'edit');
-const lnFirstQueue = () => LN_QUEUES.find(lnCanSeeQueue);
+// Employee Requests: admins. A step's list: its permission (and it holds only what is that step's now).
+// Accounts: the Accounts team (Role Accounts on User Setting, no permission needed) and admins, who see it but do not
+// pay (the server gives the Pay step to the team alone), as the server decides.
+const lnAccountsTeam = () => !userAccess.admin && userAccess.role === 'accounts';
+const lnCanSeeQueue = stage => (stage === 'all' ? userAccess.admin : stage === 'accounts' ? lnAccountsTeam() || userAccess.admin : canDo(lnList(stage).key, 'view'));
+const lnCanAct = stage => stage !== 'all' && canDo(LN_STAGES[stage].key, 'edit');     // Employee Requests only shows
+const lnFirstQueue = () => LN_LISTS.find(lnCanSeeQueue);
 const lnHasSelf = () => userAccess.employeeId != null;
 // Raising a request for another employee: admins, and managers with Loan Approval's create permission.
 const lnCanRaise = () => canDo(LOAN_ROUTE, 'create');
 const lnCanCreate = () => lnHasSelf() || lnCanRaise();
 let lnEmployees = null;                     // Create a Request › Employee (loaded once a visit)
 
-/* ---------- The request's tracker (like a parcel's): Request Sent → Manager Approval → HR Approval → Payment ----------
-   Built from the request's steps (events) and where it waits now. Each step: done (a tick, its date and who), changed
-   (the terms were changed: violet), rejected (red), current (waiting: "Seen by HR · being reviewed" once opened) or to
-   come (grey). A closed request (rejected, declined, cancelled) shows no steps after it. */
-const LN_TRACK_STAGES = { manager: 'Manager Approval', hr: 'HR Approval', accounts: 'Payment' };
+/* ---------- The request's tracker (like a parcel's): Request Sent → its route's steps (e.g. Manager Approval → HR
+   Approval → Payment) ----------
+   Built from the request's steps (events), its route (steps) and where it waits now (waitingAt). Each step: done (a
+   tick, its date and who), changed (the terms were changed: violet), rejected (red), current (waiting: "Seen by HR ·
+   being reviewed" once opened) or to come (grey). A closed request (rejected, declined, cancelled) shows no steps
+   after it. Requests paid before the routes (stage 'accounts') count as the Payment step. */
 function lnTrackSteps(loan) {
   const steps = [];
   const events = loan.events || [];
+  const route = loan.steps || [];
+  const label = stage => route.find(step => step.key === stage)?.label || LN_STEP_WORDS[stage]?.short || 'Payment';
   const sent = events.find(event => event.action === 'requested');
   steps.push({ label: 'Request Sent', state: 'done', at: sent?.at || loan.createdAt,
     note: lnTerms(loan.requested.amount, loan.requested.installments, loan.requested.installmentAmount, loan.currency) });
   const reached = new Set();
   const by = event => (event.by ? ` by ${event.by}` : '');
   for (const event of events) {
+    const stage = event.stage === 'accounts' ? 'pay' : event.stage;
     const terms = event.amount !== null && event.installments ? lnTerms(event.amount, event.installments, event.installmentAmount, loan.currency) : '';
     if (event.action === 'approved') {
-      reached.add(event.stage);
-      steps.push({ label: LN_TRACK_STAGES[event.stage], state: 'done', at: event.at, note: `Approved${by(event)}`, remarks: event.remarks });
+      reached.add(stage);
+      steps.push({ label: label(stage), state: 'done', at: event.at, note: `${stage === 'verify' ? 'Verified' : 'Approved'}${by(event)}`, remarks: event.remarks });
     } else if (event.action === 'revised') {
       // Changed terms: the step shows the pencil until the employee accepts them (then it is approved).
-      reached.add(event.stage);
-      steps.push({ label: LN_TRACK_STAGES[event.stage], state: 'changed', at: event.at, note: `Terms changed${by(event)}: ${terms}`, remarks: event.remarks, revisedBy: event.by });
+      reached.add(stage);
+      steps.push({ label: label(stage), state: 'changed', at: event.at, note: `Terms changed${by(event)}: ${terms}`, remarks: event.remarks, revisedBy: event.by });
     } else if (event.action === 'accepted') {
       const changed = steps.findLast(step => step.state === 'changed');
       if (changed) Object.assign(changed, { state: 'done', note: `Approved with new terms${changed.revisedBy ? ` by ${changed.revisedBy}` : ''}` });
     } else if (event.action === 'rejected') {
-      reached.add(event.stage);
-      steps.push({ label: LN_TRACK_STAGES[event.stage], state: 'rejected', at: event.at, note: `Rejected${by(event)}`, remarks: event.remarks });
+      reached.add(stage);
+      steps.push({ label: label(stage), state: 'rejected', at: event.at, note: `Rejected${by(event)}`, remarks: event.remarks });
     } else if (event.action === 'cancelled') {
       steps.push({ label: 'Cancelled', state: 'rejected', at: event.at, note: 'The request was withdrawn', remarks: event.remarks });
     } else if (event.action === 'paid') {
-      reached.add('accounts');
+      reached.add(stage);
       steps.push({ label: 'Paid', state: 'done', at: event.at, note: `${lnMoney(event.amount, loan.currency)} paid${by(event)}`, remarks: event.remarks });
     }
   }
@@ -6974,16 +7004,14 @@ function lnTrackSteps(loan) {
     const changed = steps.findLast(step => step.state === 'changed');
     if (changed) changed.note += ' · accept or decline them (Review New Terms)';
   }
-  const waiting = { pending_manager: 'manager', pending_hr: 'hr', pending_accounts: 'accounts' }[loan.status];
-  for (const stage of Object.keys(LN_TRACK_STAGES)) {
-    if (reached.has(stage)) continue;
-    const who = LN_STAGES[stage].who;
-    if (stage === waiting) {
-      const seen = loan[`${stage}SeenAt`];
-      steps.push({ label: LN_TRACK_STAGES[stage], state: 'current', at: seen,
-        note: seen ? `Seen by ${who} · being reviewed` : `Waiting for ${who}` });
+  for (const step of route) {
+    if (reached.has(step.key)) continue;
+    if (step.key === loan.waitingAt) {
+      const who = lnStepWho(step.key);
+      steps.push({ label: step.label, state: 'current', at: step.seenAt,
+        note: step.seenAt ? `Seen by ${who} · being reviewed` : `Waiting for ${who}` });
     } else {
-      steps.push({ label: LN_TRACK_STAGES[stage], state: 'todo', note: '' });
+      steps.push({ label: step.label, state: 'todo', note: '' });
     }
   }
   return steps;
@@ -7028,6 +7056,11 @@ function lnTrackerDetailed(loan) {
   });
 }
 
+// Who changed the terms (a revised request), in words, and their remarks.
+const LN_REVISED_BY = { manager: 'Your manager', verify: 'Accounts', hr: 'HR', admin: 'The admin' };
+const lnRevisedBy = loan => LN_REVISED_BY[loan.revisedStage] || 'Your manager';
+const lnRevisedRemarks = loan => ({ manager: [loan.managerBy, loan.managerRemarks], verify: [loan.verifyBy, loan.verifyRemarks],
+  hr: [loan.hrBy, loan.hrRemarks], admin: [loan.adminBy, loan.adminRemarks] })[loan.revisedStage] || [loan.managerBy, loan.managerRemarks];
 function lnStatusPill(status, mine = false) {
   const [label, tone] = (mine && LN_STATUS_MINE[status]) || LN_STATUS[status] || [status, 'is-grey'];
   return empEl('span', `ln-status ${tone}`, label);
@@ -7053,7 +7086,7 @@ function lnShowTab(tab, focus = false) {
   // Loan Request: My Requests alone. Loan Approval: the approval tabs this user has (My Requests only if none).
   const self = lnRequestMode();
   const allowed = self ? { mine: true }
-    : { mine: !lnFirstQueue(), ...Object.fromEntries(LN_QUEUES.map(stage => [stage, lnCanSeeQueue(stage)])) };
+    : { mine: !lnFirstQueue(), ...Object.fromEntries(LN_LISTS.map(stage => [stage, lnCanSeeQueue(stage)])) };
   lnEl('header-new').hidden = !self || !lnCanCreate() || loanState.creating;
   if (!allowed[tab]) tab = self ? 'mine' : lnFirstQueue() || 'mine';
   loanState.tab = tab;
@@ -7064,13 +7097,15 @@ function lnShowTab(tab, focus = false) {
     button.tabIndex = on ? 0 : -1;
   }
   lnEl('tabs').hidden = self;
+  lnEl('tabs').style.setProperty('--ln-cols', String(Math.max(4, Object.values(allowed).filter(Boolean).length)));
+  lnEl('subtitle').hidden = !self;
   lnEl('mine').hidden = tab !== 'mine' || loanState.creating;
   lnEl('create').hidden = tab !== 'mine' || !loanState.creating;
   lnEl('queue').hidden = tab === 'mine';
   if (tab === 'mine') {
     if (!loanState.mine) loadLnMine(focus); else if (focus) lnFocusTarget().focus();
   } else {
-    lnEl('queue-title').firstChild.nodeValue = LN_STAGES[tab].title;
+    lnEl('queue-title').firstChild.nodeValue = lnList(tab).title;
     lnEl('search').value = '';
     renderLnFilters();
     if (!loanState.queue[tab]) loadLnQueue(tab, focus); else { renderLnQueue(); if (focus) lnFocusTarget().focus(); }
@@ -7111,9 +7146,8 @@ function renderLnMine() {
   lnEl('mine-body').hidden = !shown;
   if (!shown) return;
   document.querySelector('#ln-mine .ln-profile').hidden = !linked;
-  document.querySelector('#ln-mine .dc-heading').textContent = linked ? 'My Requests & Active Loans' : 'Requests You Raised';
-  document.querySelector('#ln-mine .ln-bar-sub').textContent = linked ? 'Track the status of your requests and current balances.'
-    : 'Loan and salary advance requests you raised for employees. Create a Request raises a new one.';
+  // No employee of their own (raising for others): no profile and no heading, the cards straight under the page's title.
+  document.querySelector('#ln-mine .dc-bar').hidden = !linked;
   lnEl('mine-empty').querySelector('span:last-child').textContent = linked ? 'You have not submitted any loan or salary advance requests yet.'
     : 'You have not raised any loan or salary advance requests yet.';
   if (linked) {
@@ -7138,11 +7172,12 @@ function renderLnMine() {
     card.append(top, type, figures, lnTracker(loan));
     if (loan.status === 'revised') {
       const note = empEl('p', 'ln-card-note');
-      note.append(empEl('strong', '', `${loan.revisedStage === 'hr' ? 'HR' : 'Your manager'} changed the terms. `),
+      note.append(empEl('strong', '', `${lnRevisedBy(loan)} changed the terms. `),
         `You asked ${lnTerms(loan.requested.amount, loan.requested.installments, loan.requested.installmentAmount, loan.currency)}; offered ${lnTerms(loan.amount, loan.installments, loan.installmentAmount, loan.currency)}.`);
       card.append(note);
     } else if (loan.status === 'rejected') {
-      const why = loan.accountsRemarks || loan.hrRemarks || loan.managerRemarks;
+      const why = (loan.events || []).findLast(event => event.action === 'rejected')?.remarks
+        || loan.accountsRemarks || loan.adminRemarks || loan.hrRemarks || loan.verifyRemarks || loan.managerRemarks;
       if (why) card.append(empEl('p', 'ln-card-note is-red', `Reason: ${why}`));
     }
     const actions = empEl('div', 'ln-card-actions');
@@ -7152,9 +7187,13 @@ function renderLnMine() {
       node.addEventListener('click', handler);
       actions.append(node);
     };
-    // The employee only sends, then answers changed terms: no editing. Cancel until the manager has opened it.
-    if (loan.status === 'pending_manager' && loan.managerSeenAt) actions.append(empEl('span', 'ln-card-lock', 'Your manager has opened it: it can no longer be cancelled'));
-    if (loan.status === 'pending_manager' && !loan.managerSeenAt) button('Cancel Request', false, () => openLnReview(loan.id));
+    // The employee only sends, then answers changed terms: no editing. Cancel until its first step has opened it.
+    const first = loan.steps?.[0];
+    if (first && loan.waitingAt === first.key && !loan.canCancel) {
+      const who = lnStepWho(first.key);
+      actions.append(empEl('span', 'ln-card-lock', `${who[0].toUpperCase()}${who.slice(1)} has opened it: it can no longer be cancelled`));
+    }
+    if (loan.canCancel) button('Cancel Request', false, () => openLnReview(loan.id));
     if (loan.status === 'revised') button('Review New Terms', true, () => openLnReview(loan.id));
     else button('View Details', false, () => openLnReview(loan.id));
     card.append(actions);
@@ -7165,10 +7204,13 @@ function renderLnMine() {
   const waiting = data.loans.filter(loan => loan.status === 'revised').length;
   lnTabCount('mine', waiting);
 }
+// My Requests: the changed terms to answer (none: no badge). The approval cards: always their number, 0 too.
 function lnTabCount(tab, count) {
   const badge = lnEl(`tab-${tab}-count`);
-  badge.hidden = !count;
-  badge.textContent = count > 99 ? '99+' : String(count || '');
+  const shown = tab === 'mine' ? Boolean(count) : count !== null && count !== undefined;
+  badge.hidden = !shown;
+  badge.textContent = !shown ? '' : count > 99 ? '99+' : String(count);
+  badge.classList.toggle('is-zero', shown && !count);
 }
 
 /* Create a Request */
@@ -7295,10 +7337,10 @@ async function submitLnCreate(event) {
   try {
     const loan = await apiRequest(LN_API, { method: 'POST', json: payload });
     showToast('Request submitted', loan.raisedByMe && loan.employee.id !== userAccess.employeeId
-      ? `${loan.loanNo} for ${loan.employee.name} has gone to the manager for approval.`
-      : `${loan.loanNo} has gone to your manager for approval.`);
+      ? `${loan.loanNo} for ${loan.employee.name} has gone to ${lnStepWho(loan.waitingAt)}.`
+      : `${loan.loanNo} has gone to ${lnStepWho(loan.waitingAt)} for ${loan.waitingAt === 'verify' ? 'verification' : 'approval'}.`);
     loanState.mine = null;
-    loanState.queue.manager = null;
+    loanState.queue = lnEmptyQueues();
     closeLnCreate();                       // back to the list, with the new request on it
     loadLoanNotices();
   } catch (error) {
@@ -7327,7 +7369,12 @@ async function loadLnQueue(stage, focus = false) {
   renderLnQueue();
   if (focus && currentPage === 'loan') lnFocusTarget().focus();
 }
-const lnMatchesFilter = (loan, filter) => filter === 'all' || (filter === 'closed' ? LN_CLOSED.includes(loan.status) : loan.status === filter);
+const LN_OPEN = ['pending_manager', 'pending_verify', 'revised', 'pending_hr', 'pending_admin', 'pending_accounts'];
+const lnMatchesFilter = (loan, filter, stage = loanState.tab) => filter === 'all'
+  || (filter === 'closed' ? LN_CLOSED.includes(loan.status)
+    : filter === 'open' ? LN_OPEN.includes(loan.status)
+      : filter === 'todo' ? Boolean(LN_STAGES[stage]?.waiting.includes(loan.status))
+        : filter === 'onward' ? ['pending_hr', 'pending_admin'].includes(loan.status) : loan.status === filter);
 function renderLnFilters() {
   const stage = loanState.tab;
   if (stage === 'mine') return;
@@ -7341,8 +7388,8 @@ function renderLnFilters() {
     chip.append(label, empEl('span', 'ln-chip-count', loanState.queue[stage] ? String(count) : ''));
     return chip;
   }));
-  const pending = rows.filter(loan => loan.status === LN_STAGES[stage].pending).length;
-  lnTabCount(stage, lnCanAct(stage) ? pending : 0);
+  // The card's number: Employee Requests every request, a step those waiting at it.
+  lnTabCount(stage, stage === 'all' ? rows.length : rows.filter(loan => LN_STAGES[stage].waiting.includes(loan.status)).length);
 }
 function renderLnQueue() {
   const stage = loanState.tab;
@@ -7370,17 +7417,21 @@ function renderLnQueue() {
     const status = empEl('td');
     status.append(lnStatusPill(loan.status));
     const action = empEl('td', 'dc-col-act');
-    const actionable = lnCanAct(stage) && loan.status === LN_STAGES[stage].pending;
-    const button = empEl('button', `emp-btn ${actionable ? 'emp-btn-primary' : 'emp-btn-plain'} ln-row-btn`, actionable ? LN_STAGES[stage].action : 'View');
+    // The step this user may take on it (the server says): Review, Verify or Review & Pay; otherwise View.
+    const step = loan.myStep;
+    const button = empEl('button', 'emp-btn emp-btn-primary ln-row-btn',
+      !step ? 'View' : step === 'verify' ? 'Verify' : step === 'pay' ? 'Review & Pay' : 'Review');
     button.type = 'button';
     button.addEventListener('click', () => openLnReview(loan.id));
     action.append(button);
-    tr.append(empEl('td', 'dc-col-no', String(index + 1)), request, who, empEl('td', '', loan.loanType), asked, now, status, action);
+    const type = empEl('td');
+    type.append(empEl('span', 'ln-type', loan.loanType));
+    tr.append(request, who, type, asked, now, status, action);
     return tr;
   }));
   const empty = lnEl('queue-empty');
   empty.hidden = !loanState.queue[stage] || rows.length > 0;
-  empty.textContent = all.length === 0 ? LN_STAGES[stage].empty
+  empty.textContent = all.length === 0 ? lnList(stage).empty
     : term ? 'No requests match the search.' : 'No requests with this status.';
 }
 
@@ -7396,36 +7447,42 @@ async function openLnReview(id) {
   }
   const own = loan.raisedByMe || (lnHasSelf() && loan.employee.id === userAccess.employeeId);
   const tab = loanState.tab;
-  const mode = (tab === 'manager' || tab === 'hr') && loan.status === LN_STAGES[tab].pending && lnCanAct(tab) ? tab
-    : tab === 'accounts' && loan.status === 'pending_accounts' && lnCanAct('accounts') ? 'accounts'
-      : own && tab === 'mine' && loan.status === 'revised' ? 'accept'
-        // Cancel only until the manager has opened it: after that the request is the approvers'.
-        : own && tab === 'mine' && loan.status === 'pending_manager' && !loan.managerSeenAt ? 'cancel' : 'view';
+  // An approver's list: the step this user may take on it (myStep: an approval step or a paying one). My Requests:
+  // the employee's answer to changed terms, or cancelling until the first step has opened it.
+  const mode = tab !== 'mine' && loan.myStep ? (loan.myStep === 'pay' ? 'pay' : 'approve')
+    : own && tab === 'mine' && loan.status === 'revised' ? 'accept'
+      : own && tab === 'mine' && loan.canCancel ? 'cancel' : 'view';
   loanState.review = loan;
   loanState.mode = mode;
   const dialog = lnEl('review');
-  lnEl('review-title').textContent = `${loan.loanNo} · ${loan.loanType}`;
+  // Head: the employee, the request, its status
+  lnEl('review-avatar').replaceChildren(empAvatar(loan.employee));
+  lnEl('review-title').textContent = loan.employee.name;
+  lnEl('review-sub').textContent = [loan.loanNo, loan.loanType, loan.employee.code].filter(Boolean).join(' · ');
   lnEl('review-status').replaceChildren(lnStatusPill(loan.status, own && tab === 'mine'));
-  // Who
-  const who = lnEl('review-who');
-  const whoText = empEl('div');
-  whoText.append(empEl('strong', 'ln-cell-main', loan.employee.name), empEl('span', 'ln-cell-sub', [loan.employee.code, loan.employee.designation, loan.employee.department].filter(Boolean).join(' • ')));
-  who.replaceChildren(empAvatar(loan.employee), whoText);
-  // Facts
+  // The route across the top
+  lnEl('review-track').replaceChildren(...lnTrackSteps(loan).map(step => {
+    const li = empEl('li', `ln-rv-step is-${step.state}`);
+    li.title = [step.note, step.at ? dcWhen(step.at) : ''].filter(Boolean).join(' · ');
+    li.append(lnTrackDot(step), empEl('span', 'ln-rv-step-label', step.label));
+    return li;
+  }));
+  // Left: Asked For, the facts, the reason
+  lnEl('review-asked').textContent = lnMoney(loan.requested.amount, loan.currency);
+  lnEl('review-asked-sub').textContent = `${loan.requested.installments} installment${loan.requested.installments === 1 ? '' : 's'} × ${lnMoney(loan.requested.installmentAmount, loan.currency)}`;
   const facts = lnEl('review-facts');
   facts.replaceChildren();
-  const fact = (label, value, wide = false) => { const div = empEl('div', wide ? 'is-wide' : ''); div.append(empEl('dt', '', label), empEl('dd', '', value || '—')); facts.append(div); };
-  fact('Request Date', empDate(loan.requestDate, { day: '2-digit', month: 'short', year: 'numeric' }));
-  fact('Asked For', lnTerms(loan.requested.amount, loan.requested.installments, loan.requested.installmentAmount, loan.currency));
-  fact('Terms Now', lnTerms(loan.amount, loan.installments, loan.installmentAmount, loan.currency));
-  fact('Deduction Starts', lnStart(loan.startMonth, loan.startYear));
-  fact('Auto Deduct From Payroll', loan.autoDeduct ? 'Yes, consented' : 'No');
+  const fact = (label, value, tone = '') => { const div = empEl('div'); div.append(empEl('dt', '', label), empEl('dd', tone, value || '—')); facts.append(div); };
+  fact('Request date', empDate(loan.requestDate, { day: '2-digit', month: 'short', year: 'numeric' }));
+  fact('Terms now', `${lnMoney(loan.amount, loan.currency)} / ${loan.installments}`);
+  fact('Deduction starts', lnStart(loan.startMonth, loan.startYear));
+  fact('Auto deduct from payroll', loan.autoDeduct ? 'Yes, consented' : 'No', loan.autoDeduct ? 'is-green' : '');
   if (!own || tab !== 'mine') {
     const limit = loan.basicSalary !== null ? (Math.floor(Number(loan.basicSalary) * 600) / 1000) : null;
-    fact('Basic Salary (60% Limit)', loan.basicSalary !== null ? `${lnMoney(loan.basicSalary, loan.currency)} (${lnNumber(limit)})` : 'Not on record');
+    fact('Basic salary (60% limit)', loan.basicSalary !== null ? `${lnMoney(loan.basicSalary, loan.currency)} (${lnNumber(limit)})` : 'Not on record');
   }
-  if (loan.paymentReference) fact('Payment Reference', loan.paymentReference);
-  fact('Reason', loan.reason, true);
+  if (loan.paymentReference) fact('Payment reference', loan.paymentReference);
+  lnEl('review-reason').textContent = loan.reason || '—';
   // Changed terms, side by side (the employee's answer)
   const compare = lnEl('review-compare');
   compare.hidden = mode !== 'accept';
@@ -7438,11 +7495,11 @@ async function openLnReview(id) {
     };
     compare.replaceChildren(
       side('You asked for', loan.requested.amount, loan.requested.installments, loan.requested.installmentAmount, 'as requested', 'is-asked'),
-      side(loan.revisedStage === 'hr' ? 'HR offers' : 'Manager offers', loan.amount, loan.installments, loan.installmentAmount, lnStart(loan.startMonth, loan.startYear), 'is-offer'));
-    const byHr = loan.revisedStage === 'hr';
-    if (byHr ? loan.hrRemarks : loan.managerRemarks) {
+      side(`${lnRevisedBy(loan).replace(/^Your m/, 'M')} offers`, loan.amount, loan.installments, loan.installmentAmount, lnStart(loan.startMonth, loan.startYear), 'is-offer'));
+    const [revisedBy, revisedRemarks] = lnRevisedRemarks(loan);
+    if (revisedRemarks) {
       const quote = empEl('p', 'ln-compare-note');
-      quote.append(empEl('strong', '', `${(byHr ? loan.hrBy : loan.managerBy) || (byHr ? 'HR' : 'Manager')}: `), byHr ? loan.hrRemarks : loan.managerRemarks);
+      quote.append(empEl('strong', '', `${revisedBy || lnRevisedBy(loan)}: `), revisedRemarks);
       compare.append(quote);
     }
   }
@@ -7450,9 +7507,9 @@ async function openLnReview(id) {
   const step = lnEl('step');
   step.hidden = mode === 'view';
   lnShowErrors(step);
-  const withTerms = mode === 'manager' || mode === 'hr' || mode === 'accounts';
+  const withTerms = mode === 'approve' || mode === 'pay';
   lnEl('step-terms').hidden = !withTerms;
-  lnEl('step-reference').hidden = mode !== 'accounts';
+  lnEl('step-reference').hidden = mode !== 'pay';
   lnEl('step-agree').hidden = mode !== 'accept';
   lnEl('s-agree').checked = false;
   lnEl('s-remarks').value = '';
@@ -7466,26 +7523,29 @@ async function openLnReview(id) {
     lnEl('s-year').value = loan.startYear ? String(loan.startYear) : '';
     lnStepPer();
   }
+  const words = LN_STEP_WORDS[loan.myStep] || {};
+  const next = lnNextStep(loan, loan.myStep);
+  // The step's title, its remarks' label and hint (short: the button says where it goes).
   const titles = {
-    manager: ['Manager Decision', 'Approve as asked and it goes to HR. Change the amount, installments or start and it goes back to the employee to accept first.', 'Manager Remarks (required when you change the terms or reject)'],
-    hr: ['HR Decision', 'Approve as asked and it goes to Accounts. Change the amount, installments or start and it goes back to the employee to accept first.', 'HR Remarks (required when you change the terms or reject)'],
-    accounts: ['Accounts: Pay Out', 'Check the terms, change them if needed, and pay. The installments are deducted from the employee\'s salary.', 'Accounts Remarks (required to reject)'],
-    accept: ['Your Answer', 'Accept the new terms to send the request to Accounts for payment, or decline them to close it.', 'Remarks (optional)'],
-    cancel: ['Cancel This Request', 'Your manager has not decided yet. You can withdraw the request.', 'Remarks (optional)'],
+    approve: [words.title, `${words.short} remarks`, `Add a note for ${next ? LN_STEP_WORDS[next.key]?.short || 'the next step' : 'the record'} or the employee`],
+    pay: [words.title, `${words.short} remarks`, 'Add a note (needed to reject)'],
+    accept: ['Your Answer', 'Remarks', 'Add a note (optional)'],
+    cancel: ['Cancel This Request', 'Remarks', 'Add a note (optional)'],
   };
   if (titles[mode]) {
     lnEl('step-title').textContent = titles[mode][0];
-    lnEl('step-note').textContent = titles[mode][1];
-    lnEl('s-remarks-label').textContent = titles[mode][2];
+    lnEl('s-remarks-label').textContent = titles[mode][1];
+    lnEl('s-remarks').placeholder = titles[mode][2];
   }
-  // Request Status: the tracker, step by step
+  // No step to take: the request's history on the right
   lnEl('review-history').replaceChildren(...lnTrackerDetailed(loan));
+  lnEl('review-history-box').hidden = mode !== 'view';
   // Buttons
   const main = lnEl('act-main');
   const reject = lnEl('act-reject');
-  main.hidden = !['manager', 'hr', 'accounts', 'accept'].includes(mode);
+  main.hidden = !['approve', 'pay', 'accept'].includes(mode);
   reject.hidden = mode === 'view';
-  reject.textContent = { manager: 'Reject', hr: 'Reject', accounts: 'Reject', accept: 'Decline', cancel: 'Cancel Request' }[mode] || 'Reject';
+  reject.textContent = { accept: 'Decline', cancel: 'Cancel Request' }[mode] || 'Reject';
   if (mode === 'accept') main.textContent = 'Accept & Agree';
   lnStepLabel();
   document.documentElement.classList.add('has-modal');
@@ -7510,13 +7570,25 @@ function lnStepPer() {
   const terms = lnStepTerms();
   const count = Number(terms.installments);
   const per = Number(terms.amount) > 0 && Number.isInteger(count) && count > 0 ? Number(terms.amount) / count : null;
-  lnEl('s-per').textContent = per === null ? '' : `Monthly installment: ${lnMoney(per, loanState.review?.currency)}`;
+  lnEl('s-per').textContent = per === null ? '—' : lnMoney(per, loanState.review?.currency);
 }
-// The manager's button says where the request goes next.
+// The step after this one on the request's route (null after the last).
+function lnNextStep(loan, step) {
+  const steps = loan?.steps || [];
+  const at = steps.findIndex(entry => entry.key === step);
+  return at === -1 ? null : steps[at + 1] || null;
+}
+// The approver's button says where the request goes next.
 function lnStepLabel() {
   const main = lnEl('act-main');
-  if (loanState.mode === 'manager' || loanState.mode === 'hr') main.textContent = lnStepChanged() ? 'Send New Terms to Employee' : loanState.mode === 'manager' ? 'Approve & Send to HR' : 'Approve & Send to Accounts';
-  if (loanState.mode === 'accounts') main.textContent = `Pay ${lnMoney(lnStepTerms().amount, loanState.review?.currency)}`;
+  const loan = loanState.review;
+  if (loanState.mode === 'approve') {
+    const next = lnNextStep(loan, loan?.myStep);
+    const verb = loan?.myStep === 'verify' ? 'Verify' : 'Approve';
+    main.textContent = lnStepChanged() ? 'Send New Terms to Employee'
+      : next ? `${verb} & Send to ${LN_STEP_WORDS[next.key]?.short || 'Next Step'}${next.pays ? ' for Payment' : ''}` : verb;
+  }
+  if (loanState.mode === 'pay') main.textContent = `Pay ${lnMoney(lnStepTerms().amount, loan?.currency)}`;
 }
 function closeLnReview() {
   const dialog = lnEl('review');
@@ -7532,34 +7604,35 @@ async function lnAct(kind) {
   const remarks = lnEl('s-remarks').value.trim();
   let payload;
   if (kind === 'main') {
-    if (mode === 'manager' || mode === 'hr') payload = { action: 'approve', ...lnStepTerms(), remarks };
-    else if (mode === 'accounts') payload = { action: 'pay', ...lnStepTerms(), remarks, paymentReference: lnEl('s-reference').value.trim() };
+    if (mode === 'approve') payload = { action: 'approve', ...lnStepTerms(), remarks };
+    else if (mode === 'pay') payload = { action: 'pay', ...lnStepTerms(), remarks, paymentReference: lnEl('s-reference').value.trim() };
     else if (mode === 'accept') {
       if (!lnEl('s-agree').checked) { lnShowErrors(lnEl('step'), { agree: 'Tick that you agree to the terms and the loan policy.' }); lnEl('s-agree').focus(); return; }
       payload = { action: 'accept', agree: true, remarks };
     }
-  } else if (mode === 'manager' || mode === 'hr' || mode === 'accounts') {
+  } else if (mode === 'approve' || mode === 'pay') {
     if (!remarks) { lnShowErrors(lnEl('step'), { remarks: 'Give the reason for rejecting: the employee sees it.' }); return; }
     payload = { action: 'reject', remarks };
   } else if (mode === 'accept') {
     if (!await confirmAction({ title: 'Decline the new terms?', message: `${loan.loanNo} will be closed. You can make a new request later.`, confirm: 'Decline' })) return;
     payload = { action: 'decline', remarks };
   } else if (mode === 'cancel') {
-    if (!await confirmAction({ title: 'Cancel this request?', message: `${loan.loanNo} will be withdrawn before your manager decides.`, confirm: 'Cancel Request' })) return;
+    if (!await confirmAction({ title: 'Cancel this request?', message: `${loan.loanNo} will be withdrawn before ${lnStepWho(loan.steps?.[0]?.key)} decides.`, confirm: 'Cancel Request' })) return;
     payload = { action: 'cancel', remarks };
   }
   if (!payload) return;
-  if (mode === 'accounts' && kind === 'main'
+  if (mode === 'pay' && kind === 'main'
     && !await confirmAction({ title: 'Pay this loan?', message: `${lnMoney(payload.amount, loan.currency)} to ${loan.employee.name}, in ${payload.installments} installment${payload.installments === '1' ? '' : 's'}. This cannot be undone.`, confirm: 'Pay' })) return;
   loanState.busy = true;
   for (const button of lnEl('review').querySelectorAll('.emp-profile-foot button')) button.disabled = true;
   try {
     const saved = await apiRequest(`${LN_API}?id=${loan.id}`, { method: 'POST', json: payload });
     const done = {
-      approve: saved.status === 'revised' ? ['New terms sent', `${saved.loanNo} has gone back to ${saved.employee.name} to accept.`] : ['Approved', saved.status === 'pending_hr' ? `${saved.loanNo} has gone to HR for approval.` : `${saved.loanNo} has gone to Accounts for payment.`],
+      approve: saved.status === 'revised' ? ['New terms sent', `${saved.loanNo} has gone back to ${saved.employee.name} to accept.`]
+        : [loan.myStep === 'verify' ? 'Verified' : 'Approved', `${saved.loanNo} has gone to ${lnStepWho(saved.waitingAt)}${saved.waitingAt === 'pay' ? ' for payment' : ''}.`],
       pay: ['Paid', `${saved.loanNo}: ${lnMoney(saved.amount, saved.currency)} paid to ${saved.employee.name}.`],
       reject: ['Rejected', `${saved.loanNo} was rejected.`],
-      accept: ['Accepted', saved.status === 'pending_hr' ? `${saved.loanNo} has gone to HR for approval.` : `${saved.loanNo} has gone to Accounts for payment.`],
+      accept: ['Accepted', `${saved.loanNo} has gone to ${lnStepWho(saved.waitingAt)}${saved.waitingAt === 'pay' ? ' for payment' : ''}.`],
       decline: ['Declined', `${saved.loanNo} is closed.`],
       cancel: ['Cancelled', `${saved.loanNo} is withdrawn.`],
     }[payload.action];
@@ -7607,7 +7680,7 @@ function handleLoanKeys(event) {
   }
   if (isTextEntry(target) || event.shiftKey || target.tagName === 'SELECT') return false;
   const letter = key.toLowerCase();
-  const tabKey = { y: 'mine', m: 'manager', h: 'hr', a: 'accounts' }[letter];
+  const tabKey = { y: 'mine', e: 'all', m: 'manager', h: 'hr', a: 'accounts' }[letter];
   if (tabKey && !lnEl(`tab-${tabKey}`).hidden) { event.preventDefault(); lnEl(`tab-${tabKey}`).click(); return true; }
   if (letter === 'n' && !loanState.creating && lnRequestMode() && lnCanCreate()) { event.preventDefault(); if (!event.repeat) lnStartCreate(); return true; }
   if (key === '/' && loanState.tab !== 'mine') { event.preventDefault(); lnEl('search').focus(); return true; }
@@ -7619,11 +7692,13 @@ let loanNotices = [];
 let loanNoticeSeq = 0;
 async function loadLoanNotices() {
   const seq = ++loanNoticeSeq;
-  let waiting = { mine: 0, manager: 0, hr: 0, accounts: 0 };
-  if (lnCanCreate() || LN_QUEUES.some(lnCanAct)) {
+  let waiting = { mine: 0, manager: 0, hr: 0, accounts: 0, admin: 0 };
+  if (lnCanCreate() || LN_LISTS.some(lnCanSeeQueue)) {
     try { waiting = await apiRequest(`${LN_API}?waiting=1`); } catch { /* e.g. the loans tables are not there yet */ }
   }
   if (seq !== loanNoticeSeq) return;
+  // Loan Approval's cards: their numbers before their lists are read (each list keeps its own once read).
+  if (waiting.counts) for (const stage of LN_LISTS) if (lnCanSeeQueue(stage) && !loanState.queue[stage]) lnTabCount(stage, waiting.counts[stage] ?? 0);
   const count = byId('header-my-loans-count');
   count.hidden = !waiting.mine;
   count.textContent = String(waiting.mine || '');
@@ -7631,7 +7706,9 @@ async function loadLoanNotices() {
   if (waiting.mine) loanNotices.push({ tab: 'mine', title: `New loan terms to answer${waiting.mine > 1 ? ` (${waiting.mine})` : ''}`, sub: 'Loan Request · your request\'s terms were changed: accept or decline', count: waiting.mine });
   if (waiting.manager) loanNotices.push({ tab: 'manager', title: `${waiting.manager} loan request${waiting.manager === 1 ? '' : 's'} to approve`, sub: 'Loan Approval · Manager Approval', count: waiting.manager });
   if (waiting.hr) loanNotices.push({ tab: 'hr', title: `${waiting.hr} loan request${waiting.hr === 1 ? '' : 's'} for HR approval`, sub: 'Loan Approval · HR Approval', count: waiting.hr });
-  if (waiting.accounts) loanNotices.push({ tab: 'accounts', title: `${waiting.accounts} loan${waiting.accounts === 1 ? '' : 's'} to pay`, sub: 'Loan Approval · Accounts', count: waiting.accounts });
+  if (waiting.accounts) loanNotices.push({ tab: 'accounts', title: `${waiting.accounts} loan${waiting.accounts === 1 ? '' : 's'} to verify or pay`, sub: 'Loan Approval · Accounts', count: waiting.accounts });
+  // The admin steps are taken from Employee Requests.
+  if (waiting.admin) loanNotices.push({ tab: 'all', title: `${waiting.admin} loan request${waiting.admin === 1 ? '' : 's'} for admin approval`, sub: 'Loan Approval · Employee Requests', count: waiting.admin });
   renderDocNotices();
 }
 // The bell's loan entries (renderDocNotices puts them above the documents).
@@ -7657,7 +7734,7 @@ function initLoanPage() {
     alwaysReset: true,                     // every visit reads the requests afresh
     isEditing: () => false,
     reset() {
-      Object.assign(loanState, { mine: null, queue: { manager: null, accounts: null }, creating: false, review: null });
+      Object.assign(loanState, { mine: null, queue: lnEmptyQueues(), creating: false, review: null });
       lnEmployees = null;                  // employees added meanwhile show in Create a Request
       closeLnReview();
       lnEl('mine-list').replaceChildren();
@@ -7678,6 +7755,8 @@ function initLoanPage() {
         openLnCreate();
         return;
       }
+      for (const stage of LN_LISTS) lnTabCount(stage, null);
+      if (!self) loadLoanNotices();        // the cards' numbers, fresh
       lnShowTab(self ? 'mine' : want || lnFirstQueue() || 'mine', true);
     },
     firstField: () => lnFocusTarget(),
@@ -7772,6 +7851,7 @@ function setUserAccess(user) {
     admin: user.admin !== false,
     userId: user.id ?? null,
     employeeId: user.employeeId ?? null,      // the employee this sign-in belongs to (Leave Request, My Loans)
+    role: user.role || 'staff',               // User Setting's Role (Loan Approval: the Accounts team pays)
     landing: user.landing || 'dashboard',
     permissions: user.permissions || {},
     modules,
@@ -7814,6 +7894,8 @@ function routePermission(route) {
 function routeAllowed(route) {
   if (selfServiceRoute(route)) return selfServiceAllowed(route);
   if (userAccess.admin) return true;
+  // Loan Approval: the Accounts team (Role Accounts) opens it for its Accounts card, permission or not.
+  if ((route === 'employee/loan-approval' || route.startsWith('employee/loan-approval/')) && userAccess.role === 'accounts') return true;
   if (adminOnlyRoute(route) || managerOnlyRoute(route)) return false;
   const need = routePermission(route);
   return !need || need.keys.some(key => canDo(key, need.action));
