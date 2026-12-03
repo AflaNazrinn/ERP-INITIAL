@@ -18,15 +18,26 @@ declare(strict_types=1);
  */
 
 const PERMISSION_ACTIONS = ['view', 'create', 'edit', 'delete'];
-// User Setting › Role. Staff never see the dashboard and never get Dashboard or Employee Management; Manager, HR and
+// User Setting › Role. Staff never see the dashboard and never get Dashboard or Employee Management (only their own
+// Leave Request and Loan Request); Manager, HR and
 // Accounts open on the dashboard and may (USER_ROLES_MANAGERIAL); Admin has full access to everything, like the
 // company's own sign-in (is_admin). HR's role ticks Leave HR Approval on the form; Accounts is for the accounts steps.
 const USER_ROLES = ['staff', 'manager', 'hr', 'accounts', 'admin'];
 const USER_ROLES_MANAGERIAL = ['manager', 'hr', 'accounts', 'admin'];
 const USER_ROLE_NAMES = ['staff' => 'Staff', 'manager' => 'Manager', 'hr' => 'HR', 'accounts' => 'Accounts', 'admin' => 'Admin'];
 
-/* Modules for managers only (the Dashboard): staff are never granted them (a save drops their ticks, can() refuses them). */
-const PERMISSION_MANAGER_MODULES = ['dashboard'];   // Employee Management may be given to any role (User Setting)
+/* Modules for managers only (the Dashboard, Employee Management): staff are never granted them (a save drops their
+ * ticks, can() refuses them). Staff keep their own Leave Request and Loan Request, which are not permissions
+ * (api/my-leaves.php, src/loans.php: open to every login linked to an employee). */
+const PERMISSION_MANAGER_MODULES = ['dashboard', 'employee'];
+
+/* Always allowed for a role, whatever User Setting ticks (view, create, edit and delete): Manager and HR have Employee
+ * Management in full, each with their own approval steps only (the manager's Leave / Loan Approval, HR's Leave HR /
+ * Loan HR Approval); Loan Payment stays with Accounts and User Setting with the admins. dashboard.js ROLE_GRANTS. */
+const PERMISSION_ROLE_GRANTS = [
+    'manager' => ['employee/employee', 'employee/document', 'employee/leave-approval', 'employee/loan-approval'],
+    'hr'      => ['employee/employee', 'employee/document', 'employee/leave-hr-approval', 'employee/loan-hr'],
+];
 
 const PERMISSION_MODULES = [
     ['key' => 'dashboard', 'name' => 'Dashboard', 'subs' => [
@@ -73,7 +84,8 @@ const PERMISSION_MODULES = [
         ['key' => 'stock-report', 'name' => 'Stock Ledger'],
         ['key' => 'item-report', 'name' => 'Item Report'],
     ]],
-    // Employee Management (Employee, Document, Leave / Loan Approval …) may be given to any role, staff included; User Setting is the admins' alone, so it is not offered here.
+    // Employee Management (Employee, Document, Leave / Loan Approval …): Manager, HR, Accounts as ticked (Manager and HR
+    // have their own pages always, PERMISSION_ROLE_GRANTS), never staff; User Setting is the admins' alone, so it is not offered here.
     ['key' => 'employee', 'name' => 'Employee Management', 'subs' => [
         ['key' => 'employee', 'name' => 'Employee'],
         ['key' => 'document', 'name' => 'Document'],
@@ -215,10 +227,23 @@ function current_access(): ?array
         'admin'       => (bool) ($row['is_admin'] ?? true) || $role === 'admin',
         'role'        => $role,
         'active'      => (bool) ($row['active'] ?? true),
-        'permissions' => permission_clean(json_decode((string) ($row['permissions'] ?? ''), true)),
+        'permissions' => permission_with_role_grants(permission_clean(json_decode((string) ($row['permissions'] ?? ''), true)), $role),
         // The employee this login belongs to (User Setting): their own Leave Request (api/my-leaves.php), staff too.
         'employeeId'  => isset($row['employee_id']) ? (int) $row['employee_id'] : null,
     ];
+}
+
+/* The ticked permissions with what the role always has (PERMISSION_ROLE_GRANTS) added in full, and for staff without
+ * the managers' modules (ticks saved before they were taken from staff). */
+function permission_with_role_grants(array $permissions, string $role): array
+{
+    if ($role !== 'admin' && !in_array($role, USER_ROLES_MANAGERIAL, true)) {
+        $permissions = array_filter($permissions, static fn ($key) => !in_array(strtok((string) $key, '/'), PERMISSION_MANAGER_MODULES, true), ARRAY_FILTER_USE_KEY);
+    }
+    foreach (PERMISSION_ROLE_GRANTS[$role] ?? [] as $key) {
+        $permissions[$key] = array_fill_keys(PERMISSION_ACTIONS, true);
+    }
+    return $permissions;
 }
 
 function can(string $key, string $action): bool
@@ -231,7 +256,7 @@ function can(string $key, string $action): bool
         return true;
     }
     if (in_array(strtok($key, '/'), PERMISSION_MANAGER_MODULES, true) && !in_array($access['role'], USER_ROLES_MANAGERIAL, true)) {
-        return false;                            // staff have no dashboard and no Employee Management
+        return false;                            // staff have no dashboard and no Employee Management (bar their own requests)
     }
     return !empty($access['permissions'][$key][$action]);
 }

@@ -5443,9 +5443,84 @@ async function loadDocNotices() {
     showToast('Documents expiring soon', `${count} document${count === 1 ? '' : 's'} expire${count === 1 ? 's' : ''} within ${docNotices.days} days. See Notifications (the bell) at the top.`);
   }
 }
+/* The bell's leave entries: how many requests wait for this user's approval (the manager's step, HR's; ?counts=1),
+   opening Leave Approval on its Pending employees; and for managers HR's leave once an admin approved it (?hrNotices=1),
+   until it is over. Only an admin approves HR's leave; the manager is told, so they know HR will be away. Each new
+   approval also shows a message once (remembered in this browser, per company and login). */
+let leaveNotices = [];
+let leaveWaiting = 0;
+let leaveNoticeSeq = 0;
+async function loadLeaveNotices() {
+  const seq = ++leaveNoticeSeq;
+  let rows = [];
+  let counts = {};
+  if (!userAccess.admin) {
+    const approver = ['employee/leave-approval', 'employee/leave-hr-approval'].some(key => canDo(key, 'view'));
+    try {
+      [rows, counts] = await Promise.all([
+        userAccess.role === 'manager' ? apiRequest('api/leave-approvals.php?hrNotices=1') : [],
+        approver ? apiRequest('api/leave-approvals.php?counts=1') : {},
+      ]);
+    } catch { /* e.g. the leave tables are not there yet */ }
+  }
+  if (seq !== leaveNoticeSeq) return;
+  leaveNotices = Array.isArray(rows) ? rows : [];
+  leaveWaiting = Object.values(counts || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
+  renderDocNotices();
+  announceHrLeave();
+}
+// A message for each HR leave an admin approved that this login hasn't been told of yet.
+function announceHrLeave() {
+  const key = `hrLeaveSeen:${pageCompany || ''}:${userAccess.userId ?? ''}`;
+  let seen = [];
+  try { seen = JSON.parse(localStorage.getItem(key) || '[]'); } catch { seen = []; }
+  const fresh = leaveNotices.filter(r => !seen.includes(r.id));
+  if (!fresh.length) return;
+  localStorage.setItem(key, JSON.stringify([...seen, ...fresh.map(r => r.id)].slice(-200)));
+  if (fresh.length === 1) {
+    const r = fresh[0];
+    showToast('HR leave approved by the admin', `${r.employee.name}'s ${r.leaveType} leave, ${lvnRange(r)}, was approved${lvnAdmin(r) ? ` by ${lvnAdmin(r)}` : ''}.`);
+  } else {
+    showToast('HR leave approved by the admin', `${fresh.length} HR leave requests were approved by the admin. See Notifications (the bell) at the top.`);
+  }
+}
+const lvnRange = r => r.fromDate === r.toDate ? empDate(r.fromDate, { day: '2-digit', month: 'short' })
+  : `${empDate(r.fromDate, { day: '2-digit', month: 'short' })} – ${empDate(r.toDate, { day: '2-digit', month: 'short' })}`;
+const lvnAdmin = r => (r.approvals || []).find(step => step.stage === 'Admin')?.by || r.decidedBy || '';
+function leaveNoticeItems() {
+  const items = [];
+  if (leaveWaiting) {
+    const li = empEl('li');
+    const link = empEl('a', 'doc-bell-item lvn-bell-item');
+    link.href = '#/employee/leave-approval';
+    link.dataset.pending = '1';
+    const icon = empEl('span', 'doc-bell-icon');
+    icon.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path><path d="m9 16 2 2 4-4"></path></svg>';
+    const text = empEl('span', 'doc-bell-text');
+    text.append(empEl('strong', '', `${leaveWaiting} leave request${leaveWaiting === 1 ? '' : 's'} to approve`), empEl('span', '', 'Leave Approval'));
+    link.append(icon, text, empEl('span', 'doc-bell-when ln-bell-when', String(leaveWaiting)));
+    li.append(link);
+    items.push(li);
+  }
+  return items.concat(leaveNotices.map(r => {
+    const li = empEl('li');
+    const link = empEl('a', 'doc-bell-item lvn-bell-item');
+    link.href = '#/employee/leave-approval';
+    link.dataset.employee = String(r.employee.id);
+    const icon = empEl('span', 'doc-bell-icon');
+    icon.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>';
+    const text = empEl('span', 'doc-bell-text');
+    text.append(empEl('strong', '', `HR leave approved by the admin: ${r.employee.name}`),
+      empEl('span', '', `${r.leaveType} · ${lvnRange(r)} · approved${lvnAdmin(r) ? ` by ${lvnAdmin(r)}` : ''}`));
+    link.append(icon, text);
+    li.append(link);
+    return li;
+  }));
+}
 function renderDocNotices() {
   const loanItems = typeof loanNoticeItems === 'function' ? loanNoticeItems() : [];   // Loan Approval: requests waiting
-  const count = docNotices.soon.length + loanItems.length;
+  const leaveItems = leaveNoticeItems();                                               // managers: HR's leave, admin-approved
+  const count = docNotices.soon.length + loanItems.length + leaveItems.length;
   const bell = byId('doc-bell');
   bell.classList.toggle('has-alerts', count > 0);
   byId('doc-bell-count').hidden = count === 0;
@@ -5454,7 +5529,7 @@ function renderDocNotices() {
   bell.title = 'Notifications';
   const list = byId('doc-bell-list');
   if (!count) { list.replaceChildren(empEl('li', 'doc-bell-empty', 'No notifications')); return; }
-  list.replaceChildren(...loanItems, ...docNotices.soon.map(doc => {
+  list.replaceChildren(...loanItems, ...leaveItems, ...docNotices.soon.map(doc => {
     const li = empEl('li');
     const link = empEl('a', 'doc-bell-item');
     link.href = `#/${DOC_CENTER_ROUTE}`;
@@ -5485,6 +5560,16 @@ function initDocBell() {
     if (!link) return;
     if (link.classList.contains('ln-bell-item')) {          // a loan entry: Loan Approval opens on its tab
       toggleDocBell(false);
+      return;
+    }
+    if (link.classList.contains('lvn-bell-item')) {         // Leave Approval: on that employee (HR's leave), or Pending
+      toggleDocBell(false);
+      if (link.dataset.pending) {
+        if (currentPage === 'leave') { closeLeaveEmployee(); setLeaveApprovalFilter('Pending'); } else leaveApproval.openPending = true;
+        return;
+      }
+      if (currentPage === 'leave' && leaveApproval.loaded) openLeaveEmployee(link.dataset.employee);   // already here
+      else leaveApproval.openEmployee = link.dataset.employee;
       return;
     }
     if (link.dataset.employee) {                         // an employee's document: open that employee
@@ -5572,7 +5657,7 @@ function initDocCenterPage() {
 
 const LEAVE_ROUTE = 'employee/leave-approval';
 const LV_API = 'api/leave-approvals.php';
-const leaveApproval = { employees: [], loaded: false, employee: null, overview: null, deciding: false, seq: 0, result: 'All' };
+const leaveApproval = { employees: [], loaded: false, employee: null, overview: null, deciding: false, seq: 0, result: 'All', docBucket: null };
 // The list's filters: All, or the employees with a Pending / Approved / Rejected request (their count of those).
 const LV_RESULTS = ['All', 'Pending', 'Approved', 'Rejected'];
 const lvCountOf = (employee, result) => ({ Pending: employee.pendingCount, Approved: employee.approvedCount, Rejected: employee.rejectedCount }[result] || 0);
@@ -5591,6 +5676,10 @@ async function loadLeaveEmployees() {
   }
   leaveApproval.loaded = true;
   renderLeaveEmployees();
+  const open = leaveApproval.openEmployee;              // from the bell (HR's leave): that employee's page
+  leaveApproval.openEmployee = null;
+  if (leaveApproval.openPending && currentPage === 'leave') { leaveApproval.openPending = false; setLeaveApprovalFilter('Pending'); return; }
+  if (open && currentPage === 'leave') { openLeaveEmployee(open); return; }
   if (currentPage === 'leave' && !leaveApproval.employee) lvFocusTarget().focus();
 }
 function lvCard(employee) {
@@ -5645,6 +5734,7 @@ function openLeaveEmployee(id) {
   const employee = leaveApproval.employees.find(row => String(row.id) === String(id));
   if (!employee) return;
   leaveApproval.employee = employee;
+  leaveApproval.docBucket = null;
   lvEl('employee').setAttribute('aria-label', `${employee.name}: leave`);   // the page no longer shows the name
   renderLeaveOverview(null);
   loadLeaveOverview(employee.id);
@@ -5714,11 +5804,16 @@ function lvAgo(stamp) {
 function lvLeaveRow(r) {
   const item = empEl('li', `lv-leave lv-leave-${r.status.toLowerCase()}`);
   item.dataset.id = r.id;
+  item.tabIndex = 0;                      // opens its details (who approved / rejected it)
+  item.title = 'View details';
   const title = empEl('p', 'lv-leave-title', `${r.leaveType} Leave`);
   title.append(empEl('span', 'lv-leave-status', r.statusText || r.status));
   item.append(title, empEl('p', 'lv-leave-meta', `${lvRange(r)} • ${lvDays(r)} • ${lvAgo(r.appliedAt)}`));
   if (r.reason) item.append(empEl('p', 'lv-leave-reason', r.reason));
   if (r.status !== 'Pending' && r.decidedBy) item.append(empEl('p', 'lv-leave-by', `${r.status} by ${r.decidedBy}${r.decisionNote ? ` — ${r.decisionNote}` : ''}`));
+  if (r.status === 'Pending' && r.managerRejected) item.append(empEl('p', 'lv-leave-by lv-leave-mgr-rejected', lrManagerRejectedText(r)));
+  // Pending but not this user's to decide (HR's leave, another step, or they approved it as the manager): say why.
+  if (r.status === 'Pending' && !r.canDecide && r.waitNote) item.append(empEl('p', 'lv-leave-by', r.waitNote));
   if (r.canDecide) {
     const actions = empEl('div', 'lv-leave-actions');
     const approve = empEl('button', 'lv-btn lv-btn-approve', 'Approve');
@@ -5741,6 +5836,28 @@ function lvActivityRow(a) {
 }
 // Approve / Reject: asks first, then PUT ?id=N { action }; the page reloads the employee (another approver or the
 // employee may have changed it meanwhile: the server says so).
+// Documents Expiry: the circles (bucket, label) and the documents under them, soonest first.
+const LV_DOC_BUCKETS = [['expired', 'Already expired'], ['tenDays', 'Expires in 10 days'], ['month', 'Expires in a month']];
+function lvDocList(items, loading) {
+  const shown = leaveApproval.docBucket ? items.filter(doc => doc.bucket === leaveApproval.docBucket) : items;
+  if (!shown.length) {
+    return empEl('div', 'lv-empty lv-docs-empty', loading ? 'Loading…'
+      : leaveApproval.docBucket ? 'No documents here.' : 'No document has expired or expires within a month.');
+  }
+  const list = empEl('ul', 'lv-list lv-doc-list');
+  for (const doc of shown) {
+    const row = empEl('li', `lv-doc-row lv-doc-${doc.bucket}`);
+    const text = empEl('div', 'lv-doc-text');
+    text.append(empEl('strong', '', doc.name), empEl('span', '', doc.fileName || (doc.kind === 'document' ? '' : 'Employee record')));
+    const days = doc.daysLeft;
+    const when = days < 0 ? `Expired ${-days} day${days === -1 ? '' : 's'} ago` : days === 0 ? 'Expires today' : `Expires in ${days} day${days === 1 ? '' : 's'}`;
+    const right = empEl('div', 'lv-doc-when');
+    right.append(empEl('span', 'lv-doc-chip', when), empEl('span', '', empDate(doc.expiryDate, { day: '2-digit', month: 'short', year: 'numeric' })));
+    row.append(text, right);
+    list.append(row);
+  }
+  return list;
+}
 async function decideLeave(id, action) {
   const request = leaveApproval.overview?.leaves.find(row => String(row.id) === String(id));
   if (!request || leaveApproval.deciding) return;
@@ -5834,12 +5951,16 @@ function renderLeaveOverview(overview) {
   docs.append(empEl('h3', 'lv-card-title lv-docs-title', 'Documents Expiry'));
   const circles = empEl('div', 'lv-docs-circles');
   const counts = overview?.documents || {};
-  [['expired', 'Already expired'], ['tenDays', 'Expires in 10 days'], ['month', 'Expires in a month']].forEach(([key, label]) => {
-    const item = empEl('div', `lv-doc lv-doc-${key}`);
+  // A circle shows only its documents below (again: all of them).
+  LV_DOC_BUCKETS.forEach(([key, label]) => {
+    const item = empEl('button', `lv-doc lv-doc-${key}`);
+    item.type = 'button';
+    item.dataset.docBucket = key;
+    item.setAttribute('aria-pressed', String(leaveApproval.docBucket === key));
     item.append(empEl('span', 'lv-doc-circle', String(counts[key] || 0).padStart(2, '0')), empEl('span', 'lv-doc-label', label));
     circles.append(item);
   });
-  docs.append(circles);
+  docs.append(circles, lvDocList(counts.items || [], !overview));
 
   // Recent Activities
   const activities = empEl('section', 'lv-card lv-activities');
@@ -5895,6 +6016,12 @@ function setLeaveApprovalFilter(result, focus = true) {
 }
 function handleLeaveKeys(event) {
   if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  if (lrEl('details').open) {             // a request's details: Esc closes it (back to the request)
+    if (event.key !== 'Escape') return false;
+    event.preventDefault();
+    if (!event.repeat) closeLeaveRequestDetails();
+    return true;
+  }
   if (event.ctrlKey || event.altKey || event.metaKey) return false;
   const { key, target } = event;
   // The All / Pending / Approved / Rejected chips: ←/→ switch, ↓ to the cards, ↑ to the search.
@@ -5945,23 +6072,40 @@ function initLeavePage() {
   lvEl('filter').addEventListener('click', event => { const chip = event.target.closest('.lr-chip'); if (chip) setLeaveApprovalFilter(chip.dataset.result); });
   lvEl('grid').addEventListener('click', event => { const card = event.target.closest('.dc-card'); if (card) openLeaveEmployee(card.dataset.id); });
   lvEl('back').addEventListener('click', closeLeaveEmployee);
+  // A request on the employee's page: Approve / Reject, or a click (Enter) anywhere else on it opens its details (who
+  // approved or rejected it at each step).
+  const lvOpen = item => {
+    const r = leaveApproval.overview?.leaves.find(row => String(row.id) === String(item.dataset.id));
+    if (r) showLeaveDetails(r, 'lv');
+  };
   lvEl('employee-body').addEventListener('click', event => {
     const button = event.target.closest('[data-decide]');
-    if (button) decideLeave(button.closest('.lv-leave').dataset.id, button.dataset.decide);
+    const item = event.target.closest('.lv-leave');
+    const bucket = event.target.closest('[data-doc-bucket]');
+    if (bucket) {
+      leaveApproval.docBucket = leaveApproval.docBucket === bucket.dataset.docBucket ? null : bucket.dataset.docBucket;
+      renderLeaveOverview(leaveApproval.overview);
+      lvEl('employee-body').querySelector(`[data-doc-bucket="${bucket.dataset.docBucket}"]`)?.focus();
+    } else if (button) decideLeave(button.closest('.lv-leave').dataset.id, button.dataset.decide);
+    else if (item) lvOpen(item);
+  });
+  lvEl('employee-body').addEventListener('keydown', event => {
+    const item = event.target.closest?.('.lv-leave');
+    if (item && event.target === item && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); lvOpen(item); }
   });
 }
 
 /* ---------- Leave Request  (#/employee/leave-request · Employee Management › Leave Request) ----------
    The signed-in employee's own leave (api/my-leaves.php, the mobile app's endpoint too), as Loan Approval's pages:
    My Requests (Requests You Raised: cards; View Details shows one in full with its approval trail, and Cancel Request
-   while Pending), Manager / HR / Admin Approval (the requests waiting at that stage: Leave Approval's, Leave HR
-   Approval's permission; Admin: every pending one, for admins. Manager's Approve sends it to HR, HR's approves it, an
-   admin's approves it at once; Reject ends it; api/leave-approvals.php) and
+   while Pending), the steps of their own leave (their own requests at each step, Pending / Approved / Rejected: Manager
+   and HR Approval for staff and accounts, HR and Admin Approval for a manager, Admin Approval for HR; LR_OWN_ROUTE)
+   and
    Create a Request (Leave Category; Leave Duration: Single Day with a Date and Day Portion, or Multiple Days From – To;
    Reason / Remarks). Every login linked to an employee has it, staff included.
-   Keys, the lists: N creates; M My Requests, G Manager, H HR, A Admin Approval; arrows move between cards, Enter opens
+   Keys, the lists: N or Shift+N creates; M My Requests, G Manager, H HR, A Admin Approval; arrows move between cards, Enter opens
    one, Esc goes back. The form: Enter moves to the next
-   field (submits from the last), ← → switch Single Day / Multiple Days, Ctrl+S submits, Esc back to the list. */
+   field (submits from the last), ← → switch Single Day / Multiple Days, Ctrl+S or Shift+Enter submits, Esc back to the list. */
 
 const LEAVE_REQUEST_ROUTE = 'employee/leave-request';
 const LR_API = 'api/my-leaves.php';
@@ -5971,16 +6115,23 @@ const LR_RESULTS = ['Pending', 'Approved', 'Rejected'];
 // pending request: an admin's approval is final at either stage). A tab lists its requests for those who may see it;
 // the others see why it is empty.
 const LR_STAGES = [
-  { tab: 'manager', stage: 'Manager', title: 'Manager Approval', can: () => canDo('employee/leave-approval', 'view'),
+  // Leave Request is the user's own: each tab lists their own requests at that step (can: false), never anyone else's.
+  // Approving other people's leave is on Leave Approval (#/employee/leave-approval).
+  { tab: 'manager', stage: 'Manager', title: 'Manager Approval', can: () => false,
     sub: 'Leave requests at the manager step. Approving sends them to HR.',
     own: 'Your leave requests at the manager step: waiting for the manager, approved or rejected by them.' },
-  { tab: 'hr', stage: 'HR', title: 'HR Approval', can: () => canDo('employee/leave-hr-approval', 'view'),
+  { tab: 'hr', stage: 'HR', title: 'HR Approval', can: () => false,
     sub: 'Leave requests at the HR step (the manager approved them). Approving approves the leave.',
     own: 'Your leave requests at the HR step: waiting for HR, approved or rejected by HR.' },
-  { tab: 'admin', stage: 'Admin', title: 'Admin Approval', can: () => userAccess.admin,
+  { tab: 'admin', stage: 'Admin', title: 'Admin Approval', can: () => false,
     sub: 'Every pending leave request, at any step: your approval approves the leave at once. Approved / Rejected: decided by an admin.',
-    own: 'Your leave requests an admin can approve directly (pending), or that an admin approved or rejected.' },
+    own: 'Your leave requests at the admin step: waiting for an admin, approved or rejected by one.' },
 ];
+// The steps of the user's own leave, by their role (backend LEAVE_ROUTES): only those tabs show. A manager's needs one
+// approval, HR's or an admin's: both tabs show.
+const LR_OWN_ROUTE = { staff: ['manager', 'hr'], accounts: ['manager', 'hr'], manager: ['hr', 'admin'], hr: ['admin'] };
+const lrOwnTabs = () => LR_OWN_ROUTE[userAccess.role] || LR_OWN_ROUTE.staff;
+const lrTabShown = tab => tab === 'mine' || lrOwnTabs().includes(tab);
 const lrStage = tab => LR_STAGES.find(entry => entry.tab === tab) || null;
 const lrEl = suffix => byId(`lr-${suffix}`);
 // The server's field → the form's field (its error shows under it).
@@ -5990,6 +6141,11 @@ const lrTypeLabel = type => LR_TYPE_LABELS[type] || `${type} Leave`;
 const lrDate = iso => (iso ? new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '–');
 const lrDays = r => (r.halfDay ? '½ day' : `${r.days} day${r.days === 1 ? '' : 's'}`);
 const lrStatusText = r => r.statusText || (r.status === 'Pending' ? 'Pending Approval' : r.status);
+// A manager's rejection goes on to HR, who may still approve it: "The manager (name) rejected this — note. HR can still approve it."
+function lrManagerRejectedText(r) {
+  const step = (r.approvals || []).find(entry => entry.stage === 'Manager') || {};
+  return `The manager${step.by ? ` (${step.by})` : ''} rejected this${step.note ? ` — ${step.note}` : ''}. HR can still approve it.`;
+}
 
 async function loadLeaveRequests() {
   const seq = ++leaveRequest.seq;
@@ -6022,7 +6178,8 @@ async function loadLeaveRequests() {
   renderLeaveRequests();
 }
 
-// The approval steps on a card: Manager → HR (→ Admin when an admin decided it), each Approved ✓, Rejected ✕,
+// The approval steps on a card, the request's route: Manager → HR (staff), HR (a manager: or an admin), Admin (HR); → Admin
+// when an admin decided it directly. Each Approved ✓, Rejected ✕,
 // Pending (waiting there now), Waiting (a later step), or Skipped (never reached), with who approved on hover.
 const LR_TRAIL_TEXT = { Approved: 'Approved', Rejected: 'Rejected', Pending: 'Pending', Waiting: 'Waiting', Skipped: 'Not needed' };
 const LR_TRAIL_MARK = { Approved: '✓', Rejected: '✕', Pending: '●', Waiting: '○', Skipped: '–' };
@@ -6030,7 +6187,7 @@ function lrTrail(r) {
   const trail = empEl('ol', 'lr-trail');
   trail.setAttribute('aria-label', 'Approvals');
   // An admin's decision ends it: only the steps that happened (the manager's approval, if any, and the admin's).
-  const byAdmin = (r.approvals || []).some(step => step.stage === 'Admin');
+  const byAdmin = (r.approvals || []).some(step => step.stage === 'Admin' && (step.status === 'Approved' || step.status === 'Rejected'));
   const steps = (r.approvals || []).filter(step => !(byAdmin && step.status === 'Skipped'));
   for (const step of steps) {
     const status = r.status === 'Cancelled' && step.status !== 'Approved' ? 'Skipped' : step.status;
@@ -6072,7 +6229,9 @@ function lrCard(r, approval = false) {
       foot.append(button);
     }
   }
-  card.append(top, title, facts, lrTrail(r), foot);
+  card.append(top, title, facts, lrTrail(r));
+  if (r.status === 'Pending' && r.managerRejected) card.append(empEl('p', 'lr-mgr-rejected', lrManagerRejectedText(r)));
+  card.append(foot);
   return card;
 }
 function renderLeaveRequests() {
@@ -6094,7 +6253,6 @@ function lrStepRows(tab, result) {
   return mine.filter(r => {
     const state = step(r);
     if (result !== 'Pending') return state === result;
-    if (tab === 'admin') return r.status === 'Pending';
     return r.status === 'Pending' && (state === 'Pending' || state === 'Waiting');
   });
 }
@@ -6129,7 +6287,7 @@ function renderLeaveApprovals(tab = leaveRequest.tab) {
 // One step's lists (its tab), or every step this user approves at (the badges). An approver's Approved / Rejected load
 // with the tab; anyone else's come from their own requests.
 async function loadLeaveApprovals(tab = null, withDecided = false) {
-  const tabs = tab ? [tab] : LR_STAGES.map(entry => entry.tab);
+  const tabs = tab ? [tab] : LR_STAGES.map(entry => entry.tab).filter(lrTabShown);
   await Promise.all(tabs.map(async key => {
     const stage = lrStage(key);
     if (!stage.can()) { renderLeaveApprovals(key); return; }
@@ -6171,13 +6329,15 @@ function showLeaveRequestView() {
   }
   lrEl('head-create').hidden = leaveRequest.view === 'form' || leaveRequest.unlinked;
   for (const tab of document.querySelectorAll('#leave-request-page .lr-tab')) {
+    tab.hidden = !lrTabShown(tab.dataset.tab);
     const on = leaveRequest.view === 'form' ? tab.dataset.tab === 'mine' : tab.dataset.tab === leaveRequest.tab;
     tab.setAttribute('aria-selected', String(on));
     tab.tabIndex = on ? 0 : -1;
   }
 }
-const LR_TABS = ['mine', ...LR_STAGES.map(entry => entry.tab)];
+const LR_ALL_TABS = ['mine', ...LR_STAGES.map(entry => entry.tab)];
 function setLeaveRequestTab(tab, focus = true) {
+  if (!lrTabShown(tab)) return;
   leaveRequest.tab = tab;
   leaveRequest.view = 'list';
   showLeaveRequestView();
@@ -6306,8 +6466,13 @@ async function submitLeaveRequest() {
 const lrFindRequest = id => [...(lrStage(leaveRequest.tab) ? leaveRequest.shown : []), ...(leaveRequest.data?.leaves || [])].find(row => String(row.id) === String(id));
 function openLeaveRequestDetails(id) {
   const r = lrFindRequest(id);
-  if (!r) return;
+  if (r) showLeaveDetails(r);
+}
+// The details dialog for one request: from Leave Request (its cards) or Leave Approval (an employee's page: from 'lv'),
+// with who approved / rejected it at each step. Approve / Reject there decide it on the page it came from.
+function showLeaveDetails(r, from = 'lr') {
   leaveRequest.details = r;
+  leaveRequest.detailsFrom = from;
   lrEl('details-code').textContent = r.code;
   lrEl('details-title').textContent = lrTypeLabel(r.leaveType);
   const rows = [
@@ -6327,12 +6492,13 @@ function openLeaveRequestDetails(id) {
   }
   if (!r.approvals && r.decidedAt) rows.push([`${r.status} By`, `${r.decidedBy || '–'} on ${lrDate(r.decidedAt)}`]);
   if (r.cancelledAt) rows.push(['Cancelled On', lrDate(r.cancelledAt)]);
+  if (r.status === 'Pending' && r.managerRejected) rows.push(['Note', lrManagerRejectedText(r), 'wide']);
   lrEl('details-body').replaceChildren(...rows.map(([label, value, wide]) => {
     const box = empEl('div', wide || label === 'Reason / Remarks' ? 'lr-wide' : '');
     box.append(empEl('dt', '', label), empEl('dd', '', value));
     return box;
   }));
-  lrEl('details-cancel').hidden = !r.canCancel;
+  lrEl('details-cancel').hidden = !r.canCancel || from !== 'lr';
   lrEl('details-approve').hidden = lrEl('details-reject').hidden = !r.canDecide;
   document.documentElement.classList.add('has-modal');
   lrEl('details').showModal();
@@ -6345,6 +6511,10 @@ function closeLeaveRequestDetails() {
   if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
   const id = leaveRequest.details?.id;
   leaveRequest.details = null;
+  if (leaveRequest.detailsFrom === 'lv') {   // back to the request on Leave Approval
+    lvEl('employee-body').querySelector(`.lv-leave[data-id="${CSS.escape(String(id))}"]`)?.focus();
+    return;
+  }
   (lrCardsEl().querySelector(`.lr-card[data-id="${CSS.escape(String(id))}"]`) || lrFocusTarget()).focus();
 }
 // Manager Approval: Approve / Reject (asks first), then both lists afresh (the employee or another approver may have
@@ -6422,7 +6592,9 @@ function handleLeaveRequestKeys(event) {
     return true;
   }
   const form = leaveRequest.view === 'form';
-  if (form && (event.ctrlKey || event.metaKey) && key.toLowerCase() === 's') {
+  // Ctrl+S or Shift+Enter (anywhere on the form, the reason too) sends the request.
+  if (form && (((event.ctrlKey || event.metaKey) && key.toLowerCase() === 's')
+    || (key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && target.closest?.('#lr-form')))) {
     event.preventDefault();
     if (!event.repeat) submitLeaveRequest();
     return true;
@@ -6442,8 +6614,8 @@ function handleLeaveRequestKeys(event) {
     }
     // Enter, as on the other forms: a dropdown (Leave Category, Day Portion) opens its list, and picking with Enter moves
     // on; elsewhere Enter goes to the next stop. Leave Category → Leave Duration → Date → Day Portion (or From → To) →
-    // Reason → Submit Leave Request. In the reason Shift+Enter starts a new line.
-    if (key === 'Enter' && !event.shiftKey && target.closest?.('#lr-form')) {
+    // Reason → Submit Leave Request. Shift+Enter sends it (above).
+    if (key === 'Enter' && target.closest?.('#lr-form')) {
       if (target.tagName === 'SELECT') {
         event.preventDefault();
         if (!event.repeat) openSelectMenu(target);
@@ -6466,13 +6638,16 @@ function handleLeaveRequestKeys(event) {
   }
   if (target.classList?.contains('lr-tab') && (key === 'ArrowLeft' || key === 'ArrowRight')) {
     event.preventDefault();
-    const at = LR_TABS.indexOf(target.dataset.tab);
-    const next = LR_TABS[(at + (key === 'ArrowLeft' ? -1 : 1) + LR_TABS.length) % LR_TABS.length];
+    const tabs = LR_ALL_TABS.filter(lrTabShown);
+    const at = tabs.indexOf(target.dataset.tab);
+    const next = tabs[(at + (key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length];
     setLeaveRequestTab(next, false);
     lrEl(`tab-${next}`).focus();
     return true;
   }
   if (handleLeaveRequestCardKeys(event)) return true;
+  // Shift+N (as on the other pages) or N: Create a Request.
+  if (key.toLowerCase() === 'n' && event.shiftKey && !isTextEntry(target)) { event.preventDefault(); if (!event.repeat) openLeaveRequestForm(); return true; }
   if (isTextEntry(target) || event.shiftKey) return false;
   // N: Create a Request; M: My Requests; G: Manager Approval; H: HR Approval; A: Admin Approval.
   const letter = key.toLowerCase();
@@ -6510,7 +6685,12 @@ function initLeaveRequestPage() {
     if (!card) return;
     if (decide) decideLeaveRequest(card.dataset.id, decide.dataset.decide); else openLeaveRequestDetails(card.dataset.id);
   });
-  for (const id of ['details-approve', 'details-reject']) lrEl(id).addEventListener('click', () => { const r = leaveRequest.details; if (r) decideLeaveRequest(r.id, lrEl(id).dataset.decide); });
+  for (const id of ['details-approve', 'details-reject']) lrEl(id).addEventListener('click', () => {
+    const r = leaveRequest.details;
+    if (!r) return;
+    if (leaveRequest.detailsFrom === 'lv') { closeLeaveRequestDetails(); decideLeave(r.id, lrEl(id).dataset.decide); }
+    else decideLeaveRequest(r.id, lrEl(id).dataset.decide);
+  });
   lrEl('back').addEventListener('click', closeLeaveRequestForm);
   lrEl('cancel').addEventListener('click', closeLeaveRequestForm);
   lrEl('form').addEventListener('submit', event => { event.preventDefault(); submitLeaveRequest(); });
@@ -6955,9 +7135,10 @@ const lnCanSeeQueue = stage => (stage === 'all' ? userAccess.admin : stage === '
 const lnCanAct = stage => stage !== 'all' && canDo(LN_STAGES[stage].key, 'edit');     // Employee Requests only shows
 const lnFirstQueue = () => LN_LISTS.find(lnCanSeeQueue);
 const lnHasSelf = () => userAccess.employeeId != null;
-// Raising a request for another employee: admins, and managers with Loan Approval's create permission.
+// Raising a request for another employee: managers with Loan Approval's create permission. Admins have no Loan
+// Request (no My Loans, no Create a Request): they approve and pay on Loan Approval.
 const lnCanRaise = () => canDo(LOAN_ROUTE, 'create');
-const lnCanCreate = () => lnHasSelf() || lnCanRaise();
+const lnCanCreate = () => !userAccess.admin && (lnHasSelf() || lnCanRaise());
 let lnEmployees = null;                     // Create a Request › Employee (loaded once a visit)
 
 /* ---------- The request's tracker (like a parcel's): Request Sent → its route's steps (e.g. Manager Approval → HR
@@ -7700,6 +7881,7 @@ async function loadLoanNotices() {
   // Loan Approval's cards: their numbers before their lists are read (each list keeps its own once read).
   if (waiting.counts) for (const stage of LN_LISTS) if (lnCanSeeQueue(stage) && !loanState.queue[stage]) lnTabCount(stage, waiting.counts[stage] ?? 0);
   const count = byId('header-my-loans-count');
+  if (!lnCanCreate()) waiting.mine = 0;     // admins: no Loan Request to answer terms on
   count.hidden = !waiting.mine;
   count.textContent = String(waiting.mine || '');
   loanNotices = [];
@@ -7828,6 +8010,7 @@ function initLoanPage() {
     }
   }, true);
   loadLoanNotices();
+  loadLeaveNotices();
 }
 
 /* =====================================================================
@@ -7843,6 +8026,13 @@ const PERM_ACTIONS = ['view', 'create', 'edit', 'delete'];
 const USER_ROLE_NAMES = { staff: 'Staff', manager: 'Manager', hr: 'HR', accounts: 'Accounts', admin: 'Admin' };
 const USER_ROLES_MANAGERIAL = ['manager', 'hr', 'accounts', 'admin'];
 const userRoleName = role => USER_ROLE_NAMES[role] || 'Staff';
+// Always allowed for a role, whatever is ticked (view, create, edit, delete): Manager and HR have Employee Management in
+// full, each with their own approval steps only. backend/src/permissions.php PERMISSION_ROLE_GRANTS.
+const ROLE_GRANTS = {
+  manager: ['employee/employee', 'employee/document', 'employee/leave-approval', 'employee/loan-approval'],
+  hr: ['employee/employee', 'employee/document', 'employee/leave-hr-approval', 'employee/loan-hr'],
+};
+const roleGranted = (role, key) => (ROLE_GRANTS[role] || []).includes(key);
 let userAccess = { admin: true, landing: 'dashboard', permissions: {}, modules: [], keys: new Set() };
 
 function setUserAccess(user) {
@@ -7850,6 +8040,7 @@ function setUserAccess(user) {
   userAccess = {
     admin: user.admin !== false,
     userId: user.id ?? null,
+    role: user.role || 'staff',                // User Setting › Role (an admin: admin)
     employeeId: user.employeeId ?? null,      // the employee this sign-in belongs to (Leave Request, My Loans)
     role: user.role || 'staff',               // User Setting's Role (Loan Approval: the Accounts team pays)
     landing: user.landing || 'dashboard',
@@ -7861,7 +8052,8 @@ function setUserAccess(user) {
 // User Setting is the admins' alone (hidden from everyone else, never granted). The Dashboard is not for staff;
 // Employee Management's pages may be given to anyone, staff included (User Setting).
 const ADMIN_ONLY_PAGES = ['employee/user-setting'];
-const MANAGER_ONLY_MODULES = ['dashboard'];
+// Staff get neither the Dashboard nor Employee Management, bar their own Leave Request and Loan Request (SELF_SERVICE_PAGES).
+const MANAGER_ONLY_MODULES = ['dashboard', 'employee'];
 const adminOnlyRoute = route => ADMIN_ONLY_PAGES.some(page => route === page || route.startsWith(`${page}/`));
 // An employee's own pages (Employee Management › Leave Request, Loan Request): open to every login linked to an
 // employee, staff too (for staff they are all of Employee Management), whatever User Setting gives them.
@@ -7869,12 +8061,11 @@ const SELF_SERVICE_PAGES = ['employee/leave-request', 'employee/loan-request'];
 const selfServicePage = route => SELF_SERVICE_PAGES.find(page => route === page || route.startsWith(`${page}/`)) || null;
 const selfServiceRoute = route => selfServicePage(route) !== null;
 const managerOnlyRoute = route => MANAGER_ONLY_MODULES.includes(route.split('/')[0]) && userAccess.landing === 'modules' && !selfServiceRoute(route);
-// Leave Request: the login's own leave (linked to an employee), or an approver's tabs (Manager, HR, Admin Approval).
-// Loan Request: the login's own loans (linked to an employee), or raising one for an employee (admins, and Loan
-// Approval's create permission).
-const selfServiceAllowed = (route = 'employee/leave-request') => Boolean(userAccess.employeeId) || userAccess.admin
-  || (selfServicePage(route) === 'employee/loan-request' ? Boolean(userAccess.permissions['employee/loan-approval']?.create)
-    : ['employee/leave-approval', 'employee/leave-hr-approval'].some(key => userAccess.permissions[key]?.view));
+// Leave Request: the login's own leave (linked to an employee) only; approvers decide on Leave Approval.
+// Loan Request: the login's own loans (linked to an employee), or raising one for an employee (Loan Approval's create
+// permission). Admins have neither (they approve on Leave Approval and Loan Approval).
+const selfServiceAllowed = (route = 'employee/leave-request') => !userAccess.admin && (Boolean(userAccess.employeeId)
+  || (selfServicePage(route) === 'employee/loan-request' && Boolean(userAccess.permissions['employee/loan-approval']?.create)));
 const canDo = (key, action = 'view') => (selfServiceRoute(key) ? selfServiceAllowed(key)
   : userAccess.admin || (!adminOnlyRoute(key) && !managerOnlyRoute(key) && Boolean(userAccess.permissions[key]?.[action])));
 
@@ -7886,6 +8077,8 @@ function routePermission(route) {
   if (!match) return null;
   const key = `${match[1]}/${match[2]}`;
   if (!userAccess.keys.has(key)) return null;
+  // Leave Approval opens for the manager (Leave Approval) and HR (Leave HR Approval): each decides their own step there.
+  if (key === 'employee/leave-approval') return { keys: [key, 'employee/leave-hr-approval'], action: 'view' };
   // Loan Approval opens for the manager (Loan Approval), HR (Loan HR Approval) and Accounts (Loan Payment) alike.
   if (key === 'employee/loan-approval') return { keys: [key, 'employee/loan-hr', 'employee/loan-payment'], action: 'view' };
   const rest = match[3] || '';
@@ -8202,6 +8395,7 @@ const userPermsClean = () => Object.fromEntries(Object.entries(userState.perms)
   .map(([key, flags]) => [key, Object.fromEntries(PERM_ACTIONS.map(action => [action, Boolean(flags[action])]))]));
 
 function userSetFlag(key, action, on) {
+  if (!on && roleGranted(userEl('role').value, key)) return;      // the role's own: always on
   const flags = { ...(userState.perms[key] || {}) };
   if (action === 'access') for (const a of PERM_ACTIONS) flags[a] = on;
   else {
@@ -8261,7 +8455,10 @@ function renderUserPerms() {
     cell.append(toggle, name);
     row.append(cell);
     const managersOnly = MANAGER_ONLY_MODULES.includes(module.key) && !USER_ROLES_MANAGERIAL.includes(userEl('role').value);
-    if (managersOnly) { row.classList.add('is-locked'); text.lastChild.textContent = 'Not for staff: Manager, HR, Accounts and Admin'; }   // the Dashboard
+    if (managersOnly) {   // the Dashboard, Employee Management
+      row.classList.add('is-locked');
+      text.lastChild.textContent = module.key === 'employee' ? 'Staff: their own Leave Request and Loan Request only' : 'Not for staff: Manager, HR, Accounts and Admin';
+    }
     for (const action of ['access', ...PERM_ACTIONS]) {
       const td = empEl('td', 'us-col-check');
       const box = userPermCheck({ permModule: module.key, permAction: action }, `${module.name}: ${action}`);
@@ -8284,7 +8481,9 @@ function renderUserPerms() {
       for (const action of ['access', ...PERM_ACTIONS]) {
         const td = empEl('td', 'us-col-check');
         const box = userPermCheck({ permKey: key, permAction: action }, `${sub.name}: ${action}`);
-        box.disabled = managersOnly;
+        const granted = roleGranted(userEl('role').value, key);   // Manager, HR: always on
+        box.disabled = managersOnly || granted;
+        if (granted) box.title = `Always on for ${userRoleName(userEl('role').value)}`;
         if (action === 'access') {
           box.checked = PERM_ACTIONS.every(a => flags[a]);
           box.indeterminate = !box.checked && PERM_ACTIONS.some(a => flags[a]);
@@ -8618,6 +8817,7 @@ const userForm = createFormPage({
     setUserPasswordShown(true);
     userEl('active').checked = user.active;
     userEl('role').value = user.role || 'staff';
+    userState.role = userEl('role').value;     // the role before a change (its ROLE_GRANTS come off when it changes)
     userState.perms = JSON.parse(JSON.stringify(user.permissions || {}));
     userState.open = new Set(userState.modules.filter(module => userModuleKeys(module).some(key => userState.perms[key]?.view)).map(module => module.key));
     userFillDetails(employee);
@@ -8627,6 +8827,7 @@ const userForm = createFormPage({
     read: () => ({ perms: JSON.stringify(userPermsClean()), active: userEl('active').checked, employee: userState.employee }),
     write(state) {
       userState.perms = JSON.parse(state.perms);
+      userState.role = userEl('role').value;
       userEl('active').checked = state.active;
       userState.employee = state.employee;
       renderUserPerms();
@@ -8634,6 +8835,7 @@ const userForm = createFormPage({
     },
     reset() {
       userState.perms = {};
+      userState.role = 'staff';
       userState.open = new Set();
       userState.employee = null;
       userEl('active').checked = true;
@@ -8654,8 +8856,14 @@ const userForm = createFormPage({
     // Loan Payment (view and edit: pays loans). Admin needs no ticks.
     userEl('role').addEventListener('change', () => {
       const role = userEl('role').value;
+      // Manager and HR: their Employee Management pages in full (ROLE_GRANTS); the role left behind takes its own away.
+      for (const key of ROLE_GRANTS[userState.role] || []) if (!roleGranted(role, key)) userSetFlag(key, 'access', false);
+      for (const key of ROLE_GRANTS[role] || []) userSetFlag(key, 'access', true);
+      userState.role = role;
       const managerial = USER_ROLES_MANAGERIAL.includes(role);
+      // The Dashboard's figures: on for Manager, HR and Accounts. Staff lose the Dashboard and Employee Management.
       for (const module of userState.modules.filter(entry => MANAGER_ONLY_MODULES.includes(entry.key))) {
+        if (managerial && module.key !== 'dashboard') continue;
         for (const key of userModuleKeys(module)) userSetFlag(key, managerial ? 'view' : 'access', managerial);
       }
       if (role === 'hr') userSetFlag('employee/leave-hr-approval', 'edit', true);

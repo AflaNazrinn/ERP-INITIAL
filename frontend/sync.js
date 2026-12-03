@@ -86,7 +86,9 @@ async function applyLiveChanges() {
   live.pending = keep;
   // The dashboard's figures (items, purchase orders, GRNs …) when it is the page on screen.
   if (currentPage === 'dashboard' && changed.size) loadDashboard();
-  if (currentPage === 'audit' && changed.size) loadAuditPage();      // the Audit Trail page: new activities show (same page kept)
+  if (currentPage === 'audit' && changed.size) loadAuditPage();
+  // Managers' bell: HR's leave (applied, approved or rejected anywhere).
+  if (changed.has('my-leaves') || changed.has('leave-approvals')) loadLeaveNotices();      // the Audit Trail page: new activities show (same page kept)
 }
 
 function initLiveUpdates() {

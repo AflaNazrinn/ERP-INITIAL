@@ -118,7 +118,8 @@ function user_format(array $row, bool $withPassword = false): array
         'active'      => (bool) $row['active'],
         'admin'       => (bool) $row['is_admin'],
         'role'        => in_array($row['role'] ?? '', USER_ROLES, true) ? $row['role'] : 'staff',
-        'permissions' => (object) permission_clean(json_decode((string) ($row['permissions'] ?? ''), true)),
+        // With what the role always has (Manager, HR: Employee Management), shown ticked and locked on the form.
+        'permissions' => (object) permission_with_role_grants(permission_clean(json_decode((string) ($row['permissions'] ?? ''), true)), in_array($row['role'] ?? '', USER_ROLES, true) ? $row['role'] : 'staff'),
         'updatedAt'   => date_only($row['updated_at']),
     ] + ($withPassword ? ['password' => user_password_decrypt($row['password_secret'] ?? null)] : []);
 }
@@ -265,9 +266,10 @@ function user_save(array $data, ?int $id = null): array
     $permissions = permission_clean($data['permissions'] ?? []);
     if ($role === 'admin') {
         $permissions = [];                       // full access: no ticks to keep
-    } elseif (!in_array($role, USER_ROLES_MANAGERIAL, true)) {   // staff have no dashboard (Employee Management: as ticked)
+    } elseif (!in_array($role, USER_ROLES_MANAGERIAL, true)) {   // staff: no dashboard, no Employee Management
         $permissions = array_filter($permissions, static fn ($key) => !in_array(strtok($key, '/'), PERMISSION_MANAGER_MODULES, true), ARRAY_FILTER_USE_KEY);
     }
+    $permissions = permission_with_role_grants($permissions, $role);   // Manager, HR: Employee Management in full
     $in->done();
 
     $id = transaction(static function () use ($id, $employeeId, $username, $password, $details, $active, $role, $permissions): int {
