@@ -267,7 +267,28 @@ function loan_format(array $row): array
         'createdAt'         => $row['created_at'],
         'updatedAt'         => $row['updated_at'],
         'raisedByMe'        => $row['created_user_id'] !== null && (int) $row['created_user_id'] === loan_user_id(),
+        'rejection'         => loan_rejection($row),
     ];
+}
+
+/* A rejected request: who rejected it, at which step (manager, verify, hr, admin, pay), when and why; else null. */
+function loan_rejection(array $row): ?array
+{
+    if ($row['status'] !== 'rejected') {
+        return null;
+    }
+    $event = query(
+        "SELECT v.stage, v.remarks, v.created_at,
+                (SELECT COALESCE(NULLIF(TRIM(CONCAT(COALESCE(e.first_name, ''), ' ', COALESCE(e.last_name, ''))), ''), NULLIF(TRIM(u.full_name), ''), u.username)
+                   FROM users u LEFT JOIN employees e ON e.id = u.employee_id WHERE u.id = v.user_id) AS user_name
+           FROM loan_request_events v WHERE v.loan_id = ? AND v.action = 'rejected' ORDER BY v.id DESC LIMIT 1",
+        [(int) $row['id']]
+    )->fetch();
+    if (!$event) {
+        return null;
+    }
+    return ['step' => $event['stage'] === 'accounts' ? 'pay' : $event['stage'], 'by' => (string) ($event['user_name'] ?? ''),
+        'at' => $event['created_at'], 'remarks' => (string) ($event['remarks'] ?? '')];
 }
 
 /* A request with its steps (events): My Requests draws each card's tracker from them. */

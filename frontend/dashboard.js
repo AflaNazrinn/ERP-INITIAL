@@ -7749,9 +7749,21 @@ const LN_REVISED_BY = { manager: 'Your manager', verify: 'Accounts', hr: 'HR', a
 const lnRevisedBy = loan => LN_REVISED_BY[loan.revisedStage] || 'Your manager';
 const lnRevisedRemarks = loan => ({ manager: [loan.managerBy, loan.managerRemarks], verify: [loan.verifyBy, loan.verifyRemarks],
   hr: [loan.hrBy, loan.hrRemarks], admin: [loan.adminBy, loan.adminRemarks] })[loan.revisedStage] || [loan.managerBy, loan.managerRemarks];
-function lnStatusPill(status, mine = false) {
+function lnStatusPill(status, mine = false, loan = null) {
   const [label, tone] = (mine && LN_STATUS_MINE[status]) || LN_STATUS[status] || [status, 'is-grey'];
-  return empEl('span', `ln-status ${tone}`, label);
+  // Rejected: by which step ("Rejected by HR").
+  const rejectedBy = status === 'rejected' && loan?.rejection ? LN_STEP_WORDS[loan.rejection.step]?.short : '';
+  return empEl('span', `ln-status ${tone}`, rejectedBy ? `Rejected by ${rejectedBy}` : label);
+}
+// A rejected request, said in full: "Rejected by HR (Name) on 03 Dec 2026, 17:06. Reason: …"
+function lnRejectionNote(loan) {
+  const rejection = loan.rejection;
+  if (!rejection) return null;
+  const note = empEl('p', 'ln-card-note is-red ln-rejected-note');
+  const who = LN_STEP_WORDS[rejection.step]?.short || 'an approver';
+  note.append(empEl('strong', '', `Rejected by ${who}${rejection.by ? ` (${rejection.by})` : ''}${rejection.at ? ` on ${dcWhen(rejection.at)}` : ''}.`));
+  if (rejection.remarks) note.append(' Reason: ', rejection.remarks);
+  return note;
 }
 function lnFillMonths(select) {
   if (select.options.length > 1) return;
@@ -7786,7 +7798,7 @@ function lnShowTab(tab, focus = false) {
   }
   lnEl('tabs').hidden = self;
   lnEl('tabs').style.setProperty('--ln-cols', String(Math.max(4, Object.values(allowed).filter(Boolean).length)));
-  lnEl('subtitle').hidden = !self;
+  lnEl('subtitle').hidden = !self || loanState.creating;   // Create a Request: the title alone
   document.getElementById('loan-page').classList.toggle('ln-approval', !self);
   lnEl('header-back').hidden = self;
   lnEl('mine').hidden = tab !== 'mine' || loanState.creating;
@@ -7850,7 +7862,7 @@ function renderLnMine() {
   const cards = data.loans.map(loan => {
     const card = empEl('article', `ln-card${loan.status === 'revised' ? ' is-action' : ''}`);
     const top = empEl('div', 'ln-card-top');
-    top.append(empEl('span', 'ln-card-no', loan.loanNo), lnStatusPill(loan.status, true));
+    top.append(empEl('span', 'ln-card-no', loan.loanNo), lnStatusPill(loan.status, true, loan));
     const type = empEl('h3', 'ln-card-type', loan.loanType);
     if (loan.employee.id !== data.employee?.id) type.append(empEl('span', 'ln-card-for', ` · for ${loan.employee.name}`));
     const figures = empEl('dl', 'ln-card-figs');
@@ -7866,9 +7878,8 @@ function renderLnMine() {
         `You asked ${lnTerms(loan.requested.amount, loan.requested.installments, loan.requested.installmentAmount, loan.currency)}; offered ${lnTerms(loan.amount, loan.installments, loan.installmentAmount, loan.currency)}.`);
       card.append(note);
     } else if (loan.status === 'rejected') {
-      const why = (loan.events || []).findLast(event => event.action === 'rejected')?.remarks
-        || loan.accountsRemarks || loan.adminRemarks || loan.hrRemarks || loan.verifyRemarks || loan.managerRemarks;
-      if (why) card.append(empEl('p', 'ln-card-note is-red', `Reason: ${why}`));
+      const note = lnRejectionNote(loan);
+      if (note) card.append(note);
     }
     const actions = empEl('div', 'ln-card-actions');
     const button = (label, primary, handler) => {
@@ -8114,7 +8125,13 @@ function renderLnQueue() {
     const changed = Number(loan.amount) !== Number(loan.requested.amount) || loan.installments !== loan.requested.installments;
     now.append(empEl('strong', `ln-cell-main${changed ? ' is-changed' : ''}`, lnMoney(loan.amount, loan.currency)), empEl('span', 'ln-cell-sub', `${loan.installments} × ${lnNumber(loan.installmentAmount)}`));
     const status = empEl('td');
-    status.append(lnStatusPill(loan.status));
+    status.append(lnStatusPill(loan.status, false, loan));
+    // Rejected: the reason under it (in full on hover).
+    if (loan.rejection?.remarks) {
+      const why = empEl('span', 'ln-cell-sub ln-reject-why', loan.rejection.remarks);
+      why.title = loan.rejection.remarks;
+      status.append(why);
+    }
     const action = empEl('td', 'dc-col-act');
     // The step this user may take on it (the server says): Review, Verify or Review & Pay; otherwise View.
     const step = loan.myStep;
@@ -8158,7 +8175,7 @@ async function openLnReview(id) {
   lnEl('review-avatar').replaceChildren(empAvatar(loan.employee));
   lnEl('review-title').textContent = loan.employee.name;
   lnEl('review-sub').textContent = [loan.loanNo, loan.loanType, loan.employee.code].filter(Boolean).join(' · ');
-  lnEl('review-status').replaceChildren(lnStatusPill(loan.status, own && tab === 'mine'));
+  lnEl('review-status').replaceChildren(lnStatusPill(loan.status, own && tab === 'mine', loan));
   // The route across the top
   lnEl('review-track').replaceChildren(...lnTrackSteps(loan).map(step => {
     const li = empEl('li', `ln-rv-step is-${step.state}`);
@@ -8238,6 +8255,10 @@ async function openLnReview(id) {
   }
   // No step to take: the request's history on the right
   lnEl('review-history').replaceChildren(...lnTrackerDetailed(loan));
+  // Rejected: who, when and why, above the history.
+  lnEl('review-history-box').querySelector('.ln-rejected-note')?.remove();
+  const rejected = lnRejectionNote(loan);
+  if (rejected) lnEl('review-history').before(rejected);
   lnEl('review-history-box').hidden = mode !== 'view';
   // Buttons
   const main = lnEl('act-main');
@@ -8310,7 +8331,8 @@ async function lnAct(kind) {
       payload = { action: 'accept', agree: true, remarks };
     }
   } else if (mode === 'approve' || mode === 'pay') {
-    if (!remarks) { lnShowErrors(lnEl('step'), { remarks: 'Give the reason for rejecting: the employee sees it.' }); return; }
+    if (!remarks) { lnShowErrors(lnEl('step'), { remarks: 'Give the reason for rejecting: the employee sees it.' }); lnEl('s-remarks').focus(); return; }
+    if (!await confirmAction({ title: 'Reject this request?', message: `${loan.loanNo} for ${loan.employee.name} will be closed as rejected by ${LN_STEP_WORDS[loan.myStep]?.short || 'you'}. They will see the reason: “${remarks}”`, confirm: 'Reject' })) return;
     payload = { action: 'reject', remarks };
   } else if (mode === 'accept') {
     if (!await confirmAction({ title: 'Decline the new terms?', message: `${loan.loanNo} will be closed. You can make a new request later.`, confirm: 'Decline' })) return;
@@ -8330,7 +8352,7 @@ async function lnAct(kind) {
       approve: saved.status === 'revised' ? ['New terms sent', `${saved.loanNo} has gone back to ${saved.employee.name} to accept.`]
         : [loan.myStep === 'verify' ? 'Verified' : 'Approved', `${saved.loanNo} has gone to ${lnStepWho(saved.waitingAt)}${saved.waitingAt === 'pay' ? ' for payment' : ''}.`],
       pay: ['Paid', `${saved.loanNo}: ${lnMoney(saved.amount, saved.currency)} paid to ${saved.employee.name}.`],
-      reject: ['Rejected', `${saved.loanNo} was rejected.`],
+      reject: ['Rejected', `${saved.loanNo} for ${saved.employee.name} was rejected by ${LN_STEP_WORDS[saved.rejection?.step]?.short || 'you'}. The reason is shown to them.`],
       accept: ['Accepted', `${saved.loanNo} has gone to ${lnStepWho(saved.waitingAt)}${saved.waitingAt === 'pay' ? ' for payment' : ''}.`],
       decline: ['Declined', `${saved.loanNo} is closed.`],
       cancel: ['Cancelled', `${saved.loanNo} is withdrawn.`],
