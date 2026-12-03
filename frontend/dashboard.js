@@ -7660,8 +7660,12 @@ const lnTerms = (amount, installments, per, currency) => `${lnMoney(amount, curr
 // Accounts: the Accounts team (Role Accounts on User Setting, no permission needed) and admins, who see it but do not
 // pay (the server gives the Pay step to the team alone), as the server decides.
 const lnAccountsTeam = () => !userAccess.admin && userAccess.role === 'accounts';
-const lnCanSeeQueue = stage => (stage === 'all' ? userAccess.admin : stage === 'accounts' ? lnAccountsTeam() || userAccess.admin : canDo(lnList(stage).key, 'view'));
-const lnCanAct = stage => stage !== 'all' && canDo(LN_STAGES[stage].key, 'edit');     // Employee Requests only shows
+// Each list by Role on User Setting (as the server): Manager Approval the managers', HR Approval HR's, Accounts the
+// Accounts team's; admins see them all. Ticked permissions do not make anyone an approver.
+const lnHasRole = role => !userAccess.admin && userAccess.role === role;
+const lnCanSeeQueue = stage => (stage === 'all' ? userAccess.admin : stage === 'accounts' ? lnAccountsTeam() || userAccess.admin
+  : lnHasRole(stage) || userAccess.admin);
+const lnCanAct = stage => stage !== 'all' && (stage === 'accounts' ? lnAccountsTeam() : lnHasRole(stage) || userAccess.admin);     // Employee Requests only shows
 const lnFirstQueue = () => LN_LISTS.find(lnCanSeeQueue);
 const lnHasSelf = () => userAccess.employeeId != null;
 // Raising a request for another employee: managers with Loan Approval's create permission. Admins have no Loan
@@ -8281,6 +8285,14 @@ async function openLnReview(id) {
   lnEl('review-history-box').querySelector('.ln-rejected-note')?.remove();
   const rejected = lnRejectionNote(loan);
   if (rejected) lnEl('review-history').before(rejected);
+  // An approver's list, their own request waiting at a step they would take: say why there is no Approve button.
+  lnEl('review-history-box').querySelector('.ln-own-note')?.remove();
+  if (tab !== 'mine' && own && loan.waitingAt && !loan.myStep && loan.waitingAt !== 'pay') {
+    const note = empEl('p', 'ln-card-note ln-own-note');
+    note.append(empEl('strong', '', 'This is your own request, so you cannot approve it. '),
+      `Another ${LN_STEP_WORDS[loan.waitingAt]?.short || 'approver'} user or an admin (Employee Requests) takes this step.`);
+    lnEl('review-history').before(note);
+  }
   lnEl('review-history-box').hidden = mode !== 'view';
   // Buttons
   const main = lnEl('act-main');
@@ -8387,10 +8399,15 @@ async function lnAct(kind) {
     loadLoanNotices();
   } catch (error) {
     if (error.status === 422) lnShowErrors(lnEl('step'), error.fields);
-    else {
-      showToast('The step could not be saved', error.message, true);
-      if (error.status === 409) { closeLnReview(); loanState.mine = null; loanState.queue = lnEmptyQueues(); lnShowTab(loanState.tab, true); }
-    }
+    else if (error.status === 409) {
+      // Someone (or this user, in another tab) already took this step: say where the request is now, not an error.
+      let now = null;
+      try { now = await apiRequest(`${LN_API}?id=${loan.id}`); } catch { /* the list reloads below anyway */ }
+      const where = now ? (now.status === 'rejected' ? lnStatusPill(now.status, false, now).textContent
+        : now.waitingAt ? `waiting for ${lnStepWho(now.waitingAt)}${now.waitingAt === 'pay' ? ' to pay' : ''}` : (LN_STATUS[now.status]?.[0] || now.status).toLowerCase()) : '';
+      showToast('Already done', now ? `${loan.loanNo} has already moved on: it is now ${where}.` : error.message);
+      closeLnReview(); loanState.mine = null; loanState.queue = lnEmptyQueues(); lnShowTab(loanState.tab, true); loadLoanNotices();
+    } else showToast('The step could not be saved', error.message, true);
   } finally {
     loanState.busy = false;
     for (const button of lnEl('review').querySelectorAll('.emp-profile-foot button')) button.disabled = false;
@@ -8651,8 +8668,8 @@ function routePermission(route) {
 function routeAllowed(route) {
   if (selfServiceRoute(route)) return selfServiceAllowed(route);
   if (userAccess.admin) return true;
-  // Loan Approval: the Accounts team (Role Accounts) opens it for its Accounts card, permission or not.
-  if ((route === 'employee/loan-approval' || route.startsWith('employee/loan-approval/')) && userAccess.role === 'accounts') return true;
+  // Loan Approval: by Role (Manager, HR, Accounts: their card), permission or not; anyone else (Staff) not at all.
+  if (route === 'employee/loan-approval' || route.startsWith('employee/loan-approval/')) return ['manager', 'hr', 'accounts'].includes(userAccess.role);
   if (adminOnlyRoute(route) || managerOnlyRoute(route)) return false;
   const need = routePermission(route);
   return !need || need.keys.some(key => canDo(key, need.action));

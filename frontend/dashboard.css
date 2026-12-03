@@ -4694,7 +4694,7 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .ln-card-note strong { color: var(--accent-hover); }
 .ln-card-note.is-red { background: var(--danger-soft); color: var(--danger); }
 .ln-card-note.is-red strong { color: var(--danger); }
-.ln-review-history-box .ln-rejected-note, #ln-review-history-box .ln-rejected-note { margin: 0 0 12px; }
+#ln-review-history-box .ln-rejected-note, #ln-review-history-box .ln-own-note { margin: 0 0 12px; }
 .ln-reject-why { max-width: 200px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger); }
 .ln-card-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; }
 .ln-card-actions .emp-btn { height: 36px; font-size: 13px; }

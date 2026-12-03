@@ -86,17 +86,28 @@ function loan_route_for(int $employeeId): string
     return in_array($role, ['manager', 'hr', 'accounts'], true) ? (string) $role : 'staff';
 }
 
-/* May this user take this step (their permission; the admin steps: an admin)? */
+/*
+ * May this user take this step? By their Role on User Setting, not by ticked permissions: Manager Approval is the
+ * managers', HR Approval HR's, verifying and paying the Accounts team's. An admin takes every approval (manager, verify,
+ * HR, admin); paying stays the Accounts team's alone.
+ */
 function loan_may_take(string $step): bool
 {
     return match ($step) {
-        'manager'          => can(LOAN_MANAGER_KEY, 'edit'),
+        'manager'          => loan_has_role('manager') || loan_is_admin(),
         'verify'           => loan_is_accounts_team('edit') || loan_is_admin(),
         'pay'              => loan_is_accounts_team('edit'),
-        'hr'               => can(LOAN_HR_KEY, 'edit'),
+        'hr'               => loan_has_role('hr') || loan_is_admin(),
         'admin'            => loan_is_admin(),
         default            => false,
     };
+}
+
+/* Is the signed-in user an active, non-admin login with this Role on User Setting (manager, hr, accounts)? */
+function loan_has_role(string $role): bool
+{
+    $access = current_access();
+    return $access !== null && $access['active'] && !$access['admin'] && $access['role'] === $role;
 }
 
 function loan_is_admin(): bool
@@ -111,8 +122,7 @@ function loan_is_admin(): bool
  */
 function loan_is_accounts_team(string $action = 'edit'): bool
 {
-    $access = current_access();
-    return $access !== null && $access['active'] && !$access['admin'] && $access['role'] === 'accounts';
+    return loan_has_role('accounts');
 }
 
 /* Is this request the signed-in user's own (their employee's)? They take no step on it. */
@@ -167,8 +177,9 @@ function loan_access(): array
     return [
         'self'      => loan_own_employee_id() !== null,
         'forOthers' => loan_can_raise_for_others(),
-        'manager'  => ['view' => can(LOAN_MANAGER_KEY, 'view'), 'edit' => can(LOAN_MANAGER_KEY, 'edit')],
-        'hr'       => ['view' => can(LOAN_HR_KEY, 'view'), 'edit' => can(LOAN_HR_KEY, 'edit')],
+        // Each step's list: its Role (Manager, HR) and admins; ticked permissions no longer make anyone an approver.
+        'manager'  => ['view' => loan_has_role('manager') || loan_is_admin(), 'edit' => loan_has_role('manager') || loan_is_admin()],
+        'hr'       => ['view' => loan_has_role('hr') || loan_is_admin(), 'edit' => loan_has_role('hr') || loan_is_admin()],
         // Accounts' list: the Accounts team, and admins to follow it (they see it but do not pay: edit is the team's).
         'accounts' => ['view' => loan_is_accounts_team('view') || loan_is_admin(), 'edit' => loan_is_accounts_team('edit')],
         'admin'    => ['view' => loan_is_admin(), 'edit' => loan_is_admin()],
