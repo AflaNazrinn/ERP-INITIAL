@@ -4978,6 +4978,7 @@ function dcIconLink(icon, label, href, download = false) {
 // A cell is [text, className] or [node, className] (an expiry pill).
 function dcDocRow(index, doc, url, cells, onDelete) {
   const tr = empEl('tr');
+  if (doc.id !== undefined && doc.id !== null) tr.dataset.doc = String(doc.id);
   const fileName = doc.originalName || 'Document';
   const name = doc.name || fileName;                     // a stored document's own name, over its file name
   const extension = fileName.includes('.') ? fileName.split('.').pop().slice(0, 4) : 'file';
@@ -5121,8 +5122,15 @@ function dcExpiryRow(item, index) {
   const whoCell = empEl('div', 'dc-file-text');
   whoCell.append(who, empEl('span', 'dc-file-sub', item.employee.code || ''));
   if (item.kind === 'document') {
-    return dcDocRow(index, { id: item.id, name: item.name, originalName: item.fileName },
+    const tr = dcDocRow(index, { id: item.id, name: item.name, originalName: item.fileName },
       inline => `${DC_API}?employeeDoc=${item.id}${inline ? '&inline=1' : ''}`, [[whoCell], [dcExpiryLeft(item)]], null);
+    // The name opens the employee's documents on this one (where it is stored), not the file: View / Download do that.
+    const link = tr.querySelector('.dc-file-name');
+    link.removeAttribute('target');
+    link.title = `Open in ${item.employee.name}'s documents`;
+    tr.dataset.employee = String(item.employee.id);
+    tr.classList.add('dc-exp-go');
+    return tr;
   }
   // Passport / Visa: an expiry date on the employee's record, no file.
   const tr = empEl('tr');
@@ -5135,6 +5143,8 @@ function dcExpiryRow(item, index) {
   cells[2].append(whoCell);
   cells[3].append(dcExpiryLeft(item));
   tr.append(...cells);
+  tr.dataset.employee = String(item.employee.id);
+  tr.classList.add('dc-exp-go');
   return tr;
 }
 function renderDcEmployees() {
@@ -5180,7 +5190,8 @@ function renderDcEmployees() {
   empty.hidden = !docCenter.employeesLoaded || shown.length > 0;
   empty.textContent = rows.length ? 'No employees match your search.' : 'No employees yet. Employee › Add employee creates them, with their documents.';
 }
-async function openDcEmployee(id) {
+// docId: a document of theirs to show (from the filtered list): its row is marked and focused.
+async function openDcEmployee(id, docId = null) {
   const employee = docCenter.employees.find(row => String(row.id) === String(id));
   if (!employee) return;
   docCenter.employee = employee;
@@ -5204,7 +5215,12 @@ async function openDcEmployee(id) {
     showToast('The documents could not be loaded', error.message, true);
   }
   renderDcEmployeeDocs();
-  dcFocusTarget().focus();
+  const hit = docId ? dcEl('employee-rows').querySelector(`tr[data-doc="${CSS.escape(String(docId))}"]`) : null;
+  if (!hit) { dcFocusTarget().focus(); return; }
+  hit.classList.add('is-hit');
+  hit.scrollIntoView({ block: 'center' });
+  (hit.querySelector('.dc-file-name') || hit.querySelector('a, button'))?.focus({ preventScroll: true });
+  setTimeout(() => hit.classList.remove('is-hit'), 2400);
 }
 function renderDcEmployeeDocs() {
   const docs = docCenter.docs;
@@ -5620,19 +5636,20 @@ async function loadLeaveNotices() {
   const seq = ++leaveNoticeSeq;
   let rows = [];
   let counts = {};
-  if (!userAccess.admin) {
-    const approver = ['employee/leave-approval', 'employee/leave-hr-approval'].some(key => canDo(key, 'view'));
-    try {
-      [rows, counts] = await Promise.all([
-        userAccess.role === 'manager' ? apiRequest('api/leave-approvals.php?hrNotices=1') : [],
-        approver ? apiRequest('api/leave-approvals.php?counts=1') : {},
-      ]);
-    } catch { /* e.g. the leave tables are not there yet */ }
-  }
+  const admin = !!userAccess.admin;
+  const approver = admin || ['employee/leave-approval', 'employee/leave-hr-approval'].some(key => canDo(key, 'view'));
+  try {
+    [rows, counts] = await Promise.all([
+      !admin && userAccess.role === 'manager' ? apiRequest('api/leave-approvals.php?hrNotices=1') : [],
+      approver ? apiRequest('api/leave-approvals.php?counts=1') : {},
+    ]);
+  } catch { /* e.g. the leave tables are not there yet */ }
   if (seq !== leaveNoticeSeq) return;
   const opened = hrLeaveOpened().map(String);
   leaveNotices = (Array.isArray(rows) ? rows : []).filter(r => !opened.includes(String(r.id)));
-  leaveWaiting = Object.values(counts || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
+  // Admins: their Admin inbox already holds every Pending request (the Manager / HR ones too), so it alone is counted.
+  leaveWaiting = admin ? Number(counts?.Admin) || 0
+    : Object.values(counts || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
   renderDocNotices();
   announceHrLeave();
 }
@@ -5793,7 +5810,15 @@ function initDocCenterPage() {
   FORM_KEY_HANDLERS['doc-center'] = handleDocCenterKeys;
   dcEl('exp-filter').addEventListener('click', () => openDcFilter('employees'));
   for (const kind of DC_FILE_TABS) dcEl(`${kind}-filter`).addEventListener('click', () => openDcFilter(kind));
-  dcEl('exp-rows').addEventListener('click', event => { const who = event.target.closest('[data-employee]'); if (who) openDcEmployee(who.dataset.employee); });
+  // A filtered document (its name, its employee or anywhere on its row but View / Download): that employee's documents,
+  // on this one.
+  dcEl('exp-rows').addEventListener('click', event => {
+    if (event.target.closest('.dc-actions')) return;
+    const row = event.target.closest('tr[data-employee]');
+    if (!row) return;
+    event.preventDefault();
+    openDcEmployee(row.dataset.employee, row.dataset.doc || null);
+  });
   for (const button of document.querySelectorAll('#doc-center-page [data-dc-tab]')) {
     button.addEventListener('click', () => { if (docCenter.employee && button.dataset.dcTab === 'employees') closeDcEmployee(); else dcShowTab(button.dataset.dcTab, true); });
   }
@@ -6055,6 +6080,7 @@ async function decideLeave(id, action) {
   } finally {
     leaveApproval.deciding = false;
   }
+  loadLeaveNotices();                     // the bell: one fewer waiting
   if (leaveApproval.employee) await Promise.all([loadLeaveOverview(leaveApproval.employee.id), lvEl('all').open ? loadLeaveAll() : null]);
   if (lvEl('all').open) {                 // decided in the popup: back to that request there
     (lvEl('all-list').querySelector(`.lv-leave[data-id="${CSS.escape(String(id))}"]`) || lvEl('all-search')).focus();
@@ -7052,6 +7078,7 @@ async function decideLeaveRequest(id, action) {
   } finally {
     leaveRequest.deciding = false;
   }
+  loadLeaveNotices();                     // the bell: one fewer waiting
   await Promise.all([loadLeaveApprovals(), lrStage(leaveRequest.tab) ? loadLeaveApprovals(leaveRequest.tab, true) : null, loadLeaveRequests()]);
   lrFocusTarget().focus();
 }
@@ -8575,6 +8602,10 @@ function initLoanPage() {
   }, true);
   loadLoanNotices();
   loadLeaveNotices();
+  // New requests reach the bell without a reload: every minute while the page is shown, and on coming back to it.
+  const refreshNotices = () => { if (document.visibilityState === 'visible') { loadLoanNotices(); loadLeaveNotices(); } };
+  setInterval(refreshNotices, 60000);
+  document.addEventListener('visibilitychange', refreshNotices);
 }
 
 /* =====================================================================
