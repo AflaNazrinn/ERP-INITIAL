@@ -30,9 +30,9 @@
         <span id="header-user" class="header-user"></span>
       </span>
       <span class="header-divider" aria-hidden="true"></span>
-      <!-- My Loans (#/my-loans): the signed-in employee's loan requests; the dot counts changed terms to answer.
+      <!-- My Loans (#/employee/loan-request, Loan Request): the signed-in employee's loan requests; the dot counts changed terms to answer.
            Hidden for a sign-in without an employee. -->
-      <a id="header-my-loans" class="quick-menu-btn header-loans" href="#/my-loans" title="My loan and salary advance requests" hidden>
+      <a id="header-my-loans" class="quick-menu-btn header-loans" href="#/employee/loan-request" title="My loan and salary advance requests" hidden>
         <span class="quick-menu-label">My Loans</span>
         <span id="header-my-loans-count" class="header-loans-count" hidden></span>
       </a>
@@ -1805,10 +1805,11 @@
   </div>
 </section>
 
-<!-- LOAN APPROVAL  (#/employee/loan-approval · Employee Management › Loan Approval; #/my-loans · the header's My Loans).
-     Three tabs, each shown only to whom it is for:
-     My Requests       the signed-in employee: their balance, their requests and Create a Request; a request the
-                       manager changed comes back here to accept (agreeing to the terms and policy) or decline.
+<!-- LOAN REQUEST and LOAN APPROVAL share this page (one flow, backend/src/loans.php):
+     Loan Request (#/employee/loan-request · Employee Management › Loan Request; the header's My Loans): the employee's own
+                       side only: their balance, their requests and Create a Request; a request the manager or HR changed
+                       comes back here to accept (agreeing to the terms and policy) or decline. No approval tabs.
+     Loan Approval (#/employee/loan-approval): the approvers' tabs only, each shown to whom it is for:
      Manager Approval  Loan Approval permission: approve as asked, change the amount / installments (back to the
                        employee) or reject.
      Accounts          Loan Payment permission: change the terms if needed and pay, or reject.
@@ -1820,7 +1821,7 @@
       <div>
         <p class="emp-kicker">Employee Management</p>
         <h1 id="ln-title" class="emp-title">Loan Approval</h1>
-        <p class="emp-subtitle">Loan and salary advance requests: employee → manager → HR → accounts</p>
+        <p id="ln-subtitle" class="emp-subtitle">Loan and salary advance requests: employee → manager → HR → accounts</p>
       </div>
     </div>
     <div class="dc-tools">
@@ -1828,7 +1829,7 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
         <span>Create a Request</span>
       </button>
-      <div class="dc-tabs" role="tablist" aria-label="Loans">
+      <div id="ln-tabs" class="dc-tabs" role="tablist" aria-label="Loans">
         <button type="button" id="ln-tab-mine" class="dc-tab" role="tab" data-ln-tab="mine" aria-controls="ln-mine" aria-selected="true" aria-keyshortcuts="Y">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
           <span>My Requests</span><span id="ln-tab-mine-count" class="ln-tab-count" hidden></span>
@@ -8763,7 +8764,6 @@
         <kbd class="qm-kbd">E</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <!-- Loan Approval: #loan-page (Manager, HR and Accounts approval; Create a Request). -->
       <h3 class="qm-section">Document</h3>
       <a class="qm-item qm-item-sm" href="#/employee/document" data-key="d" aria-keyshortcuts="D">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg></span>
@@ -8785,6 +8785,15 @@
         <kbd class="qm-kbd">L</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
+      <!-- Loan Request: #loan-page, the employee's own side (My Requests, Create a Request). -->
+      <h3 class="qm-section">Loan Request</h3>
+      <a class="qm-item qm-item-sm" href="#/employee/loan-request" data-key="n" aria-keyshortcuts="N">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M19 2v4M17 4h4"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Loa<span class="qm-key">n</span> Request</span><span class="qm-desc">Apply for a loan or salary advance</span></span>
+        <kbd class="qm-kbd">N</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <!-- Loan Approval: #loan-page, the approvers' side (Manager, HR and Accounts tabs). -->
       <h3 class="qm-section">Loan Approval</h3>
       <a class="qm-item qm-item-sm" href="#/employee/loan-approval" data-key="o" aria-keyshortcuts="O">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6 10v4M18 10v4"></path></svg></span>

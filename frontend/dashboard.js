@@ -6862,7 +6862,10 @@ const employeeForm = createFormPage({
   },
 });
 
-/* ---------- Loan Approval  (#/employee/loan-approval · Employee Management › Loan Approval; #/my-loans · My Loans) ----------
+/* ---------- Loan Request and Loan Approval  (one page, #loan-page, in two modes) ----------
+   Loan Request (#/employee/loan-request · Employee Management › Loan Request; the header's My Loans; #/my-loans, its old
+   address): the employee's side only, My Requests and Create a Request (#/employee/loan-request/new). No approval tabs.
+   Loan Approval (#/employee/loan-approval): the approvers' side only, the Manager / HR / Accounts tabs below.
    My Requests: the signed-in employee's balance (loans paid out), their requests as cards and Create a Request (at most
    60% of the basic salary; the installment amount and the number of installments work each other out). A request the
    manager changed shows "New terms" to accept (agreeing to the terms and the loan policy) or decline; a pending one can
@@ -6875,7 +6878,12 @@ const employeeForm = createFormPage({
    Esc back (closes the form or the popup first). */
 
 const LOAN_ROUTE = 'employee/loan-approval';
-const LOAN_MY_ROUTE = 'my-loans';
+const LOAN_REQUEST_ROUTE = 'employee/loan-request';
+const LOAN_MY_ROUTE = 'my-loans';                 // Loan Request's old address (bookmarks)
+const LOAN_SELF_ROUTES = [LOAN_REQUEST_ROUTE, LOAN_MY_ROUTE];
+const lnSelfBase = route => LOAN_SELF_ROUTES.find(base => route === base || String(route).startsWith(`${base}/`)) || null;
+// Loan Request (the employee's side) rather than Loan Approval (the approvers').
+const lnRequestMode = () => lnSelfBase(currentRoute || '') !== null;
 const LOAN_HR_KEY = 'employee/loan-hr';
 const LOAN_PAY_KEY = 'employee/loan-payment';
 const LN_API = 'api/loans.php';
@@ -7042,9 +7050,12 @@ function lnShowErrors(root, fields = {}) {
 
 /* Tabs */
 function lnShowTab(tab, focus = false) {
-  const allowed = { mine: true, ...Object.fromEntries(LN_QUEUES.map(stage => [stage, lnCanSeeQueue(stage)])) };
-  lnEl('header-new').hidden = !lnCanCreate() || (tab === 'mine' && loanState.creating);
-  if (!allowed[tab]) tab = lnFirstQueue() || 'mine';
+  // Loan Request: My Requests alone. Loan Approval: the approval tabs this user has (My Requests only if none).
+  const self = lnRequestMode();
+  const allowed = self ? { mine: true }
+    : { mine: !lnFirstQueue(), ...Object.fromEntries(LN_QUEUES.map(stage => [stage, lnCanSeeQueue(stage)])) };
+  lnEl('header-new').hidden = !self || !lnCanCreate() || loanState.creating;
+  if (!allowed[tab]) tab = self ? 'mine' : lnFirstQueue() || 'mine';
   loanState.tab = tab;
   for (const button of document.querySelectorAll('#loan-page [data-ln-tab]')) {
     const on = button.dataset.lnTab === tab;
@@ -7052,6 +7063,7 @@ function lnShowTab(tab, focus = false) {
     button.setAttribute('aria-selected', String(on));
     button.tabIndex = on ? 0 : -1;
   }
+  lnEl('tabs').hidden = self;
   lnEl('mine').hidden = tab !== 'mine' || loanState.creating;
   lnEl('create').hidden = tab !== 'mine' || !loanState.creating;
   lnEl('queue').hidden = tab === 'mine';
@@ -7160,17 +7172,17 @@ function lnTabCount(tab, count) {
 }
 
 /* Create a Request */
-// Create a Request is a page of its own: #/employee/loan-approval/new (#/my-loans/new for staff and from My Loans), so
-// the button always opens it, Back to List / Cancel / Esc return to the list, and a reload keeps the form.
-const lnIsCreateRoute = route => route === `${LOAN_ROUTE}/new` || route === `${LOAN_MY_ROUTE}/new`;
-const lnListRoute = () => (String(currentRoute || '').startsWith(LOAN_MY_ROUTE) ? LOAN_MY_ROUTE : LOAN_ROUTE);
+// Create a Request is Loan Request's page of its own: #/employee/loan-request/new, so the button always opens it,
+// Back to List / Cancel / Esc return to the list, and a reload keeps the form.
+const lnIsCreateRoute = route => LOAN_SELF_ROUTES.some(base => route === `${base}/new`);
+const lnListRoute = () => lnSelfBase(currentRoute || '') || LOAN_ROUTE;
 function lnStartCreate() {
   if (!lnCanCreate()) {
     showToast('Create a Request', 'Your sign-in is not linked to an employee. An admin can link it on User Setting.', true);
     return;
   }
   if (lnIsCreateRoute(currentRoute)) { openLnCreate(); return; }
-  location.hash = `#/${lnListRoute()}/new`;
+  location.hash = `#/${lnSelfBase(currentRoute || '') || LOAN_REQUEST_ROUTE}/new`;
 }
 // Who the request is for: the signed-in employee, or the employee chosen on the form.
 function lnCreateFor() {
@@ -7597,7 +7609,7 @@ function handleLoanKeys(event) {
   const letter = key.toLowerCase();
   const tabKey = { y: 'mine', m: 'manager', h: 'hr', a: 'accounts' }[letter];
   if (tabKey && !lnEl(`tab-${tabKey}`).hidden) { event.preventDefault(); lnEl(`tab-${tabKey}`).click(); return true; }
-  if (letter === 'n' && !loanState.creating && lnCanCreate()) { event.preventDefault(); if (!event.repeat) lnStartCreate(); return true; }
+  if (letter === 'n' && !loanState.creating && lnRequestMode() && lnCanCreate()) { event.preventDefault(); if (!event.repeat) lnStartCreate(); return true; }
   if (key === '/' && loanState.tab !== 'mine') { event.preventDefault(); lnEl('search').focus(); return true; }
   return false;
 }
@@ -7616,7 +7628,7 @@ async function loadLoanNotices() {
   count.hidden = !waiting.mine;
   count.textContent = String(waiting.mine || '');
   loanNotices = [];
-  if (waiting.mine) loanNotices.push({ tab: 'mine', title: `New loan terms to answer${waiting.mine > 1 ? ` (${waiting.mine})` : ''}`, sub: 'Your manager changed your request · accept or decline', count: waiting.mine });
+  if (waiting.mine) loanNotices.push({ tab: 'mine', title: `New loan terms to answer${waiting.mine > 1 ? ` (${waiting.mine})` : ''}`, sub: 'Loan Request · your request\'s terms were changed: accept or decline', count: waiting.mine });
   if (waiting.manager) loanNotices.push({ tab: 'manager', title: `${waiting.manager} loan request${waiting.manager === 1 ? '' : 's'} to approve`, sub: 'Loan Approval · Manager Approval', count: waiting.manager });
   if (waiting.hr) loanNotices.push({ tab: 'hr', title: `${waiting.hr} loan request${waiting.hr === 1 ? '' : 's'} for HR approval`, sub: 'Loan Approval · HR Approval', count: waiting.hr });
   if (waiting.accounts) loanNotices.push({ tab: 'accounts', title: `${waiting.accounts} loan${waiting.accounts === 1 ? '' : 's'} to pay`, sub: 'Loan Approval · Accounts', count: waiting.accounts });
@@ -7627,7 +7639,7 @@ function loanNoticeItems() {
   return loanNotices.map(notice => {
     const li = empEl('li');
     const link = empEl('a', 'doc-bell-item ln-bell-item');
-    link.href = notice.tab === 'mine' ? `#/${LOAN_MY_ROUTE}` : `#/${LOAN_ROUTE}`;
+    link.href = notice.tab === 'mine' ? `#/${LOAN_REQUEST_ROUTE}` : `#/${LOAN_ROUTE}`;
     link.dataset.lnTab = notice.tab;
     const icon = empEl('span', 'doc-bell-icon ln-bell-icon');
     icon.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle></svg>';
@@ -7656,21 +7668,25 @@ function initLoanPage() {
       lnEl('unlinked').hidden = true;
       const want = loanState.wantTab;
       loanState.wantTab = null;
-      const mineOnly = String(currentRoute).startsWith(LOAN_MY_ROUTE) && !lnFirstQueue();
-      lnEl('title').textContent = mineOnly ? 'My Loans' : 'Loan Approval';
+      const self = lnRequestMode();
+      lnEl('title').textContent = self ? 'Loan Request' : 'Loan Approval';
+      lnEl('subtitle').textContent = self
+        ? 'Apply for a loan or salary advance and follow it: manager → HR → accounts'
+        : 'Loan and salary advance requests: employee → manager → HR → accounts';
       if (lnIsCreateRoute(currentRoute)) {   // Create a Request: the form straight away
         if (!lnCanCreate()) { lnShowTab('mine', true); return; }
         openLnCreate();
         return;
       }
-      lnShowTab(want || (currentRoute === LOAN_MY_ROUTE ? 'mine' : lnFirstQueue() || 'mine'), true);
+      lnShowTab(self ? 'mine' : want || lnFirstQueue() || 'mine', true);
     },
     firstField: () => lnFocusTarget(),
   };
   FORM_PAGES[LOAN_ROUTE] = page;
-  FORM_PAGES[LOAN_MY_ROUTE] = page;
-  FORM_PAGES[`${LOAN_ROUTE}/new`] = page;
-  FORM_PAGES[`${LOAN_MY_ROUTE}/new`] = page;
+  for (const base of LOAN_SELF_ROUTES) {
+    FORM_PAGES[base] = page;
+    FORM_PAGES[`${base}/new`] = page;
+  }
   FORM_KEY_HANDLERS.loan = handleLoanKeys;
   for (const button of document.querySelectorAll('#loan-page [data-ln-tab]')) {
     button.addEventListener('click', () => {
@@ -7767,15 +7783,19 @@ function setUserAccess(user) {
 const ADMIN_ONLY_PAGES = ['employee/user-setting'];
 const MANAGER_ONLY_MODULES = ['dashboard'];
 const adminOnlyRoute = route => ADMIN_ONLY_PAGES.some(page => route === page || route.startsWith(`${page}/`));
-// An employee's own pages (Employee Management › Leave Request): open to every login linked to an employee, staff too
-// (for staff they are all of Employee Management), and to nobody else, admins included.
-const SELF_SERVICE_PAGES = ['employee/leave-request'];
-const selfServiceRoute = route => SELF_SERVICE_PAGES.some(page => route === page || route.startsWith(`${page}/`));
+// An employee's own pages (Employee Management › Leave Request, Loan Request): open to every login linked to an
+// employee, staff too (for staff they are all of Employee Management), whatever User Setting gives them.
+const SELF_SERVICE_PAGES = ['employee/leave-request', 'employee/loan-request'];
+const selfServicePage = route => SELF_SERVICE_PAGES.find(page => route === page || route.startsWith(`${page}/`)) || null;
+const selfServiceRoute = route => selfServicePage(route) !== null;
 const managerOnlyRoute = route => MANAGER_ONLY_MODULES.includes(route.split('/')[0]) && userAccess.landing === 'modules' && !selfServiceRoute(route);
 // Leave Request: the login's own leave (linked to an employee), or an approver's tabs (Manager, HR, Admin Approval).
-const selfServiceAllowed = () => Boolean(userAccess.employeeId) || userAccess.admin
-  || ['employee/leave-approval', 'employee/leave-hr-approval'].some(key => userAccess.permissions[key]?.view);
-const canDo = (key, action = 'view') => (selfServiceRoute(key) ? selfServiceAllowed()
+// Loan Request: the login's own loans (linked to an employee), or raising one for an employee (admins, and Loan
+// Approval's create permission).
+const selfServiceAllowed = (route = 'employee/leave-request') => Boolean(userAccess.employeeId) || userAccess.admin
+  || (selfServicePage(route) === 'employee/loan-request' ? Boolean(userAccess.permissions['employee/loan-approval']?.create)
+    : ['employee/leave-approval', 'employee/leave-hr-approval'].some(key => userAccess.permissions[key]?.view));
+const canDo = (key, action = 'view') => (selfServiceRoute(key) ? selfServiceAllowed(key)
   : userAccess.admin || (!adminOnlyRoute(key) && !managerOnlyRoute(key) && Boolean(userAccess.permissions[key]?.[action])));
 
 // The permission a route needs: { keys, action }, or null for pages anyone signed in may open (the home page).
@@ -7792,7 +7812,7 @@ function routePermission(route) {
   return { keys: [key], action: rest === 'new' ? 'create' : rest.startsWith('edit') ? 'edit' : 'view' };
 }
 function routeAllowed(route) {
-  if (selfServiceRoute(route)) return selfServiceAllowed();
+  if (selfServiceRoute(route)) return selfServiceAllowed(route);
   if (userAccess.admin) return true;
   if (adminOnlyRoute(route) || managerOnlyRoute(route)) return false;
   const need = routePermission(route);
@@ -7831,9 +7851,10 @@ function removeMenuEntry(link) {
 }
 function applyUserAccess() {
   const menu = byId('quick-menu');
-  // Leave Request is an employee's own (and the approvers'): a login with neither does not get it.
-  if (!selfServiceAllowed()) {
-    for (const page of SELF_SERVICE_PAGES) for (const link of menu.querySelectorAll(`a.qm-item[href="#/${page}"]`)) removeMenuEntry(link);
+  // Leave Request and Loan Request are an employee's own (Leave Request the approvers' too, Loan Request whoever may
+  // raise a loan for an employee): a login with neither does not get them.
+  for (const page of SELF_SERVICE_PAGES) {
+    if (!selfServiceAllowed(page)) for (const link of menu.querySelectorAll(`a.qm-item[href="#/${page}"]`)) removeMenuEntry(link);
   }
   // Not an admin: User Setting leaves the menu (with its heading); staff also lose Employee Management altogether, so no
   // entry, letter or arrow stop reaches them.
