@@ -3475,7 +3475,8 @@ body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"],
 .emp-search input::-webkit-search-decoration { -webkit-appearance: none; }
 /* The search box shows the focus; the input inside it never gets the page's own focus ring or box. */
 #employee-list-page .emp-search input, #employee-list-page .emp-search input:focus, #employee-list-page .emp-search input:focus-visible,
-#user-list-page .emp-search input, #user-list-page .emp-search input:focus, #user-list-page .emp-search input:focus-visible {
+#user-list-page .emp-search input, #user-list-page .emp-search input:focus, #user-list-page .emp-search input:focus-visible,
+#leave-request-page .emp-search input, #leave-request-page .emp-search input:focus, #leave-request-page .emp-search input:focus-visible {
   appearance: none; -webkit-appearance: none; outline: none; box-shadow: none; border: 0; border-radius: 0; background: transparent;
 }
 
@@ -3511,6 +3512,11 @@ body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"],
 .emp-sf .sf-summary { max-width: none; }
 #employee-list-filter.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-hover); }
 @media (max-width: 560px) { .esf-grid { grid-template-columns: minmax(0, 1fr); } }
+/* Employees: the search, Filter and Add employee below the header, in a white box */
+.emp-list-bar { flex: none; margin: 22px 0 18px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px rgba(15, 23, 42, .04); }
+.emp-list-bar .emp-search { flex: 0 1 380px; height: 44px; }   /* as the other pages' search */
+.emp-list-bar .emp-btn { height: 44px; }
+.emp-list-bar .emp-list-heading { margin-right: auto; padding-left: 6px; }   /* the heading left, the tools right */
 .emp-count { margin: 20px 0 16px; font-size: 14px; color: var(--ink-600); }
 .emp-count strong { color: var(--ink-900); }
 
@@ -4428,6 +4434,15 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .dc-tab:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(91, 33, 182, .35); }
 
 .dc-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 22px 0 16px; }
+/* Document Storage Center: the tabs below the header, filling the row; each panel's bar (heading, filters, search) in a
+   white box, as Leave Approval's. */
+#doc-center-page .dc-back { margin-left: auto; }
+#doc-center-page .dc-tabs-row { flex: none; margin-top: 22px; }
+/* The tabs fill the row, in a white box as the bar below */
+#doc-center-page .dc-tabs-row .dc-tabs { display: flex; flex: 1; gap: 6px; padding: 8px; background: var(--surface); border-radius: 16px; box-shadow: 0 8px 24px rgba(15, 23, 42, .04); }
+#doc-center-page .dc-tabs-row .dc-tab { flex: 1; justify-content: center; height: 44px; border-radius: 10px; }
+#doc-center-page .dc-tabs-row .dc-tab:not([aria-selected="true"]):hover { background: var(--surface-muted); }
+#doc-center-page .dc-panel > .dc-bar, #leave-page #lv-employees > .dc-bar { padding: 14px 18px 14px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px rgba(15, 23, 42, .04); }
 .dc-heading { margin: 0; font-size: 18px; font-weight: 800; color: var(--ink-900); }
 .dc-count { margin-left: 6px; padding: 2px 10px; border-radius: 999px; background: var(--accent-soft-2); color: var(--accent-hover); font-size: 12px; font-weight: 800; vertical-align: 2px; }
 .dc-count:empty { display: none; }
@@ -4879,7 +4894,9 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 /* Leave Approval (#/employee/leave-approval): the Document page's header, search and cards; #lv-employee-body holds
    an employee's leave page. */
 #leave-page { padding: 8px 24px 32px; gap: 0; }
-#leave-page .emp-search input, #leave-page .emp-search input:focus, #leave-page .emp-search input:focus-visible {
+#leave-page .emp-search input, #leave-page .emp-search input:focus, #leave-page .emp-search input:focus-visible,
+#lv-all .emp-search input, #lv-all .emp-search input:focus, #lv-all .emp-search input:focus-visible,
+#lv-acts .emp-search input, #lv-acts .emp-search input:focus, #lv-acts .emp-search input:focus-visible {
   appearance: none; -webkit-appearance: none; outline: none; box-shadow: none; border: 0; border-radius: 0; background: transparent;
 }
 .lv-open { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 800; }
@@ -5040,6 +5057,10 @@ button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-
 .lr-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 
 .lr-details { width: min(520px, calc(100vw - 32px)); }
+/* Create a Request: the form in a popup (its own card look off) */
+.lr-create-dialog { width: min(600px, calc(100vw - 32px)); padding: 0; }
+.lr-create-dialog .lr-sub { margin-top: 2px; }
+.lr-create-dialog .lr-form { width: auto; margin: 0; padding: 20px 26px 26px; border: 0; border-radius: 0; box-shadow: none; background: none; }
 .lr-details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; margin: 0; padding: 20px 26px; }
 .lr-details-grid .lr-wide { grid-column: 1 / -1; }
 .lr-details-actions { padding: 16px 26px 22px; }
@@ -5093,3 +5114,44 @@ button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-
 .lv-filter { margin: 0 0 18px; }
 .lv-pending.lv-approved { background: #d1fae5; color: #047857; }
 .lv-pending.lv-rejected { background: #fee2e2; color: #b91c1c; }
+
+/* Document › Employee Docs: All employees / Expired / Expiring in 10 days / Expiring in a month, and the documents. */
+.dc-bar-tools .dc-filter-btn { flex: 0 0 auto; height: 40px; padding: 0 16px; border-radius: 8px; }   /* beside the search (Filter: Date, Expiry) */
+.dc-exp-emp { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--accent, #6d28d9); cursor: pointer; text-align: left; }
+.dc-exp-emp:hover { text-decoration: underline; }
+.dc-exp-emp:focus-visible { outline: 2px solid var(--accent, #6d28d9); outline-offset: 2px; border-radius: 4px; }
+.dc-exp-when { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+
+/* Leave Approval: All / Pending / Approved / Rejected beside the search; the back button at the header's right end. */
+.lv-tools { align-items: center; }
+.lv-tools .lv-filter { margin: 0; flex: 0 0 auto; }
+.emp-head .lv-back { margin-left: auto; }
+#lv-employee .lv-body { margin-top: 22px; }   /* the back button moved to the header */
+
+/* Leave Approval › Leave Approvals: the card's title opens #lv-all (every request): the search with Filter beside it
+   (the Filter popup: Date, Pending, Approved, Rejected), then the requests. */
+.lv-card-title-btn { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; border-radius: 8px; }
+.lv-card-title-btn:hover .lv-card-title, .lv-card-title-btn:focus-visible .lv-card-title { color: var(--accent); }
+.lv-card-title-btn:focus-visible { outline: 2px solid #6d28d9; outline-offset: 4px; }
+.lv-card-more { padding: 4px 10px; border: 0; border-radius: 8px; background: var(--accent-soft-2); color: var(--accent); font: inherit; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+.lv-card-more:hover { background: var(--accent-line); }
+.lv-card-more:focus-visible { outline: 2px solid #6d28d9; outline-offset: 2px; }
+.lv-all { width: min(920px, calc(100vw - 32px)); height: min(680px, calc(100vh - 48px)); max-height: none; padding: 0; }
+.lv-all[open] { display: flex; flex-direction: column; overflow: hidden; }   /* only the list scrolls */
+.lv-all-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.lv-all-tools { display: flex; align-items: center; gap: 10px; padding: 16px 26px 0; }
+.lv-all-tools .dc-search { flex: 1; min-width: 0; max-width: none; margin: 0; height: 44px; }
+.lv-all-tools .lr-filter-btn { flex: 0 0 auto; height: 44px; padding: 0 18px; border-radius: 10px; }
+.lv-all-count { margin: 12px 26px 0; font-size: 12px; font-weight: 700; color: var(--ink-500); }
+.lv-list.lv-all-list { flex: 1; min-height: 120px; max-height: none; margin: 12px 0 0; padding: 0 26px 24px; }
+.lv-all-list .lv-empty { flex: none; }
+
+/* Leave Request › Requests You Raised: All / Pending / Approved / Rejected beside the search, right of the heading. */
+.lr-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; flex: 1 1 520px; }
+.lr-tools #lr-head-create { flex: 0 0 auto; height: 44px; }   /* Create a Request, beside Filter */
+.lr-tools [hidden] { display: none; }
+.lr-tools .lr-filter-btn { flex: 0 0 auto; height: 44px; padding: 0 18px; border-radius: 10px; }
+.lr-tools .lr-search { flex: 0 1 340px; height: 44px; border-radius: 10px; }
+.lr-tabs[hidden] { display: none; }
+/* The heading, the chips and the search in one white box. */
+#lr-list-view > .lr-bar { padding: 14px 18px 14px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px rgba(15, 23, 42, .04); }

@@ -4246,9 +4246,8 @@ function renderEmployeeList() {
   const shown = empShownRows();
   const total = employeeList.rows.length;
   byId('employee-list-grid').replaceChildren(...shown.map(empCard));
-  const count = byId('employee-list-count');
-  count.replaceChildren('Showing ', empEl('strong', '', String(shown.length)), ` of ${total} employee${total === 1 ? '' : 's'}`);
-  count.hidden = !employeeList.loaded;
+  // The heading's count: every employee, or "2 of 3" while the search or a filter narrows them.
+  byId('employee-list-total').textContent = !employeeList.loaded ? '' : shown.length === total ? String(total) : `${shown.length} of ${total}`;
   const empty = byId('employee-list-empty');
   empty.hidden = !employeeList.loaded || shown.length > 0;
   empty.textContent = total === 0 ? 'No employees yet. Add employee creates the first one.' : 'No employees match your search or filters.';
@@ -4903,6 +4902,7 @@ function initEmployeesPage() {
   FORM_KEY_HANDLERS['employee-list'] = handleEmployeeListKeys;
   byId('employee-list-search').addEventListener('input', renderEmployeeList);
   byId('employee-list-filter').addEventListener('click', openEmployeeFilter);
+  byId('employee-list-back').addEventListener('click', goBack);
   initEmployeeFilter();                   // the Filter popup (side rail)
   byId('employee-list-grid').addEventListener('click', event => {
     const view = event.target.closest('[data-emp-view]');
@@ -4930,7 +4930,10 @@ function initEmployeesPage() {
    Company Docs: the company's own files: Upload documents (or drop files on the tab) and the list (View, Download,
    Delete). Upload needs Document's create permission, Delete its delete permission.
    Other Docs: any other files, kept apart from the company's (company_documents.category 'other'): the same list and upload.
-   Keys: C Company Docs, E Employee Docs, O Other Docs, / search, U upload, A add documents (an employee's), arrows move between cards (or rows), Enter opens a card,
+   Each tab has Filter (F): the Purchase Book Filter popup with Date (uploaded on) and Expiry (DC_DOC_FILTER). On Employee
+   Docs a filter set lists every employee's documents (and passport / visa expiry from their record; ?expiry=1&all=1) that
+   meet it, in place of the cards; the search narrows them.
+   Keys: C Company Docs, E Employee Docs, O Other Docs, / search, F filter, U upload, A add documents (an employee's), arrows move between cards (or rows), Enter opens a card,
    Esc goes back (a filled search is cleared first; one employee's documents go back to all the employees). */
 
 const DOC_CENTER_ROUTE = 'employee/document';
@@ -4938,7 +4941,7 @@ const DC_API = 'api/documents.php';
 // files: the Company Docs and Other Docs tabs (company_documents by category), each { rows, loaded }.
 const DC_FILE_TABS = ['company', 'other'];
 const DC_FILE_NOUN = { company: 'company documents', other: 'other documents' };
-const docCenter = { tab: 'employees', employees: [], employeesLoaded: false, files: { company: { rows: [], loaded: false }, other: { rows: [], loaded: false } }, employee: null, docs: [], seq: 0 };
+const docCenter = { tab: 'employees', employees: [], employeesLoaded: false, expiry: null, expirySeq: 0, files: { company: { rows: [], loaded: false }, other: { rows: [], loaded: false } }, employee: null, docs: [], seq: 0 };
 const dcIsFileTab = tab => DC_FILE_TABS.includes(tab);
 const DC_NOTICE_DAYS = 10;                 // the bell lists documents expiring within this many days (as the server)
 const DC_TAB_TITLE = { company: 'Company', other: 'Other' };
@@ -5042,11 +5045,13 @@ function dcFocusTarget() {
   if (dcIsFileTab(tab)) return dcEl(`${tab}-rows`).querySelector('a, button') || (canDo(DOC_CENTER_ROUTE, 'create') ? dcEl(`${tab}-upload`) : dcEl(`tab-${tab}`));
   if (docCenter.employee) return dcEl('employee-rows').querySelector('a, button') || dcEl('employee-back');
   // No employees yet: the tab, so C / E still switch tabs (in the search they would be typed).
+  if (dcFilterActive('employees')) return dcEl('exp-rows').querySelector('a, button') || dcEl('exp-filter');
   return dcEl('emp-grid').querySelector('.dc-card') || (docCenter.employees.length ? dcEl('emp-search') : dcEl('tab-employees'));
 }
 
 /* Employee Docs */
 async function loadDcEmployees(focus = false) {
+  loadDcExpiry();
   const seq = ++docCenter.seq;
   try {
     const rows = await apiRequest(`${DC_API}?employees=1`);
@@ -5085,8 +5090,76 @@ function dcCard(employee) {
   card.append(top, empEl('h3', 'dc-card-name', employee.name), empEl('p', 'dc-card-role', role), foot);
   return card;
 }
+// Filter (Date, Expiry) on Employee Docs: every employee's documents (and passport / visa dates), any expiry.
+async function loadDcExpiry() {
+  const seq = ++docCenter.expirySeq;
+  let data = null;
+  try { data = await apiRequest(`${DC_API}?expiry=1&all=1`); } catch { /* the Filter shows no documents */ }
+  if (seq !== docCenter.expirySeq) return;
+  docCenter.expiry = data;
+  if (currentPage === 'doc-center' && docCenter.tab === 'employees' && !docCenter.employee) renderDcEmployees();
+}
+// "Expired 3 days ago" (red), "Expires today / in N days" (amber within 10 days, else green), "Valid till …" after
+// a month, No expiry.
+function dcExpiryLeft(item) {
+  if (item.daysLeft === null || item.daysLeft === undefined) return dcExpiry(null);
+  if (item.bucket === 'later') return dcExpiry(item.expiryDate);
+  const days = item.daysLeft;
+  const when = empDate(item.expiryDate, { day: '2-digit', month: 'short', year: 'numeric' });
+  const text = days < 0 ? `Expired ${-days} day${days === -1 ? '' : 's'} ago` : days === 0 ? 'Expires today' : `Expires in ${days} day${days === 1 ? '' : 's'}`;
+  const pill = empEl('span', `mv-expiry ${days < 0 ? 'is-expired' : item.bucket === 'tenDays' ? 'is-soon' : 'is-valid'}`, text);
+  pill.title = `Expiry date: ${when}`;
+  const box = empEl('div', 'dc-exp-when');
+  box.append(pill, empEl('span', 'dc-muted', when));
+  return box;
+}
+function dcExpiryRow(item, index) {
+  const who = empEl('button', 'dc-exp-emp', item.employee.name);
+  who.type = 'button';
+  who.dataset.employee = item.employee.id;
+  who.title = `Open ${item.employee.name}'s documents`;
+  const whoCell = empEl('div', 'dc-file-text');
+  whoCell.append(who, empEl('span', 'dc-file-sub', item.employee.code || ''));
+  if (item.kind === 'document') {
+    return dcDocRow(index, { id: item.id, name: item.name, originalName: item.fileName },
+      inline => `${DC_API}?employeeDoc=${item.id}${inline ? '&inline=1' : ''}`, [[whoCell], [dcExpiryLeft(item)]], null);
+  }
+  // Passport / Visa: an expiry date on the employee's record, no file.
+  const tr = empEl('tr');
+  const file = empEl('div', 'dc-file');
+  const text = empEl('div', 'dc-file-text');
+  text.append(empEl('strong', 'dc-file-name', item.name), empEl('span', 'dc-file-sub', 'Expiry date on the employee record'));
+  file.append(empEl('span', 'dc-file-icon', item.kind === 'passport' ? 'pp' : 'visa'), text);
+  const cells = [empEl('td', 'dc-col-no', String(index + 1)), empEl('td'), empEl('td'), empEl('td'), empEl('td', 'dc-col-act', '—')];
+  cells[1].append(file);
+  cells[2].append(whoCell);
+  cells[3].append(dcExpiryLeft(item));
+  tr.append(...cells);
+  return tr;
+}
 function renderDcEmployees() {
   const search = dcEl('emp-search').value.trim().toLowerCase();
+  // Filter set: the documents of every employee that meet it, in place of the cards.
+  const list = dcFilterList('employees');
+  list.rows = (docCenter.expiry?.items || []).map(item => ({ ...item, code: `${item.kind}:${item.id ?? item.employee.id}`,
+    createdOn: String(item.uploadedAt || '').slice(0, 10), expiryKey: item.bucket }));
+  const filtering = dcFilterActive('employees') > 0;
+  dcSyncFilterButton('employees');
+  dcEl('emp-grid').hidden = filtering;
+  dcEl('exp-wrap').hidden = !filtering;
+  if (filtering) {
+    const shown = list.rows.filter(item => dcFilterPass('employees', item) && (!search
+      || [item.name, item.fileName, item.employee.name, item.employee.code].some(value => String(value || '').toLowerCase().includes(search))));
+    list.shown = shown;
+    dcEl('exp-rows').replaceChildren(...shown.map(dcExpiryRow));
+    dcEl('exp-wrap').hidden = !shown.length;
+    dcEl('emp-count').textContent = docCenter.employeesLoaded ? String(docCenter.employees.length) : '';
+    const empty = dcEl('emp-empty');
+    empty.hidden = shown.length > 0;
+    empty.textContent = !docCenter.expiry ? 'Loading documents…' : 'No documents match the search or the filter.';
+    return;
+  }
+  list.shown = list.rows;
   const rows = docCenter.employees;
   const matches = rows.filter(row => !search || [row.name, row.code, row.department, row.designation].some(value => String(value || '').toLowerCase().includes(search)));
   const result = leaveApproval.result;
@@ -5166,6 +5239,7 @@ function closeDcEmployee() {
   const id = docCenter.employee?.id;
   docCenter.employee = null;
   renderDcEmployees();                                   // its count may have changed
+  loadDcExpiry();                                        // and the documents by expiry
   dcShowTab('employees');
   (dcEl('emp-grid').querySelector(`.dc-card[data-id="${CSS.escape(String(id))}"]`) || dcFocusTarget()).focus();
 }
@@ -5183,10 +5257,75 @@ async function loadDcFiles(kind, focus = false) {
   renderDcFiles(kind);
   if (focus && currentPage === 'doc-center' && docCenter.tab === kind) dcFocusTarget().focus();
 }
+// A date's expiry window, as the server's (src/document_expiry.php): expired (before today), tenDays (today … +10 days),
+// month (after that, up to the same day next month, as PHP's +1 month), or null (later, or no expiry date).
+function dcBucketOf(expiry) {
+  if (!expiry) return null;
+  const date = String(expiry).slice(0, 10);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const in10 = new Date(today); in10.setDate(in10.getDate() + 10);
+  const month = new Date(today); month.setMonth(month.getMonth() + 1);
+  if (date < iso(today)) return 'expired';
+  if (date <= iso(in10)) return 'tenDays';
+  return date <= iso(month) ? 'month' : null;
+}
+// A date's Expiry filter window: dcBucketOf's, else later (after a month) or none (no expiry date).
+const dcExpiryKey = expiry => dcBucketOf(expiry) || (expiry ? 'later' : 'none');
+/* Filter (F) on Company Docs, Employee Docs and Other Docs: the Purchase Book Filter popup (#pb-filter) with only
+   Date (the day the document was uploaded: a From / To range, a year or a month) and Expiry (Expired, Expiring in
+   10 days, Expiring in a month, Valid, No expiry). Each tab keeps its own conditions; nothing changes until Apply. */
+const DC_DOC_FILTER = {
+  tabs: ['date', 'expiry'], short: 'Doc', searchHint: 'name', empTheme: true,
+  sub: 'Show the documents by the date they were uploaded and by expiry',
+  details: row => [row.name || row.originalName || '', ''],
+  // A passport / visa date on an employee's record was never uploaded: shown only while no date is set.
+  dateMatch: (row, { from, to }) => (!from && !to) || Boolean(row.createdOn && (!from || row.createdOn >= from) && (!to || row.createdOn <= to)),
+  expiryOf: row => row.expiryKey,
+};
+const dcFilterLists = {};
+const dcFilterButton = kind => (kind === 'employees' ? dcEl('exp-filter') : dcEl(`${kind}-filter`));
+// The list the popup works on, one a tab (kind: company, other or employees); made on first use (pbfEmpty is
+// defined further down the file).
+function dcFilterList(kind) {
+  dcFilterLists[kind] ??= {
+    config: { nouns: kind === 'employees' ? 'Employee Documents' : `${DC_TAB_TITLE[kind]} Documents`, docFilter: DC_DOC_FILTER },
+    many: 'documents', rows: [], shown: [], applied: new Set(), facets: pbfEmpty(), range: { from: '', to: '' },
+    count: n => `${n} document${n === 1 ? '' : 's'}`,
+    $: () => dcFilterButton(kind),
+    render: () => (kind === 'employees' ? renderDcEmployees() : renderDcFiles(kind)),
+  };
+  return dcFilterLists[kind];
+}
+// How many conditions are set (Date, Expiry), for "Filter (2)".
+function dcFilterActive(kind) {
+  const { facets, range } = dcFilterList(kind);
+  return (range.from || range.to ? 1 : 0) + (facets.expiry.size ? 1 : 0);
+}
+function dcFilterPass(kind, row) {
+  const list = dcFilterList(kind);
+  return pbfPass(DC_DOC_FILTER, { ...list.facets, ...list.range }, row);
+}
+function dcSyncFilterButton(kind) {
+  const active = dcFilterActive(kind);
+  dcEl(`${kind === 'employees' ? 'exp' : kind}-filter-label`).textContent = active ? `Filter (${active})` : 'Filter';
+  dcFilterButton(kind).classList.toggle('is-on', active > 0);
+}
+function openDcFilter(kind) {
+  if (kind === 'employees' && docCenter.employee) return;
+  dcFilterList(kind).render();                           // its rows as they are now
+  openPbFilter(dcFilterList(kind));
+}
 function renderDcFiles(kind) {
   const tab = docCenter.files[kind];
+  const list = dcFilterList(kind);
   const search = dcEl(`${kind}-search`).value.trim().toLowerCase();
-  const shown = tab.rows.filter(doc => !search || [doc.name, doc.originalName, doc.remarks, doc.uploadedBy].some(value => String(value || '').toLowerCase().includes(search)));
+  list.rows = tab.rows.map(doc => ({ ...doc, code: String(doc.id), createdOn: String(doc.uploadedAt || '').slice(0, 10), expiryKey: dcExpiryKey(doc.expiryDate) }));
+  const shown = list.rows.filter(doc => dcFilterPass(kind, doc)
+    && (!search || [doc.name, doc.originalName, doc.remarks, doc.uploadedBy].some(value => String(value || '').toLowerCase().includes(search))));
+  list.shown = shown;
+  dcSyncFilterButton(kind);
   const canDelete = canDo(DOC_CENTER_ROUTE, 'delete');
   dcEl(`${kind}-rows`).replaceChildren(...shown.map((doc, index) => dcDocRow(index, doc,
     inline => `${DC_API}?id=${doc.id}${inline ? '&inline=1' : ''}`,
@@ -5196,7 +5335,7 @@ function renderDcFiles(kind) {
   const empty = dcEl(`${kind}-empty`);
   empty.hidden = !tab.loaded || shown.length > 0;
   const none = `No ${DC_FILE_NOUN[kind]} yet.`;
-  empty.textContent = tab.rows.length ? 'No documents match your search.'
+  empty.textContent = tab.rows.length ? 'No documents match the search or the filter.'
     : canDo(DOC_CENTER_ROUTE, 'create') ? `${none} Upload documents stores the first one.` : none;
 }
 /* Store Doc (Upload documents on Company Docs / Other Docs): one document with its name, file, expiry date and remarks. */
@@ -5378,6 +5517,7 @@ function handleDcTableKeys(event, body, above) {
 }
 function handleDocCenterKeys(event) {
   if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  if (byId('pb-filter').open) return handlePbFilterKeys(event);   // Filter (#pb-filter): Date, Expiry
   if (dcEl('store').open) return handleDcStoreKeys(event);
   if (event.ctrlKey || event.altKey || event.metaKey) return false;
   const { key, target } = event;
@@ -5391,7 +5531,13 @@ function handleDocCenterKeys(event) {
     goBack();
     return true;
   }
-  if (docCenter.tab === 'employees' && !docCenter.employee && handleDcCardKeys(event)) return true;
+  const empFiltering = docCenter.tab === 'employees' && !docCenter.employee && dcFilterActive('employees') > 0;
+  if (empFiltering && target === search && key === 'ArrowDown') {   // to the filtered documents
+    const first = dcEl('exp-rows').querySelector('a, button');
+    if (first) { event.preventDefault(); first.focus(); return true; }
+  }
+  if (empFiltering && handleDcTableKeys(event, dcEl('exp-rows'), search)) return true;
+  if (docCenter.tab === 'employees' && !docCenter.employee && !empFiltering && handleDcCardKeys(event)) return true;
   if (docCenter.tab === 'employees' && docCenter.employee && handleDcTableKeys(event, dcEl('employee-rows'), dcEl('employee-back'))) return true;
   if (fileTab) {
     if (handleDcTableKeys(event, dcEl(`${fileTab}-rows`), search)) return true;
@@ -5413,6 +5559,7 @@ function handleDocCenterKeys(event) {
   if (key === '/') { event.preventDefault(); if (docCenter.tab === 'employees' && docCenter.employee) closeDcEmployee(); search.focus(); return true; }
   if (letter === 'a' && docCenter.tab === 'employees' && docCenter.employee && canDo(DOC_CENTER_ROUTE, 'create')) { event.preventDefault(); if (!event.repeat) openDcStore('employee'); return true; }
   if (letter === 'u' && fileTab && canDo(DOC_CENTER_ROUTE, 'create')) { event.preventDefault(); if (!event.repeat) openDcStore(fileTab); return true; }
+  if (letter === 'f' && !(docCenter.tab === 'employees' && docCenter.employee)) { event.preventDefault(); if (!event.repeat) openDcFilter(fileTab || 'employees'); return true; }
   return false;
 }
 
@@ -5603,7 +5750,8 @@ function initDocCenterPage() {
     alwaysReset: true,                     // every visit reads the documents afresh
     isEditing: () => false,
     reset() {
-      Object.assign(docCenter, { employeesLoaded: false, employee: null, docs: [] });
+      Object.assign(docCenter, { employeesLoaded: false, employee: null, docs: [], expiry: null });
+      for (const kind of Object.keys(dcFilterLists)) delete dcFilterLists[kind];   // the filters start empty
       dcEl('emp-search').value = '';
       dcEl('emp-grid').replaceChildren();
       dcEl('emp-empty').hidden = true;
@@ -5621,12 +5769,16 @@ function initDocCenterPage() {
     firstField: () => dcFocusTarget(),
   };
   FORM_KEY_HANDLERS['doc-center'] = handleDocCenterKeys;
+  dcEl('exp-filter').addEventListener('click', () => openDcFilter('employees'));
+  for (const kind of DC_FILE_TABS) dcEl(`${kind}-filter`).addEventListener('click', () => openDcFilter(kind));
+  dcEl('exp-rows').addEventListener('click', event => { const who = event.target.closest('[data-employee]'); if (who) openDcEmployee(who.dataset.employee); });
   for (const button of document.querySelectorAll('#doc-center-page [data-dc-tab]')) {
     button.addEventListener('click', () => { if (docCenter.employee && button.dataset.dcTab === 'employees') closeDcEmployee(); else dcShowTab(button.dataset.dcTab, true); });
   }
   dcEl('emp-search').addEventListener('input', renderDcEmployees);
   dcEl('emp-grid').addEventListener('click', event => { const card = event.target.closest('.dc-card'); if (card) openDcEmployee(card.dataset.id); });
   dcEl('employee-back').addEventListener('click', closeDcEmployee);
+  dcEl('back').addEventListener('click', () => { if (docCenter.tab === 'employees' && docCenter.employee) closeDcEmployee(); else goBack(); });
   for (const kind of DC_FILE_TABS) {
     dcEl(`${kind}-search`).addEventListener('input', () => renderDcFiles(kind));
     dcEl(`${kind}-upload`).addEventListener('click', () => openDcStore(kind));
@@ -5657,9 +5809,11 @@ function initDocCenterPage() {
 
 const LEAVE_ROUTE = 'employee/leave-approval';
 const LV_API = 'api/leave-approvals.php';
-const leaveApproval = { employees: [], loaded: false, employee: null, overview: null, deciding: false, seq: 0, result: 'All', docBucket: null };
+const leaveApproval = { employees: [], loaded: false, employee: null, overview: null, deciding: false, seq: 0, result: 'All', docBucket: null,
+  all: null, allSeq: 0,    // all: the Leave Approvals popup's requests (every one of the employee's), null while it loads
+  acts: null, actsSeq: 0 };   // acts: the Recent Activities popup's (every activity), null while it loads
 // The list's filters: All, or the employees with a Pending / Approved / Rejected request (their count of those).
-const LV_RESULTS = ['All', 'Pending', 'Approved', 'Rejected'];
+const LV_RESULTS = ['All', 'Pending'];   // the chips beside the search
 const lvCountOf = (employee, result) => ({ Pending: employee.pendingCount, Approved: employee.approvedCount, Rejected: employee.rejectedCount }[result] || 0);
 const lvEl = suffix => byId(`lv-${suffix}`);
 
@@ -5728,6 +5882,8 @@ function renderLeaveEmployees() {
     : result !== 'All' && matches.length ? `No employees have ${result.toLowerCase()} leave requests.` : 'No employees match your search.';
 }
 // Where the keys start: the first card, else the search.
+// The header's button: Back (to the page before) on the employees, All employees on one employee's page.
+const lvBackLabel = () => { lvEl('back').querySelector('span').textContent = leaveApproval.employee ? 'All employees' : 'Back'; };
 const lvFocusTarget = () => (leaveApproval.employee ? lvEl('back') : lvEl('grid').querySelector('.dc-card') || lvEl('search'));
 
 function openLeaveEmployee(id) {
@@ -5740,6 +5896,7 @@ function openLeaveEmployee(id) {
   loadLeaveOverview(employee.id);
   lvEl('employees').hidden = true;
   lvEl('employee').hidden = false;
+  lvBackLabel();
   lvEl('back').focus();
 }
 
@@ -5859,7 +6016,7 @@ function lvDocList(items, loading) {
   return list;
 }
 async function decideLeave(id, action) {
-  const request = leaveApproval.overview?.leaves.find(row => String(row.id) === String(id));
+  const request = lvFindLeave(id);
   if (!request || leaveApproval.deciding) return;
   const ok = await confirmAction({
     title: action === 'approve' ? 'Approve leave?' : 'Reject leave?',
@@ -5876,7 +6033,11 @@ async function decideLeave(id, action) {
   } finally {
     leaveApproval.deciding = false;
   }
-  if (leaveApproval.employee) await loadLeaveOverview(leaveApproval.employee.id);
+  if (leaveApproval.employee) await Promise.all([loadLeaveOverview(leaveApproval.employee.id), lvEl('all').open ? loadLeaveAll() : null]);
+  if (lvEl('all').open) {                 // decided in the popup: back to that request there
+    (lvEl('all-list').querySelector(`.lv-leave[data-id="${CSS.escape(String(id))}"]`) || lvEl('all-search')).focus();
+    return;
+  }
   (lvEl('employee-body').querySelector('.lv-btn') || lvEl('back')).focus();
 }
 
@@ -5937,7 +6098,19 @@ function renderLeaveOverview(overview) {
 
   // Leave Approvals
   const leaves = empEl('section', 'lv-card lv-leaves');
-  leaves.append(lvCardHead('Leave Approvals', 'shield', empEl('span', 'lv-tag', 'Recent')));
+  // The title (and View all) opens the Leave Approvals popup: every request, with a search and a date.
+  const more = empEl('button', 'lv-card-more', 'View all');
+  more.type = 'button';
+  more.dataset.lvAll = 'open';
+  const leavesHead = lvCardHead('Leave Approvals', 'shield', more);
+  const titleButton = empEl('button', 'lv-card-title-btn');
+  titleButton.type = 'button';
+  titleButton.dataset.lvAll = 'open';
+  titleButton.title = 'Search all leave approvals';
+  const leavesTitle = leavesHead.querySelector('.lv-card-title');
+  leavesTitle.replaceWith(titleButton);
+  titleButton.append(leavesTitle);
+  leaves.append(leavesHead);
   const leaveRows = overview?.leaves || [];
   if (!leaveRows.length) leaves.append(empEl('div', 'lv-empty', overview ? 'No leave requests yet.' : 'Loading…'));
   else {
@@ -5964,7 +6137,19 @@ function renderLeaveOverview(overview) {
 
   // Recent Activities
   const activities = empEl('section', 'lv-card lv-activities');
-  activities.append(lvCardHead('Recent Activities', 'history'));
+  // The title (and View all) opens the Recent Activities popup: every activity, with a search.
+  const actsMore = empEl('button', 'lv-card-more', 'View all');
+  actsMore.type = 'button';
+  actsMore.dataset.lvActs = 'open';
+  const actsHead = lvCardHead('Recent Activities', 'history', actsMore);
+  const actsTitleButton = empEl('button', 'lv-card-title-btn');
+  actsTitleButton.type = 'button';
+  actsTitleButton.dataset.lvActs = 'open';
+  actsTitleButton.title = 'Search all activities';
+  const actsTitle = actsHead.querySelector('.lv-card-title');
+  actsTitle.replaceWith(actsTitleButton);
+  actsTitleButton.append(actsTitle);
+  activities.append(actsHead);
   const activityRows = overview?.activities || [];
   if (!activityRows.length) activities.append(empEl('div', 'lv-empty', overview ? 'No activity yet.' : 'Loading…'));
   else {
@@ -5978,11 +6163,218 @@ function renderLeaveOverview(overview) {
   lvEl('employee-body').replaceChildren(grid);
 }
 
+/* The Leave Approvals popup (#lv-all): every request of the employee (GET ?employeeId=N&leaves=1, newest first), the
+   search (type, reason, status, who decided, code, month) and Filter (Date, Pending, Approved, Rejected), as Leave
+   Request's.
+   A request opens its details; Approve / Reject as on the card. Keys: ↓ from the search / date into the list, ↑ ↓
+   between the requests, Enter opens one, Esc closes. */
+const lvFindLeave = id => [...(leaveApproval.all || []), ...(leaveApproval.overview?.leaves || [])].find(row => String(row.id) === String(id));
+async function loadLeaveAll() {
+  const id = leaveApproval.employee?.id;
+  if (!id) return;
+  const seq = ++leaveApproval.allSeq;
+  try {
+    const rows = await apiRequest(`${LV_API}?employeeId=${encodeURIComponent(id)}&leaves=1`);
+    if (seq !== leaveApproval.allSeq || String(leaveApproval.employee?.id) !== String(id)) return;
+    leaveApproval.all = rows;
+  } catch (error) {
+    if (seq !== leaveApproval.allSeq) return;
+    showToast('The leave approvals could not be loaded', error.message, true);
+    leaveApproval.all = leaveApproval.overview?.leaves || [];
+  }
+  if (lvEl('all').open) renderLeaveAll();
+}
+function lvLeaveText(r) {
+  return [r.code, r.leaveType, `${r.leaveType} leave`, r.status, r.statusText, r.reason, r.dayPortion, leaveMonthsText(r), r.decidedBy, r.decisionNote,
+    ...(r.approvals || []).flatMap(step => [step.by, step.note])].filter(Boolean).join(' ').toLowerCase();
+}
+// Filter: the Filter popup (#pb-filter), as Leave Request's: Date (the leave falls on a day From – To, or a year /
+// month), Pending, Approved, Rejected (tick the requests to show; none ticked: all). lvAllList is the list it works on.
+const LV_ALL_FILTER = {
+  tabs: ['date', 'pending', 'approved', 'rejected'],
+  short: 'LV', searchHint: 'leave type, reason or month', empTheme: true,
+  details: r => [`${lrTypeLabel(r.leaveType)} · ${lrDays(r)}`,
+    `${r.fromDate === r.toDate ? lrDate(r.fromDate) : `${lrDate(r.fromDate)} – ${lrDate(r.toDate)}`} · ${r.statusText || r.status}`],
+  searchText: r => lvLeaveText(r),
+  dateMatch: (r, { from, to }) => (!from || r.toDate >= from) && (!to || r.fromDate <= to),
+};
+const lvAllList = {
+  config: { nouns: 'Leave Approvals', docFilter: LV_ALL_FILTER },
+  many: 'leave requests',
+  rows: [], shown: [], applied: new Set(), facets: null, range: { from: '', to: '' },   // facets: set by lvAllFilterReset
+  count: n => `${n} leave request${n === 1 ? '' : 's'}`,
+  $: name => lvEl(`all-${name}`),
+  render: () => renderLeaveAll(),
+};
+function lvAllFilterReset() {
+  Object.assign(lvAllList, { rows: [], shown: [], applied: new Set(), facets: pbfEmpty(), range: { from: '', to: '' } });
+}
+function openLeaveAllFilter() {
+  if (!lvEl('all').open || !leaveApproval.all) return;
+  openPbFilter(lvAllList);
+}
+function renderLeaveAll() {
+  if (!lvAllList.facets) lvAllFilterReset();
+  const { applied, range } = lvAllList;
+  const active = (applied.size ? 1 : 0) + (range.from || range.to ? 1 : 0);
+  lvEl('all-filter-label').textContent = active ? `Filter (${active})` : 'Filter';
+  lvEl('all-filter').classList.toggle('is-on', active > 0);
+  const list = lvEl('all-list');
+  const rows = leaveApproval.all;
+  if (!rows) {
+    lvAllList.rows = lvAllList.shown = [];
+    lvEl('all-count').textContent = '';
+    list.replaceChildren(empEl('li', 'lv-empty', 'Loading…'));
+    return;
+  }
+  // The popup's rows: the requests, dated by the leave's first day (its Date column and years).
+  lvAllList.rows = rows.map(r => ({ ...r, createdOn: r.fromDate }));
+  const facets = { ...lvAllList.facets, ...range };
+  const words = lvEl('all-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = rows.filter(r => (!applied.size || applied.has(r.code)) && pbfPass(LV_ALL_FILTER, facets, r)
+    && (!words.length || (text => words.every(word => text.includes(word)))(lvLeaveText(r))));
+  lvAllList.shown = shown;
+  const noun = `request${rows.length === 1 ? '' : 's'}`;
+  lvEl('all-count').textContent = words.length || active ? `${shown.length} of ${rows.length} ${noun}` : `${rows.length} ${noun}`;
+  if (!shown.length) {
+    list.replaceChildren(empEl('li', 'lv-empty', !rows.length ? 'No leave requests.' : 'No leave request matches the search or the filter.'));
+  } else list.replaceChildren(...shown.map(lvLeaveRow));
+}
+function openLeaveAll() {
+  if (!leaveApproval.employee) return;
+  const employee = leaveApproval.overview?.employee || leaveApproval.employee;
+  lvEl('all-who').textContent = `${employee.name}${employee.code ? ` • ${employee.code}` : ''}`;
+  lvEl('all-search').value = '';
+  leaveApproval.all = null;
+  lvAllFilterReset();
+  renderLeaveAll();
+  document.documentElement.classList.add('has-modal');
+  lvEl('all').showModal();
+  lvEl('all-search').focus();
+  loadLeaveAll();
+}
+function closeLeaveAll(focus = true) {
+  const dialog = lvEl('all');
+  if (!dialog.open) return;
+  dialog.close();
+  if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
+  if (focus) lvEl('employee-body').querySelector('.lv-card-title-btn')?.focus();
+}
+/* The Recent Activities popup (#lv-acts): every activity of the employee's leave (GET ?employeeId=N&activities=1,
+   newest first) and the search (every word: what happened, leave type, who, code, the day or month it happened).
+   Keys: Esc clears the search, then closes. */
+async function loadLeaveActs() {
+  const id = leaveApproval.employee?.id;
+  if (!id) return;
+  const seq = ++leaveApproval.actsSeq;
+  try {
+    const rows = await apiRequest(`${LV_API}?employeeId=${encodeURIComponent(id)}&activities=1`);
+    if (seq !== leaveApproval.actsSeq || String(leaveApproval.employee?.id) !== String(id)) return;
+    leaveApproval.acts = rows;
+  } catch (error) {
+    if (seq !== leaveApproval.actsSeq) return;
+    showToast('The activities could not be loaded', error.message, true);
+    leaveApproval.acts = leaveApproval.overview?.activities || [];
+  }
+  if (lvEl('acts').open) renderLeaveActs();
+}
+function lvActText(a) {
+  const day = String(a.at || '').slice(0, 10);
+  const at = day ? new Date(`${day}T00:00:00`) : null;
+  const dates = at && !Number.isNaN(at.getTime()) ? [day, day.split('-').reverse().join('/'),
+    at.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+    at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), leaveMonthsText({ fromDate: day, toDate: day })] : [];
+  return [a.text, a.kind, a.by, a.code, a.leaveType, ...dates].filter(Boolean).join(' ').toLowerCase();
+}
+function renderLeaveActs() {
+  const list = lvEl('acts-list');
+  const rows = leaveApproval.acts;
+  if (!rows) {
+    lvEl('acts-count').textContent = '';
+    list.replaceChildren(empEl('li', 'lv-empty', 'Loading…'));
+    return;
+  }
+  const words = lvEl('acts-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = words.length ? rows.filter(a => (text => words.every(word => text.includes(word)))(lvActText(a))) : rows;
+  const noun = `activit${rows.length === 1 ? 'y' : 'ies'}`;
+  lvEl('acts-count').textContent = words.length ? `${shown.length} of ${rows.length} ${noun}` : `${rows.length} ${noun}`;
+  if (!shown.length) list.replaceChildren(empEl('li', 'lv-empty', rows.length ? 'No activity matches the search.' : 'No activity yet.'));
+  else list.replaceChildren(...shown.map(lvActivityRow));
+}
+function openLeaveActs() {
+  if (!leaveApproval.employee) return;
+  const employee = leaveApproval.overview?.employee || leaveApproval.employee;
+  lvEl('acts-who').textContent = `${employee.name}${employee.code ? ` • ${employee.code}` : ''}`;
+  lvEl('acts-search').value = '';
+  leaveApproval.acts = null;
+  renderLeaveActs();
+  document.documentElement.classList.add('has-modal');
+  lvEl('acts').showModal();
+  lvEl('acts-search').focus();
+  loadLeaveActs();
+}
+function closeLeaveActs(focus = true) {
+  const dialog = lvEl('acts');
+  if (!dialog.open) return;
+  dialog.close();
+  if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
+  if (focus) lvEl('employee-body').querySelector('[data-lv-acts="open"].lv-card-title-btn')?.focus();
+}
+function handleLeaveActsKeys(event) {
+  if (event.key !== 'Escape') return false;
+  event.preventDefault();
+  if (event.repeat) return true;
+  const search = lvEl('acts-search');
+  if (event.target === search && search.value) { search.value = ''; renderLeaveActs(); return true; }
+  closeLeaveActs();
+  return true;
+}
+function handleLeaveAllKeys(event) {
+  const { key, target } = event;
+  if (key === 'Escape') {
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (target === lvEl('all-search') && target.value) { target.value = ''; renderLeaveAll(); return true; }
+    closeLeaveAll();
+    return true;
+  }
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  if (key === 'Enter' && target === lvEl('all-filter')) return false;
+  // F: Filter (not while typing in the search); ↓ from the search into the list, ↑ from the first request back.
+  if (!event.shiftKey && key.toLowerCase() === 'f' && !isTextEntry(target)) { event.preventDefault(); if (!event.repeat) openLeaveAllFilter(); return true; }
+  const rows = [...lvEl('all-list').querySelectorAll('.lv-leave')];
+  const item = target.closest?.('.lv-leave');
+  if (item && target === item) {
+    if (key === 'Enter' || key === ' ') { event.preventDefault(); if (!event.repeat) lvOpenLeave(item.dataset.id); return true; }
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      event.preventDefault();
+      const at = rows.indexOf(item) + (key === 'ArrowDown' ? 1 : -1);
+      (at < 0 ? lvEl('all-search') : rows[Math.min(at, rows.length - 1)]).focus();
+      return true;
+    }
+    return false;
+  }
+  if (key === 'ArrowDown' && target === lvEl('all-search') && rows.length) {
+    event.preventDefault();
+    rows[0].focus();
+    return true;
+  }
+  return false;
+}
+// A request's details (from the card or the popup).
+function lvOpenLeave(id) {
+  const r = lvFindLeave(id);
+  if (r) showLeaveDetails(r, 'lv');
+}
+
 function closeLeaveEmployee() {
+  closeLeaveAll(false);
+  closeLeaveActs(false);
   const id = leaveApproval.employee?.id;
   leaveApproval.employee = null;
   lvEl('employee').hidden = true;
   lvEl('employees').hidden = false;
+  lvBackLabel();
   (lvEl('grid').querySelector(`.dc-card[data-id="${CSS.escape(String(id))}"]`) || lvFocusTarget()).focus();
 }
 
@@ -6022,9 +6414,12 @@ function handleLeaveKeys(event) {
     if (!event.repeat) closeLeaveRequestDetails();
     return true;
   }
+  if (byId('pb-filter').open) return handlePbFilterKeys(event);   // the Leave Approvals popup's Filter
+  if (lvEl('all').open) return handleLeaveAllKeys(event);
+  if (lvEl('acts').open) return handleLeaveActsKeys(event);
   if (event.ctrlKey || event.altKey || event.metaKey) return false;
   const { key, target } = event;
-  // The All / Pending / Approved / Rejected chips: ←/→ switch, ↓ to the cards, ↑ to the search.
+  // The All / Pending chips: ←/→ switch, ↓ to the cards, ↑ to the search.
   if (target.classList?.contains('lr-chip') && target.closest('#lv-filter') && ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(key)) {
     event.preventDefault();
     if (key === 'ArrowDown') (lvEl('grid').querySelector('.dc-card') || target).focus();
@@ -6056,12 +6451,15 @@ function initLeavePage() {
     alwaysReset: true,                     // every visit reads the employees afresh
     isEditing: () => false,
     reset() {
-      Object.assign(leaveApproval, { loaded: false, employee: null, result: 'All' });
+      closeLeaveAll(false);
+  closeLeaveActs(false);
+      Object.assign(leaveApproval, { loaded: false, employee: null, result: 'All', all: null });
       lvEl('search').value = '';
       lvEl('grid').replaceChildren();
       lvEl('empty').hidden = true;
       lvEl('employee').hidden = true;
       lvEl('employees').hidden = false;
+      lvBackLabel();
       renderLeaveEmployees();
       loadLeaveEmployees();
     },
@@ -6071,14 +6469,13 @@ function initLeavePage() {
   lvEl('search').addEventListener('input', renderLeaveEmployees);
   lvEl('filter').addEventListener('click', event => { const chip = event.target.closest('.lr-chip'); if (chip) setLeaveApprovalFilter(chip.dataset.result); });
   lvEl('grid').addEventListener('click', event => { const card = event.target.closest('.dc-card'); if (card) openLeaveEmployee(card.dataset.id); });
-  lvEl('back').addEventListener('click', closeLeaveEmployee);
+  lvEl('back').addEventListener('click', () => { if (leaveApproval.employee) closeLeaveEmployee(); else goBack(); });
   // A request on the employee's page: Approve / Reject, or a click (Enter) anywhere else on it opens its details (who
   // approved or rejected it at each step).
-  const lvOpen = item => {
-    const r = leaveApproval.overview?.leaves.find(row => String(row.id) === String(item.dataset.id));
-    if (r) showLeaveDetails(r, 'lv');
-  };
+  const lvOpen = item => lvOpenLeave(item.dataset.id);
   lvEl('employee-body').addEventListener('click', event => {
+    if (event.target.closest('[data-lv-all="open"]')) { openLeaveAll(); return; }
+    if (event.target.closest('[data-lv-acts="open"]')) { openLeaveActs(); return; }
     const button = event.target.closest('[data-decide]');
     const item = event.target.closest('.lv-leave');
     const bucket = event.target.closest('[data-doc-bucket]');
@@ -6093,6 +6490,25 @@ function initLeavePage() {
     const item = event.target.closest?.('.lv-leave');
     if (item && event.target === item && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); lvOpen(item); }
   });
+  // The Leave Approvals popup.
+  const all = lvEl('all');
+  all.addEventListener('cancel', event => { event.preventDefault(); closeLeaveAll(); });
+  all.addEventListener('click', event => {
+    if (event.target === all || event.target.closest('[data-lv-all="close"]')) { closeLeaveAll(); return; }
+    const button = event.target.closest('[data-decide]');
+    const item = event.target.closest('.lv-leave');
+    if (button && item) decideLeave(item.dataset.id, button.dataset.decide);
+    else if (item) lvOpen(item);
+  });
+  lvEl('all-search').addEventListener('input', renderLeaveAll);
+  lvEl('all-filter').addEventListener('click', openLeaveAllFilter);
+  // The Recent Activities popup.
+  const acts = lvEl('acts');
+  acts.addEventListener('cancel', event => { event.preventDefault(); closeLeaveActs(); });
+  acts.addEventListener('click', event => {
+    if (event.target === acts || event.target.closest('[data-lv-acts="close"]')) closeLeaveActs();
+  });
+  lvEl('acts-search').addEventListener('input', renderLeaveActs);
 }
 
 /* ---------- Leave Request  (#/employee/leave-request · Employee Management › Leave Request) ----------
@@ -6103,6 +6519,7 @@ function initLeavePage() {
    and
    Create a Request (Leave Category; Leave Duration: Single Day with a Date and Day Portion, or Multiple Days From – To;
    Reason / Remarks). Every login linked to an employee has it, staff included.
+   My Requests has a search (/) and Filter (F: Date, Pending, Approved, Rejected); the step tabs are not shown (lrTabShown).
    Keys, the lists: N or Shift+N creates; M My Requests, G Manager, H HR, A Admin Approval; arrows move between cards, Enter opens
    one, Esc goes back. The form: Enter moves to the next
    field (submits from the last), ← → switch Single Day / Multiple Days, Ctrl+S or Shift+Enter submits, Esc back to the list. */
@@ -6131,7 +6548,9 @@ const LR_STAGES = [
 // approval, HR's or an admin's: both tabs show.
 const LR_OWN_ROUTE = { staff: ['manager', 'hr'], accounts: ['manager', 'hr'], manager: ['hr', 'admin'], hr: ['admin'] };
 const lrOwnTabs = () => LR_OWN_ROUTE[userAccess.role] || LR_OWN_ROUTE.staff;
-const lrTabShown = tab => tab === 'mine' || lrOwnTabs().includes(tab);
+// Only My Requests: each card already shows its approval steps (Manager, HR, Admin), so the step tabs (Manager / HR /
+// Admin Approval) are not shown. Their code stays: `tab === 'mine' || lrOwnTabs().includes(tab)` brings them back.
+const lrTabShown = tab => tab === 'mine';
 const lrStage = tab => LR_STAGES.find(entry => entry.tab === tab) || null;
 const lrEl = suffix => byId(`lr-${suffix}`);
 // The server's field → the form's field (its error shows under it).
@@ -6234,11 +6653,73 @@ function lrCard(r, approval = false) {
   card.append(foot);
   return card;
 }
+// My Requests: the search (every word: code, leave type, status, reason, dates, months, who decided) and Filter: the
+// Purchase Book Filter popup (#pb-filter) with Date (the leave falls on a day From – To, or a year / month) and Pending,
+// Approved, Rejected (tick the requests to show; none ticked: all). lrFilterList is the list the popup works on.
+// The months a leave falls in, for the searches: "december dec 2026 12/2026 2026-12" for each month from fromDate to
+// toDate, so "December", "Dec", "dec 2026" or "12/2026" finds it.
+function leaveMonthsText(r) {
+  const [fy, fm] = String(r.fromDate || '').split('-').map(Number);
+  const [ty, tm] = String(r.toDate || r.fromDate || '').split('-').map(Number);
+  if (!fy || !fm) return '';
+  const out = [];
+  for (let y = fy, m = fm, n = 0; (y < ty || (y === ty && m <= tm)) && n < 24; n++) {
+    const at = new Date(y, m - 1, 1);
+    const mm = String(m).padStart(2, '0');
+    out.push(at.toLocaleDateString('en-GB', { month: 'long' }), at.toLocaleDateString('en-GB', { month: 'short' }), String(y), `${mm}/${y}`, `${y}-${mm}`);
+    if (++m > 12) { m = 1; y++; }
+  }
+  return out.join(' ');
+}
+function lrSearchText(r) {
+  return [r.code, lrTypeLabel(r.leaveType), r.leaveType, r.status, lrStatusText(r), r.reason, r.dayPortion,
+    lrDate(r.fromDate), lrDate(r.toDate), lrDate(r.appliedAt), r.fromDate, r.toDate, leaveMonthsText(r), r.decidedBy, r.decisionNote,
+    ...(r.approvals || []).flatMap(step => [step.by, step.note])].filter(Boolean).join(' ').toLowerCase();
+}
+const LR_DOC_FILTER = {
+  tabs: ['date', 'pending', 'approved', 'rejected'],
+  short: 'LV', searchHint: 'leave type, reason or date', empTheme: true,
+  details: r => [`${lrTypeLabel(r.leaveType)} · ${lrDays(r)}`,
+    `${r.fromDate === r.toDate ? lrDate(r.fromDate) : `${lrDate(r.fromDate)} – ${lrDate(r.toDate)}`} · ${lrStatusText(r)}`],
+  searchText: r => lrSearchText(r),
+  // Date: the leave falls on any day From – To (either may be blank).
+  dateMatch: (r, { from, to }) => (!from || r.toDate >= from) && (!to || r.fromDate <= to),
+};
+const lrFilterList = {
+  config: { nouns: 'Leave Requests', docFilter: LR_DOC_FILTER },
+  many: 'leave requests',
+  // facets: set by lrFilterReset (pbfEmpty is defined further down the file, after this runs).
+  rows: [], shown: [], applied: new Set(), facets: null, range: { from: '', to: '' },
+  count: n => `${n} leave request${n === 1 ? '' : 's'}`,
+  $: name => lrEl(name),
+  render: () => renderLeaveRequests(),
+};
+function lrFilterReset() {
+  Object.assign(lrFilterList, { rows: [], shown: [], applied: new Set(), facets: pbfEmpty(), range: { from: '', to: '' } });
+}
+function openLeaveRequestFilter() {
+  if (!leaveRequest.data || leaveRequest.view !== 'list') return;
+  openPbFilter(lrFilterList);
+}
 function renderLeaveRequests() {
   const data = leaveRequest.data;
   const leaves = data?.leaves || [];
-  lrEl('cards').replaceChildren(...leaves.map(r => lrCard(r)));
-  lrEl('empty').hidden = !data || leaves.length > 0;
+  // The popup's rows: the requests, dated by the leave's first day (its Date column and years).
+  lrFilterList.rows = leaves.map(r => ({ ...r, createdOn: r.fromDate }));
+  if (!lrFilterList.facets) lrFilterReset();
+  const { applied, range } = lrFilterList;
+  const facets = { ...lrFilterList.facets, ...range };
+  const words = lrEl('search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = leaves.filter(r => (!applied.size || applied.has(r.code)) && pbfPass(LR_DOC_FILTER, facets, r)
+    && (!words.length || (text => words.every(word => text.includes(word)))(lrSearchText(r))));
+  lrFilterList.shown = shown;
+  const active = (applied.size ? 1 : 0) + (range.from || range.to ? 1 : 0);
+  lrEl('filter-label').textContent = active ? `Filter (${active})` : 'Filter';
+  lrEl('filter').classList.toggle('is-on', active > 0);
+  lrEl('cards').replaceChildren(...shown.map(r => lrCard(r)));
+  lrEl('empty').textContent = !leaves.length ? 'You have not applied for leave yet. Create a Request applies for leave.'
+    : 'No leave request matches the search or the filter.';
+  lrEl('empty').hidden = !data || shown.length > 0;
   showLeaveRequestView();
 }
 // One step's rows for Pending / Approved / Rejected. An approver: everyone's (the server's inbox and decisions). Anyone
@@ -6314,20 +6795,28 @@ function setLeaveApprovalResult(result, focus = true) {
   renderLeaveApprovals();
   if (focus) lrEl('approval-filter').querySelector(`[data-result="${result}"]`).focus();
 }
-// Which view shows: the form, else the tab's list. The header's Create a Request hides on the form (as the design).
+// Which view shows: the tab's list, and over it the Create a Request popup (#lr-form-view) while view is 'form'.
 function showLeaveRequestView() {
   const approval = Boolean(lrStage(leaveRequest.tab));
   // The login has no employee of its own: My Requests says so (the approval tabs work as usual).
   lrEl('unlinked').hidden = !leaveRequest.unlinked || approval;
   if (leaveRequest.unlinked && !approval) {
-    lrEl('list-view').hidden = lrEl('form-view').hidden = lrEl('approval-view').hidden = true;
+    lrEl('list-view').hidden = lrEl('approval-view').hidden = true;
   } else {
-    const form = leaveRequest.view === 'form';
-    lrEl('form-view').hidden = !form;
-    lrEl('list-view').hidden = form || approval;
-    lrEl('approval-view').hidden = form || !approval;
+    lrEl('list-view').hidden = approval;
+    lrEl('approval-view').hidden = !approval;
   }
-  lrEl('head-create').hidden = leaveRequest.view === 'form' || leaveRequest.unlinked;
+  const dialog = lrEl('form-view');
+  const form = leaveRequest.view === 'form' && !leaveRequest.unlinked;
+  if (form && !dialog.open) {
+    document.documentElement.classList.add('has-modal');
+    dialog.showModal();
+  } else if (!form && dialog.open) {
+    dialog.close();
+    if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
+  }
+  lrEl('head-create').hidden = leaveRequest.unlinked;
+  lrEl('search-wrap').hidden = leaveRequest.unlinked || approval;
   for (const tab of document.querySelectorAll('#leave-request-page .lr-tab')) {
     tab.hidden = !lrTabShown(tab.dataset.tab);
     const on = leaveRequest.view === 'form' ? tab.dataset.tab === 'mine' : tab.dataset.tab === leaveRequest.tab;
@@ -6427,10 +6916,11 @@ function openLeaveRequestForm() {
   lrEl('type').focus();
 }
 function closeLeaveRequestForm() {
+  if (leaveRequest.view !== 'form') return;
   leaveRequest.view = 'list';
   leaveRequest.tab = 'mine';
   showLeaveRequestView();
-  lrFocusTarget().focus();
+  lrEl('head-create').focus();   // back to the button that opened it
 }
 async function submitLeaveRequest() {
   if (leaveRequest.saving) return;
@@ -6508,11 +6998,12 @@ function closeLeaveRequestDetails() {
   const dialog = lrEl('details');
   if (!dialog.open) return;
   dialog.close();
-  if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
+  if (!byId('quick-menu').open && !lvEl('all').open) document.documentElement.classList.remove('has-modal');
   const id = leaveRequest.details?.id;
   leaveRequest.details = null;
-  if (leaveRequest.detailsFrom === 'lv') {   // back to the request on Leave Approval
-    lvEl('employee-body').querySelector(`.lv-leave[data-id="${CSS.escape(String(id))}"]`)?.focus();
+  if (leaveRequest.detailsFrom === 'lv') {   // back to the request on Leave Approval (in the popup when it is open)
+    const from = lvEl('all').open ? lvEl('all-list') : lvEl('employee-body');
+    from.querySelector(`.lv-leave[data-id="${CSS.escape(String(id))}"]`)?.focus();
     return;
   }
   (lrCardsEl().querySelector(`.lr-card[data-id="${CSS.escape(String(id))}"]`) || lrFocusTarget()).focus();
@@ -6577,13 +7068,14 @@ function handleLeaveRequestCardKeys(event) {
   if (key === 'ArrowRight') go(index + 1);
   else if (key === 'ArrowLeft') go(index - 1);
   else if (key === 'ArrowDown') go(index + columns < cards.length ? index + columns : index);
-  else if (key === 'ArrowUp') { if (index - columns >= 0) go(index - columns); else (lrStage(leaveRequest.tab) ? lrEl('approval-filter').querySelector('[aria-selected="true"]') : lrEl('head-create')).focus(); }
+  else if (key === 'ArrowUp') { if (index - columns >= 0) go(index - columns); else (lrStage(leaveRequest.tab) ? lrEl('approval-filter').querySelector('[aria-selected="true"]') : lrEl('search')).focus(); }
   else if (key === 'Home') go(0);
   else go(cards.length - 1);
   return true;
 }
 function handleLeaveRequestKeys(event) {
   if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  if (byId('pb-filter').open) return handlePbFilterKeys(event);   // Filter (#pb-filter)
   const { key, target } = event;
   if (lrEl('details').open) {
     if (key !== 'Escape') return false;
@@ -6603,6 +7095,7 @@ function handleLeaveRequestKeys(event) {
   if (key === 'Escape') {
     event.preventDefault();
     if (event.repeat) return true;
+    if (!form && target === lrEl('search') && target.value) { target.value = ''; renderLeaveRequests(); return true; }
     if (form) closeLeaveRequestForm(); else goBack();
     return true;
   }
@@ -6628,6 +7121,11 @@ function handleLeaveRequestKeys(event) {
     }
     return false;
   }
+  // The search, beside Filter (Esc empties it, above): ↓ to the cards.
+  if (target === lrEl('search') && key === 'ArrowDown') {
+    const card = lrEl('cards').querySelector('.lr-card');
+    if (card) { event.preventDefault(); card.focus(); return true; }
+  }
   // The Pending / Approved / Rejected chips: ←/→ move between them, ↓ to the cards.
   if (target.classList?.contains('lr-chip') && ['ArrowLeft', 'ArrowRight', 'ArrowDown'].includes(key)) {
     event.preventDefault();
@@ -6652,6 +7150,8 @@ function handleLeaveRequestKeys(event) {
   // N: Create a Request; M: My Requests; G: Manager Approval; H: HR Approval; A: Admin Approval.
   const letter = key.toLowerCase();
   if (letter === 'n') { event.preventDefault(); if (!event.repeat) openLeaveRequestForm(); return true; }
+  if (key === '/' && leaveRequest.view === 'list' && !lrEl('search-wrap').hidden) { event.preventDefault(); lrEl('search').focus(); return true; }
+  if (letter === 'f' && leaveRequest.view === 'list' && leaveRequest.data) { event.preventDefault(); if (!event.repeat) openLeaveRequestFilter(); return true; }
   const tab = { m: 'mine', g: 'manager', h: 'hr', a: 'admin' }[letter];
   if (tab) { event.preventDefault(); if (!event.repeat) setLeaveRequestTab(tab); return true; }
   return false;
@@ -6664,6 +7164,8 @@ function initLeaveRequestPage() {
     isEditing: () => false,
     reset() {
       Object.assign(leaveRequest, { data: null, approvals: {}, decided: {}, result: {}, shown: [], view: 'list', tab: 'mine', details: null, unlinked: false });
+      lrFilterReset();
+      lrEl('search').value = '';
       lrEl('unlinked').hidden = true;
       lrEl('cards').replaceChildren();
       lrEl('approval-cards').replaceChildren();
@@ -6677,7 +7179,12 @@ function initLeaveRequestPage() {
   };
   FORM_KEY_HANDLERS['leave-request'] = handleLeaveRequestKeys;
   lrEl('head-create').addEventListener('click', openLeaveRequestForm);
+  lrEl('head-back').addEventListener('click', goBack);
+  lrEl('form-view').addEventListener('cancel', event => { event.preventDefault(); closeLeaveRequestForm(); });
+  lrEl('form-view').addEventListener('click', event => { if (event.target === lrEl('form-view')) closeLeaveRequestForm(); });
   for (const tab of document.querySelectorAll('#leave-request-page .lr-tab')) tab.addEventListener('click', () => setLeaveRequestTab(tab.dataset.tab));
+  lrEl('search').addEventListener('input', renderLeaveRequests);
+  lrEl('filter').addEventListener('click', openLeaveRequestFilter);
   lrEl('approval-filter').addEventListener('click', event => { const chip = event.target.closest('.lr-chip'); if (chip) setLeaveApprovalResult(chip.dataset.result); });
   lrEl('approval-cards').addEventListener('click', event => {
     const decide = event.target.closest('[data-decide]');
@@ -10616,6 +11123,7 @@ function initMasterFilter() {
      Value, Disc %, Qty   = < > each keep their own number (the box shows the one picked): = 20 with < 20 is ≤ 20,
                > 20 with < 30 a range. Grand Total in OMR, the whole discount as a % of the gross, total quantity
      Employee  who raised the document (Requested By / Created By)
+     Expiry    the Document Storage Center's: Expired, Expiring in 10 days / a month, Valid, No expiry (ticked: shown)
    The conditions add up, and nothing changes on the list until Apply Filters.
    Keys: ↑/↓ on the rail change the filter and → goes into it; in a list ↑/↓ walk search → Select All → rows,
    Space or Enter ticks, ← goes back to the rail, typing goes to the search; Ctrl+Enter applies, Esc closes. */
@@ -10629,7 +11137,14 @@ const PBF_TABS = {
   qty: { label: 'Qty', icon: '<path d="m21 8-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>' },
   party: { label: 'Supplier', icon: '<path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-6h6v6"/><path d="M3 21h18"/>' },
   emp: { label: 'Employee', icon: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>' },
+  // Expiry (Document Storage Center): tick the expiry windows to show (spec.expiryOf gives a row's window).
+  expiry: { label: 'Expiry', icon: '<path d="M5 22h14M5 2h14M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2"/>' },
+  // Status tabs (Leave Request): the documents of that status, searched and ticked as on All.
+  pending: { label: 'Pending', status: 'Pending', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' },
+  approved: { label: 'Approved', status: 'Approved', icon: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>' },
+  rejected: { label: 'Rejected', status: 'Rejected', icon: '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>' },
 };
+const pbfStatusOf = tab => PBF_TABS[tab]?.status || null;
 const PBF_SVG = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const PBF_NUM = {
   value: { unit: 'OMR', placeholder: 'e.g. 10000', name: 'value', of: row => pbNum(row.grandTotal), text: row => `${pbMoney(pbNum(row.grandTotal))} ${BASE_CURRENCY}` },
@@ -10637,12 +11152,20 @@ const PBF_NUM = {
   qty: { unit: '#', placeholder: 'e.g. 100', name: 'quantity', of: row => pbNum(row.totalQty),
     text: row => `${row.totalQty || 0} ${pbNum(row.totalQty) === 1 ? 'unit' : 'units'}` },
 };
+// The Expiry filter's windows: key, the code column, label and what it covers (as dcBucketOf and the server).
+const PBF_EXPIRY = [
+  ['expired', '< TODAY', 'Expired', 'The expiry date has passed'],
+  ['tenDays', '0–10 DAYS', 'Expiring in 10 days', 'Expires today or within the next 10 days'],
+  ['month', '≤ 1 MONTH', 'Expiring in a month', 'Expires after the next 10 days, within a month'],
+  ['later', '> 1 MONTH', 'Valid', 'Expires more than a month from today'],
+  ['none', '—', 'No expiry', 'No expiry date set'],
+];
 const PBF_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // A list's conditions (list.facets); from / to are also the list's date range (list.range).
-const pbfEmpty = () => ({ from: '', to: '', year: null, month: null, vat: '', emps: new Set(), parties: new Set(), countries: new Set(),
+const pbfEmpty = () => ({ from: '', to: '', year: null, month: null, vat: '', emps: new Set(), parties: new Set(), countries: new Set(), expiry: new Set(),
   num: { value: pbfNumEmpty(), disc: pbfNumEmpty(), qty: pbfNumEmpty() } });
-const pbfClone = f => ({ ...f, emps: new Set(f.emps), parties: new Set(f.parties || []), countries: new Set(f.countries || []),
+const pbfClone = f => ({ ...f, emps: new Set(f.emps), parties: new Set(f.parties || []), countries: new Set(f.countries || []), expiry: new Set(f.expiry || []),
   num: Object.fromEntries(Object.entries(f.num).map(([key, c]) => [key, { ...c }])) });
 // A number filter: the number typed for = (eq), < (lt) and > (gt); '' = not used.
 // Matches: equal to eq, or inside the < / > bounds; so = 20 with < 20 is ≤ 20, and > 20 with < 30 is a range.
@@ -10739,7 +11262,7 @@ const pbfPeopleOf = (spec, row) => {
 
 // Whether a document meets the conditions; skip leaves one out (a filter's own counts ignore its own choice).
 function pbfPass(spec, f, row, skip) {
-  if (skip !== 'date' && !inDateRange(row, f)) return false;
+  if (skip !== 'date' && !(spec.dateMatch ? spec.dateMatch(row, f) : inDateRange(row, f))) return false;
   if (skip !== 'vat' && f.vat && pbfVatOf(row) !== f.vat) return false;
   for (const [key, c] of Object.entries(f.num)) if (pbfNumOn(c) && !pbfNumMatch(c, PBF_NUM[key].of(row))) return false;
   if (skip !== 'emp' && f.emps.size && !f.emps.has(pbfEmpKey(row[spec.employee.key]))) return false;
@@ -10747,6 +11270,7 @@ function pbfPass(spec, f, row, skip) {
   if (skip !== 'party' && f.parties?.size && !pbfPartyList(spec, row).some(party => f.parties.has(party.key))) return false;
   // Country: the country of any of the document's parties ticked.
   if (skip !== 'country' && f.countries?.size && !pbfCountriesOf(spec, row).some(country => f.countries.has(country))) return false;
+  if (skip !== 'expiry' && f.expiry?.size && !f.expiry.has(spec.expiryOf(row))) return false;
   return true;
 }
 // The parties the Party filter goes by: with Debtors / Creditors (partyKinds) the document's customer and supplier.
@@ -10757,15 +11281,17 @@ function pbfCountriesOf(spec, row) {
   return parties.length ? [...new Set(parties.map(partyCountry))] : [NO_COUNTRY];
 }
 // The conditions besides the ticked documents and the dates (the list counts those itself), for "Filter (3)".
-const pbfActive = f => [f.vat, ...Object.values(f.num).map(pbfNumOn), f.emps.size, f.parties?.size, f.countries?.size].filter(Boolean).length;
-const pbfKey = f => JSON.stringify([f.vat, f.num, [...f.emps], [...(f.parties || [])], [...(f.countries || [])]]);
+const pbfActive = f => [f.vat, ...Object.values(f.num).map(pbfNumOn), f.emps.size, f.parties?.size, f.countries?.size, f.expiry?.size].filter(Boolean).length;
+const pbfKey = f => JSON.stringify([f.vat, f.num, [...f.emps], [...(f.parties || [])], [...(f.countries || [])], [...(f.expiry || [])]]);
 
 const pbFilter = { list: null, spec: null, f: null, picked: new Set(), tab: 'all', year: 0, query: {}, opener: null, op: 'eq' };
 const pbfEl = suffix => byId(`pbf-${suffix}`);
 const pbfIsOn = (tab, f = pbFilter.f) => ({
   all: pbFilter.picked.size > 0, date: Boolean(f.from || f.to), vat: Boolean(f.vat),
-  emp: f.emps.size > 0, party: f.parties.size > 0,
-}[tab] ?? pbfNumOn(f.num[tab]));
+  emp: f.emps.size > 0, party: f.parties.size > 0, expiry: f.expiry?.size > 0,
+}[tab] ?? (pbfStatusOf(tab)
+  ? pbFilter.list.rows.some(row => row.status === pbfStatusOf(tab) && pbFilter.picked.has(row.code))
+  : pbfNumOn(f.num[tab])));
 // What the Party filter calls the document's party: Supplier / Customer (spec.partyNoun).
 const pbfPartyNoun = () => (pbFilter.spec?.partyKinds ? PARTY_KINDS[pbFilter.partyKind].one : pbFilter.spec?.partyNoun || 'Supplier');
 
@@ -10773,11 +11299,13 @@ function openPbFilter(list) {
   const spec = list.config.docFilter;
   const f = pbfClone(list.facets);
   Object.assign(f, list.range);
-  Object.assign(pbFilter, { list, spec, f, picked: new Set(list.applied), tab: 'all', query: { all: '', emp: '', party: '', country: '' },
+  Object.assign(pbFilter, { list, spec, f, picked: new Set(list.applied), tab: spec.tabs.includes('all') ? 'all' : spec.tabs[0],
+    query: { all: '', emp: '', party: '', country: '', pending: '', approved: '', rejected: '' },
     opener: document.activeElement, year: Number((f.from || dateInputValue(new Date())).slice(0, 4)),
     partyKind: spec.partyNoun === 'Supplier' ? 'sup' : 'cus' });
+  byId('pb-filter').classList.toggle('emp-theme', Boolean(spec.empTheme));   // Employee Management's violet
   pbfEl('title').textContent = `Filter ${list.config.nouns}`;
-  pbfEl('sub').textContent = `Search and select the ${list.many} to show`;
+  pbfEl('sub').textContent = spec.sub || `Search and select the ${list.many} to show`;
   const reset = el('button', 'pbf-ri pbf-ri-reset');
   reset.type = 'button';
   reset.dataset.pbf = 'reset';
@@ -10801,7 +11329,7 @@ function openPbFilter(list) {
   pbfRender();
   document.documentElement.classList.add('has-modal');
   byId('pb-filter').showModal();
-  pbfEl('search').focus();
+  (pbfEl('search-wrap').hidden ? pbfEl(`tab-${pbFilter.tab}`) : pbfEl('search')).focus();   // no All tab: the first filter
   // The Employee filter lists every employee, fetched fresh each time the popup opens.
   if (spec.employee) pbfLoadStaff().then(() => { if (byId('pb-filter').open && pbFilter.tab === 'emp') pbfRender(); });
   // The parties' countries (Country filter), fetched fresh each time too.
@@ -10812,7 +11340,7 @@ function closePbFilter() {
   const dialog = byId('pb-filter');
   if (!dialog.open) return;
   dialog.close();
-  if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
+  if (!byId('quick-menu').open && !byId('lv-all').open) document.documentElement.classList.remove('has-modal');
   const back = pbFilter.opener;
   (back && document.contains(back) && back !== document.body ? back : pbFilter.list.$('filter')).focus();
 }
@@ -10832,7 +11360,7 @@ function resetPbFilter() {
   const { list } = pbFilter;
   pbFilter.f = pbfEmpty();
   pbFilter.picked.clear();
-  pbFilter.query = { all: '', emp: '', party: '', country: '' };
+  pbFilter.query = { all: '', emp: '', party: '', country: '', pending: '', approved: '', rejected: '' };
   pbFilter.year = new Date().getFullYear();
   list.applied.clear();
   list.facets = pbfEmpty();
@@ -10855,17 +11383,18 @@ function pbfRender() {
     button.classList.toggle('is-on', pbfIsOn(button.dataset.tab));
   }
   pbfEl('main').setAttribute('aria-labelledby', `pbf-tab-${tab}`);
-  const searching = tab === 'all' || tab === 'emp' || tab === 'party';
+  const searching = tab === 'all' || tab === 'emp' || tab === 'party' || Boolean(pbfStatusOf(tab));
   pbfEl('search-wrap').hidden = !searching;
   pbfSyncCountryPick();
   if (searching) {
     const what = tab === 'emp' ? 'Search employee by name or code...' : tab === 'party' ? `Search ${pbfPartyNoun().toLowerCase()} by name or code...`
+      : pbfStatusOf(tab) ? `Search ${pbfStatusOf(tab).toLowerCase()} ${pbFilter.list.many} by ${spec.searchHint}...`
       : `Filter by ${spec.short} number, ${spec.searchHint}...`;
     pbfEl('search').placeholder = what;
     pbfEl('search').setAttribute('aria-label', what.replace(/\.\.\.$/, ''));
-    if (pbfEl('search').value !== pbFilter.query[tab]) pbfEl('search').value = pbFilter.query[tab];
+    if (pbfEl('search').value !== (pbFilter.query[tab] ?? '')) pbfEl('search').value = pbFilter.query[tab] ?? '';
   }
-  pbfEl('tb').hidden = tab === 'all' || tab === 'date';
+  pbfEl('tb').hidden = tab === 'all' || tab === 'date' || Boolean(pbfStatusOf(tab));
   pbfEl('tb-num').hidden = !PBF_NUM[tab];
   pbfEl('tb-vat').hidden = tab !== 'vat';
   pbfEl('tb-kind').hidden = !(tab === 'party' && spec.partyKinds);
@@ -10875,6 +11404,7 @@ function pbfRender() {
   if (tab === 'date') pbfRenderDate();
   else if (tab === 'emp') pbfRenderPeople();
   else if (tab === 'party') pbfRenderParties();
+  else if (tab === 'expiry') pbfRenderExpiry();
   else pbfRenderDocs();
   if (focusValue) {
     const again = focusValue.startsWith('v:') ? [...pbfEl('rows').querySelectorAll('.pbf-rb')].find(box => `v:${box.value}` === focusValue) : byId(focusValue);
@@ -10918,13 +11448,16 @@ function pbfTable(heads, items, isPicked, emptyText) {
 
 function pbfRenderDocs() {
   const { list, spec, f, tab, picked } = pbFilter;
-  const query = tab === 'all' ? pbFilter.query.all.trim().toLowerCase() : '';
-  const rows = list.rows.filter(row => pbfPass(spec, f, row)
-    && (!query || [row.code, ...spec.details(row)].join(' ').toLowerCase().includes(query)));
+  const status = pbfStatusOf(tab);
+  const query = tab === 'all' || status ? (pbFilter.query[tab] ?? '').trim().toLowerCase() : '';
+  const words = query.split(/\s+/).filter(Boolean);
+  const rows = list.rows.filter(row => pbfPass(spec, f, row) && (!status || row.status === status)
+    && (!words.length || (text => words.every(word => text.includes(word)))(
+      [row.code, ...spec.details(row), ...(spec.searchText ? [spec.searchText(row)] : [])].join(' ').toLowerCase())));
   pbFilter.shown = rows;
   let head = 'Date';
   let value = row => (row.createdOn ? shortDate(row.createdOn) : '—');
-  let title = `All ${list.many}`;
+  let title = status ? `${status} ${list.many}` : `All ${list.many}`;
   if (tab === 'vat') {
     pbfEl('vat').setAttribute('aria-checked', String(f.vat === 'in'));
     byId('pb-filter').querySelector('[data-pbf="vat-clear"]').hidden = !f.vat;
@@ -10955,7 +11488,7 @@ function pbfRenderDocs() {
   pbfTable([`${spec.short} No.`, 'Details', head], rows.map(row => {
     const [first, second] = spec.details(row);
     return { key: row.code, code: row.code, title: first, sub: second, value: value(row) };
-  }), code => picked.has(code), list.rows.length ? `No ${list.many} match these filters.` : `There are no ${list.many} yet.`);
+  }), code => picked.has(code), list.rows.length ? (status && !rows.length && !words.length ? `No ${status.toLowerCase()} ${list.many}.` : `No ${list.many} match these filters.`) : `There are no ${list.many} yet.`);
   const total = list.rows.length;
   const meeting = list.rows.filter(row => pbfPass(spec, f, row)).length;
   pbfEl('summary').replaceChildren(`${picked.size} of ${total} ${list.many} selected `, el('span', '', `(${meeting} visible)`));
@@ -11019,6 +11552,20 @@ function pbfRenderParties() {
   })), key => f.parties.has(key), query ? `No ${noun.toLowerCase()} matches “${pbFilter.query[tab].trim()}”.` : `None of the ${list.many} has a ${noun.toLowerCase()} yet.`);
   const ticked = all.filter(party => f.parties.has(party.key)).length;
   pbfEl('summary').replaceChildren(`${ticked} of ${all.length} ${noun.toLowerCase()}s selected `, el('span', '', `(${rows.length} visible)`));
+}
+
+// Expiry: one row a window (Expired, Expiring in 10 days …), with how many of the documents that meet the other
+// conditions are in it; the ticked windows are shown (none ticked: all).
+function pbfRenderExpiry() {
+  const { list, spec, f } = pbFilter;
+  const counts = {};
+  for (const row of list.rows) if (pbfPass(spec, f, row, 'expiry')) { const key = spec.expiryOf(row); counts[key] = (counts[key] || 0) + 1; }
+  const rows = PBF_EXPIRY.map(([key, code, title, sub]) => ({ key, code, title, sub, value: list.count(counts[key] || 0) }));
+  pbFilter.shown = rows;
+  pbfEl('tb-title').replaceChildren('Expiry', el('span', '', ` · ${rows.length} windows`));
+  pbfTable(['Window', 'Expiry', list.config.nouns], rows, key => f.expiry.has(key), '');
+  const meeting = list.rows.filter(row => pbfPass(spec, f, row)).length;
+  pbfEl('summary').replaceChildren(`${f.expiry.size} of ${rows.length} windows selected `, el('span', '', `(${list.count(meeting)} visible)`));
 }
 
 // The All countries dropdown beside the search (All tab): the parties' countries on these documents.
@@ -11289,7 +11836,7 @@ function initPbFilter() {
     const box = event.target;
     if (!box.classList.contains('pbf-rb')) return;
     const { tab, f } = pbFilter;
-    const set = tab === 'emp' ? f.emps : tab === 'party' ? f.parties : pbFilter.picked;
+    const set = tab === 'emp' ? f.emps : tab === 'party' ? f.parties : tab === 'expiry' ? f.expiry : pbFilter.picked;
     const keys = box.id === 'pbf-all' ? pbFilter.shown.map(item => item.key ?? item.code) : [box.value];
     const on = box.id === 'pbf-all' ? keys.some(k => !set.has(k)) : box.checked;
     for (const k of keys) if (on) set.add(k); else set.delete(k);
@@ -12969,7 +13516,7 @@ function closeConfirm(result) {
   const dialog = byId('master-confirm');
   if (!dialog.open) return;
   dialog.close();
-  if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
+  if (!byId('quick-menu').open && !byId('lv-all').open) document.documentElement.classList.remove('has-modal');
   if (!result && confirmOpener && document.contains(confirmOpener)) confirmOpener.focus();
   resolveConfirm?.(result);
   resolveConfirm = null;

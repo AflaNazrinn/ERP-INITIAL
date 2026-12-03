@@ -114,6 +114,8 @@ Applying on an employee's behalf needs *Leave Approval* create.
 | `GET ?counts=1` | `{ "Manager": 2, "HR": 0, "Admin": 3 }`: how many requests wait for this user's decision, for each step they can see |
 | `GET ?employees=1` | Every employee as a card, with `pendingCount` |
 | `GET ?employeeId=N` | One employee's page: `{ employee, leaves, summary, activities, documents, attendance }`. `documents` is described below this table |
+| `GET ?employeeId=N&leaves=1` | Every request of that employee the user may see, newest first, with no limit (`?employeeId=N` gives at most 50). The web page's Leave Approvals popup searches these and filters them by date. **404** for an unknown employee |
+| `GET ?employeeId=N&activities=1` | Every activity of that employee's leave the user may see, newest first, with no limit (`?employeeId=N`'s `activities` gives the latest 20). Each is `{ at, kind: "applied" \| "approved" \| "rejected" \| "cancelled", requestId, code, leaveType, by, text }`. The web page's Recent Activities popup searches these. **404** for an unknown employee |
 | `GET ?id=N` | One request |
 | `PUT ?id=N { action: "approve" \| "reject", note?, stage? }` | Decides the request at the step it waits at, and returns it. Send the `stage` you showed: if the request has moved on since, you get **409**. Also **409** if it is no longer Pending, and **403** if the user can't act at that step. |
 | `POST { employeeId, leaveType, fromDate, toDate?, dayPortion?, reason? }` | Applies on the employee's behalf (`source: "web"`) and returns **201** |
@@ -123,7 +125,7 @@ Applying on an employee's behalf needs *Leave Approval* create.
 - `tenDays`: today up to 10 days from now.
 - `month`: after that, up to a month.
 
-`items` lists them, earliest expiry date first, each as `{ id, name, kind: "document" | "passport" | "visa", fileName, expiryDate, daysLeft, bucket: "expired" | "tenDays" | "month" }`. `id` is `null` for the passport and visa, and `daysLeft` is negative once a document has expired.
+`items` lists them, earliest expiry date first, each as `{ id, name, kind: "document" | "passport" | "visa", fileName, expiryDate, daysLeft, bucket: "expired" | "tenDays" | "month", employee: { id, code, name, status } }`. `GET /api/documents.php?expiry=1` gives the same shape for every employee (Document permission). `id` is `null` for the passport and visa, and `daysLeft` is negative once a document has expired.
 
 A request reaches HR only after the manager approves it. An approver who doesn't see the Manager step (HR) gets none of a request that is still waiting for the manager, or was rejected or cancelled there. This applies to `?employees=1` (its counts), `?employeeId=N` (its `leaves`, `summary.pending` and `activities`) and `?id=N` (**404**). Admins and managers see every request.
 

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/master_validation.php';
+require_once __DIR__ . '/document_expiry.php';
 
 /*
  * Leave: employees apply for leave, Employee Management › Leave Approval approves or rejects it. Built for two clients,
@@ -500,12 +501,12 @@ function leave_summary(int $employeeId, ?int $year = null, string $reached = '1'
 
 /*
  * What happened to one employee's leave, newest first: [{ at, kind: applied | approved | rejected | cancelled,
- * requestId, code, leaveType, by, text }].
+ * requestId, code, leaveType, by, text }]. $limit 0: every one (of every request; else of the newest requests only).
  */
 function leave_activities(int $employeeId, int $limit = 20): array
 {
     $events = [];
-    foreach (leave_requests_query('r.employee_id = ? AND ' . leave_reached_sql(), [$employeeId], 'r.created_at DESC, r.id DESC', LEAVE_RECENT_LIMIT) as $r) {
+    foreach (leave_requests_query('r.employee_id = ? AND ' . leave_reached_sql(), [$employeeId], 'r.created_at DESC, r.id DESC', $limit > 0 ? LEAVE_RECENT_LIMIT : 0) as $r) {
         $what = "{$r['leaveType']} leave, " . leave_range_text($r);
         $events[] = ['at' => $r['appliedAt'], 'kind' => 'applied', 'requestId' => $r['id'], 'code' => $r['code'], 'leaveType' => $r['leaveType'],
             'by' => $r['appliedBy'], 'text' => "Applied for $what"];
@@ -531,7 +532,7 @@ function leave_activities(int $employeeId, int $limit = 20): array
         }
     }
     usort($events, static fn (array $a, array $b): int => strcmp((string) $b['at'], (string) $a['at']));
-    return array_slice($events, 0, $limit);
+    return $limit > 0 ? array_slice($events, 0, $limit) : $events;
 }
 
 function leave_range_text(array $r): string
@@ -646,48 +647,13 @@ function leave_hr_notices(): array
 }
 
 /*
- * Documents Expiry on an employee's page: their documents (Employee › Documents, Document Center) and the passport and
- * visa expiry of their record, that have expired or expire within a month (today + 1 calendar month, that day too):
- * { expired, tenDays (today … +10 days), month (after that, up to a month), items: [{ id (a document's, else null),
- *   name, kind: "document" | "passport" | "visa", fileName, expiryDate, daysLeft (negative once expired),
- *   bucket: "expired" | "tenDays" | "month" }] } (soonest first: the expired ones first).
- */
-function leave_documents_expiry(int $employeeId, array $employee): array
-{
-    $today = new DateTimeImmutable('today');
-    $in10 = $today->modify('+10 days')->format('Y-m-d');
-    $month = $today->modify('+1 month')->format('Y-m-d');
-    $items = [];
-    foreach (query('SELECT id, doc_type, original_name, expiry_date FROM employee_documents
-                     WHERE employee_id = ? AND expiry_date IS NOT NULL AND expiry_date <= ?', [$employeeId, $month])->fetchAll() as $doc) {
-        $items[] = ['id' => (int) $doc['id'], 'name' => (string) $doc['doc_type'], 'kind' => 'document',
-            'fileName' => (string) $doc['original_name'], 'expiryDate' => $doc['expiry_date']];
-    }
-    foreach (['passport_expiry' => ['passport', 'Passport'], 'visa_expiry' => ['visa', 'Visa']] as $col => [$kind, $name]) {
-        $date = $employee[$col] ?? null;
-        if ($date !== null && $date !== '' && $date <= $month) {
-            $items[] = ['id' => null, 'name' => $name, 'kind' => $kind, 'fileName' => '', 'expiryDate' => $date];
-        }
-    }
-    $counts = ['expired' => 0, 'tenDays' => 0, 'month' => 0];
-    foreach ($items as &$item) {
-        $item['daysLeft'] = (int) $today->diff(new DateTimeImmutable($item['expiryDate']))->format('%r%a');
-        $item['bucket'] = $item['daysLeft'] < 0 ? 'expired' : ($item['expiryDate'] <= $in10 ? 'tenDays' : 'month');
-        $counts[$item['bucket']]++;
-    }
-    unset($item);
-    usort($items, static fn (array $a, array $b): int => [$a['expiryDate'], $a['name']] <=> [$b['expiryDate'], $b['name']]);
-    return $counts + ['items' => $items];
-}
-
-/*
  * One employee's page: { employee: { …card, dateOfBirth }, leaves: [requests, Pending first, then newest],
- * summary (leave_summary), activities (leave_activities), documents (leave_documents_expiry),
+ * summary (leave_summary), activities (leave_activities), documents (employee_documents_expiry),
  * attendance: { days: { Mon … Sun: percent|null }, monthlyAverage } (attendance is not built yet: null) }.
  */
 function leave_employee_overview(int $id): array
 {
-    $row = query('SELECT id, emp_code, first_name, last_name, department, designation, status, photo_path, date_of_birth, passport_expiry, visa_expiry FROM employees WHERE id = ?', [$id])->fetch();
+    $row = query('SELECT id, emp_code, first_name, last_name, department, designation, status, photo_path, date_of_birth FROM employees WHERE id = ?', [$id])->fetch();
     if (!$row) {
         throw new NotFound('Employee not found.');
     }
@@ -696,9 +662,33 @@ function leave_employee_overview(int $id): array
         'leaves'     => leave_requests_query('r.employee_id = ? AND ' . leave_reached_sql(), [$id], "r.status = 'Pending' DESC, r.created_at DESC, r.id DESC", LEAVE_RECENT_LIMIT),
         'summary'    => leave_summary($id, null, leave_reached_sql()),
         'activities' => leave_activities($id),
-        'documents'  => leave_documents_expiry($id, $row),
+        'documents'  => employee_documents_expiry($id),
         'attendance' => ['days' => array_fill_keys(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], null), 'monthlyAverage' => null],
     ];
+}
+
+/*
+ * Every request of one employee that this approver may see (leave_reached_sql), newest first: Leave Approval's
+ * "Leave Approvals" popup, which searches them and filters them by date. 404 for an unknown employee.
+ */
+function leave_employee_leaves(int $id): array
+{
+    if (!query('SELECT id FROM employees WHERE id = ?', [$id])->fetch()) {
+        throw new NotFound('Employee not found.');
+    }
+    return leave_requests_query('r.employee_id = ? AND ' . leave_reached_sql(), [$id], 'r.created_at DESC, r.id DESC');
+}
+
+/*
+ * GET ?employeeId=N&activities=1: every activity of the employee's leave the user may see, newest first (the page's
+ * Recent Activities shows the latest 20). 404 for an unknown employee.
+ */
+function leave_employee_activities(int $id): array
+{
+    if (!query('SELECT id FROM employees WHERE id = ?', [$id])->fetch()) {
+        throw new NotFound('Employee not found.');
+    }
+    return leave_activities($id, 0);
 }
 
 /*

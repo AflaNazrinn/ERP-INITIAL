@@ -9,6 +9,9 @@ declare(strict_types=1);
  *   GET [?category=other]        → the Company Docs (or Other Docs)
  *   GET ?id=N                    → download one company / other document (&inline=1 as above)
  *   GET ?expiring=1              → { soon: documents expiring within 10 days, expired: how many have expired, days }
+ *   GET ?expiry=1                → Employee Docs' Expired / Expiring in 10 days / Expiring in a month: every employee's
+ *                                  documents (and passport / visa) by expiry (src/document_expiry.php); &all=1: every
+ *                                  document and passport / visa date (Employee Docs' Filter: Date and Expiry)
  *   POST files[] (one file), category, docName, expiryDate, remarks (multipart) → upload a Company Doc (category
  *                                  company, the default) or Other Doc (other); 201 with that tab's documents
  *   POST employeeId, files[] (one file), docName, expiryDate, remarks (multipart) → add a document to that employee's
@@ -49,6 +52,9 @@ if ($method === 'DELETE') {
 $inline = ($_GET['inline'] ?? '') === '1';
 if (isset($_GET['expiring'])) {
     json_out(documents_expiry_notices());
+}
+if (isset($_GET['expiry'])) {
+    json_out(employee_documents_expiry(null, ($_GET['all'] ?? '') === '1'));
 }
 if (isset($_GET['employees'])) {
     json_out(document_center_employees());
