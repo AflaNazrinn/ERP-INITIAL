@@ -2004,8 +2004,9 @@
         <p class="emp-subtitle">Leave requests: employee → manager → HR (an admin can approve directly)</p>
       </div>
     </div>
-    <!-- Create a Request, and the tabs: My Requests; Manager, HR and Admin Approval (the requests waiting at that stage,
-         with how many wait for this user's decision; without the stage's permission the tab says so). The form view
+    <!-- Create a Request, and the tabs: My Requests, then the steps of the user's own leave (their own requests at each
+         step; never anyone else's: approvers decide on Leave Approval). Staff and Accounts: Manager and HR Approval; a
+         manager: HR and Admin Approval; HR: Admin Approval. dashboard.js LR_OWN_ROUTE hides the others. The form view
          keeps only the tabs. -->
     <div class="lr-head-actions">
       <button type="button" id="lr-head-create" class="lr-primary" aria-keyshortcuts="N">

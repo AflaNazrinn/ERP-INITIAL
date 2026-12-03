@@ -4857,12 +4857,28 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .lv-doc-expired { --lv-doc: #f87171; --lv-doc-shadow: rgba(248, 113, 113, .35); --lv-doc-ink: #dc2626; }
 .lv-doc-tenDays { --lv-doc: #fcd34d; --lv-doc-shadow: rgba(252, 211, 77, .4); --lv-doc-ink: #d97706; }
 .lv-doc-month { --lv-doc: #34d399; --lv-doc-shadow: rgba(52, 211, 153, .35); --lv-doc-ink: #059669; }
+/* The circles are buttons: one shows only its documents in the list below. */
+button.lv-doc { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; border-radius: 16px; }
+button.lv-doc:focus-visible { outline: 2px solid #6d28d9; outline-offset: 4px; }
+button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-doc-shadow); outline-offset: 3px; }
+.lv-docs-empty { align-self: stretch; text-align: center; margin-top: 18px; }
+.lv-list.lv-doc-list { align-self: stretch; margin-top: 18px; max-height: 260px; overflow-y: auto; }
+.lv-doc-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--lv-line, #e5e7eb); border-left: 4px solid var(--lv-doc); background: #fff; }
+.lv-doc-text, .lv-doc-when { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lv-doc-text strong { font-size: 14px; overflow-wrap: anywhere; }
+.lv-doc-text span, .lv-doc-when > span:last-child { font-size: 12px; color: var(--ink-500, #64748b); overflow-wrap: anywhere; }
+.lv-doc-when { align-items: flex-end; text-align: right; flex-shrink: 0; }
+.lv-doc-chip { font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--lv-doc-ink); }
 
 /* Leave Approval: the requests and the activities on an employee's page, and a card's pending count. */
 .lv-pills { display: inline-flex; align-items: center; gap: 6px; }
 .lv-pending { padding: 3px 9px; border-radius: 999px; background: #fef3c7; color: #b45309; font-size: 11px; font-weight: 800; }
 .lv-list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; max-height: 420px; overflow-y: auto; }
 .lv-leave { padding: 14px 16px; border: 1px solid var(--lv-line); border-radius: 14px; background: var(--lv-bg); }
+.lv-leave { cursor: pointer; transition: box-shadow .15s ease, border-color .15s ease; }
+.lv-leave:hover { box-shadow: 0 4px 14px rgba(76, 29, 149, .10); }
+.lv-leave:focus-visible { outline: 2px solid #6d28d9; outline-offset: 2px; }
 .lv-leave-pending { --lv-bg: #fffbeb; --lv-line: #fde68a; --lv-ink: #b45309; }
 .lv-leave-approved { --lv-bg: var(--accent-soft); --lv-line: var(--accent-line); --lv-ink: var(--accent); }
 .lv-leave-rejected { --lv-bg: #fef2f2; --lv-line: #fecaca; --lv-ink: #dc2626; }
@@ -4872,6 +4888,9 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .lv-leave-meta { margin: 4px 0 0; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--lv-ink); opacity: .8; }
 .lv-leave-reason, .lv-leave-by { margin: 8px 0 0; font-size: 13px; color: var(--ink-700, #334155); overflow-wrap: anywhere; }
 .lv-leave-by { font-size: 12px; color: var(--ink-500); }
+/* The manager rejected it and it went on to HR, who may still approve it. */
+.lv-leave-by.lv-leave-mgr-rejected, .lr-mgr-rejected { color: #b42318; font-weight: 600; }
+.lr-mgr-rejected { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .lv-leave-actions { display: flex; gap: 8px; margin-top: 12px; }
 .lv-btn { flex: 1; padding: 8px 12px; border: 0; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
 .lv-btn-approve { background: var(--accent); color: #fff; }

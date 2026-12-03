@@ -10,14 +10,16 @@ declare(strict_types=1);
  *   GET ?decided=Approved|Rejected&stage=Manager|HR|Admin → the requests that step approved / rejected, newest first
  *                             (an approval tab's Approved / Rejected; at most 200)
  *   GET ?counts=1           → { Manager: n, HR: n, Admin: n }: how many wait for this user's decision (stages they see)
+ *   GET ?hrNotices=1        → for managers (not admins): HR's leave, Pending or Approved and not over; only an admin
+ *                             approves it, so it is a notice (the bell), nothing to decide
  *   GET ?id=N               → one request
  *   POST { employeeId, leaveType, fromDate, toDate, dayPortion, reason } → apply on an employee's behalf; 201 with it
  *   PUT ?id=N { action: "approve" | "reject", note, stage? } → decide a Pending request at the stage it waits at:
- *                             approve moves it on (Manager → HR → Approved; an admin's approval is final at either
- *                             stage), reject ends it. 409 when it is no longer Pending or has moved past stage; 403 for
+ *                             approve moves it on along its route (staff: Manager → HR; a manager: HR alone, or an admin; HR:
+ *                             Admin), the last stage approves it, an admin's approval is final at any stage; reject ends it. 409 when it is no longer Pending or has moved past stage; 403 for
  *                             a stage this user may not act at, or their own request
  * A request is { id, code, employee, leaveType, fromDate, toDate, halfDay, dayPortion, days, reason, status, source, appliedBy,
- * appliedAt, decidedBy, decidedAt, decisionNote, cancelledAt, canCancel, canDecide }.
+ * appliedAt, decidedBy, decidedAt, decisionNote, cancelledAt, canCancel, canDecide, route, forAdmin }.
  * Reading needs the view permission of Leave Approval or Leave HR Approval (or an admin); applying needs Leave Approval's
  * create; approving / rejecting needs the stage's edit: Manager Leave Approval, HR Leave HR Approval (an admin: any).
  */
@@ -48,6 +50,9 @@ if (isset($_GET['pending'])) {
 if (isset($_GET['decided'])) {
     json_out(leave_decided_requests((string) ($_GET['stage'] ?? ''), (string) $_GET['decided']));
 }
+if (isset($_GET['hrNotices'])) {   // managers: HR's leave (the admin approves it), for the bell
+    json_out(leave_hr_notices());
+}
 if (isset($_GET['counts'])) {
     json_out(leave_pending_counts());
 }
@@ -56,6 +61,7 @@ if ($employeeId !== null) {
     json_out(leave_employee_overview($employeeId));
 }
 if ($id !== null) {
-    json_out(leave_request($id));
+    // HR doesn't see a request that hasn't passed the manager yet
+    json_out(leave_requests_query('r.id = ? AND ' . leave_reached_sql(), [$id])[0] ?? throw new NotFound('Leave request not found.'));
 }
 json_error('Ask for ?employees=1, ?employeeId=N, ?pending=1 or ?id=N.', 400);
