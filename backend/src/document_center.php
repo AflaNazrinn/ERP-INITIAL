@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/employees.php';
+require_once __DIR__ . '/document_expiry.php';
 
 /*
  * Employee Management › Document (the Document Storage Center).

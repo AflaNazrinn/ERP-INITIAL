@@ -5,6 +5,8 @@ declare(strict_types=1);
  * Employee Management › Leave Approval, for the web page and the mobile app: src/leave_approval.php.
  *   GET ?employees=1        → every employee as a card, with pendingCount
  *   GET ?employeeId=N       → that employee's page: { employee, leaves, summary, activities, documents, attendance }
+ *   GET ?employeeId=N&activities=1 → every activity of their leave, newest first (Recent Activities' popup)
+ *   GET ?employeeId=N&leaves=1 → every request of that employee this user may see, newest first (no limit)
  *   GET ?pending=1[&stage=Manager|HR|Admin] → the Pending requests waiting at that stage (Admin: every Pending one, for
  *                             admins), oldest first: an approver's inbox (Manager / HR / Admin Approval)
  *   GET ?decided=Approved|Rejected&stage=Manager|HR|Admin → the requests that step approved / rejected, newest first
@@ -58,7 +60,11 @@ if (isset($_GET['counts'])) {
 }
 $employeeId = query_id('employeeId');
 if ($employeeId !== null) {
-    json_out(leave_employee_overview($employeeId));
+    json_out(match (true) {
+        isset($_GET['leaves']) => leave_employee_leaves($employeeId),
+        isset($_GET['activities']) => leave_employee_activities($employeeId),
+        default => leave_employee_overview($employeeId),
+    });
 }
 if ($id !== null) {
     // HR doesn't see a request that hasn't passed the manager yet

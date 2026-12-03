@@ -1654,32 +1654,30 @@
       <div>
         <p class="emp-kicker">Employee</p>
         <h1 id="employee-list-title" class="emp-title">Employees</h1>
-        <p class="emp-subtitle">Staff records and details</p>
       </div>
     </div>
-    <div class="emp-tools">
-      <div class="fp-keys emp-keys" aria-label="Keyboard shortcuts">
-        <span class="fp-key"><kbd>/</kbd> Search</span>
-        <span class="fp-key"><kbd>F</kbd> Filter</span>
-        <span class="fp-key"><kbd>Shift+N</kbd> Add</span>
-        <span class="fp-key"><kbd>Enter</kbd> View</span>
-        <span class="fp-key"><kbd>Esc</kbd> Back</span>
-      </div>
-      <label class="emp-search">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-        <input id="employee-list-search" type="search" placeholder="Search name, role or ID" autocomplete="off" aria-label="Search employees" aria-keyshortcuts="/">
-      </label>
-      <button type="button" id="employee-list-filter" class="emp-btn emp-btn-plain" aria-haspopup="dialog" aria-keyshortcuts="F">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
-        <span id="employee-list-filter-label">Filter</span>
-      </button>
-      <a class="emp-btn emp-btn-primary" href="#/employee/employee/new" aria-keyshortcuts="Shift+N">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
-        <span>Add employee</span>
-      </a>
-    </div>
+    <!-- Back (as Esc: to the page before) -->
+    <button type="button" id="employee-list-back" class="emp-btn emp-btn-plain" aria-keyshortcuts="Escape">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+      <span>Back</span>
+    </button>
   </header>
-  <p class="emp-count" id="employee-list-count" aria-live="polite"></p>
+  <!-- Below the header, in a white box: the heading (with how many employees), the search, Filter and Add employee -->
+  <div class="emp-tools emp-list-bar">
+    <h2 class="dc-heading emp-list-heading">All Employees <span id="employee-list-total" class="dc-count" aria-live="polite"></span></h2>
+    <label class="emp-search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <input id="employee-list-search" type="search" placeholder="Search name, role or ID" autocomplete="off" aria-label="Search employees" aria-keyshortcuts="/">
+    </label>
+    <button type="button" id="employee-list-filter" class="emp-btn emp-btn-plain" aria-haspopup="dialog" aria-keyshortcuts="F">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+      <span id="employee-list-filter-label">Filter</span>
+    </button>
+    <a class="emp-btn emp-btn-primary" href="#/employee/employee/new" aria-keyshortcuts="Shift+N">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+      <span>Add employee</span>
+    </a>
+  </div>
   <div id="employee-list-grid" class="emp-grid"></div>
   <div id="employee-list-empty" class="emp-empty" hidden></div>
 </section>
@@ -1697,37 +1695,55 @@
       <div>
         <p class="emp-kicker">Employee Management</p>
         <h1 id="dc-title" class="emp-title">Document Storage Center</h1>
-        <p class="emp-subtitle">Upload, manage and open the company's and the employees' documents</p>
       </div>
     </div>
-    <div class="dc-tools">
-      <div class="dc-tabs" role="tablist" aria-label="Documents">
-        <button type="button" id="dc-tab-company" class="dc-tab" role="tab" data-dc-tab="company" aria-controls="dc-company" aria-selected="false" aria-keyshortcuts="C">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"></rect><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"></path></svg>
-          <span>Company Docs</span>
-        </button>
-        <button type="button" id="dc-tab-employees" class="dc-tab" role="tab" data-dc-tab="employees" aria-controls="dc-employees" aria-selected="true" aria-keyshortcuts="E">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"></path></svg>
-          <span>Employee Docs</span>
-        </button>
-        <button type="button" id="dc-tab-other" class="dc-tab" role="tab" data-dc-tab="other" aria-controls="dc-other" aria-selected="false" aria-keyshortcuts="O">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg>
-          <span>Other Docs</span>
-        </button>
-      </div>
-    </div>
+    <!-- Back, as Esc: from one employee's documents to all the employees, else to the page before -->
+    <button type="button" id="dc-back" class="emp-btn emp-btn-plain dc-back" aria-keyshortcuts="Escape">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+      <span>Back</span>
+    </button>
   </header>
+  <!-- Company Docs, Employee Docs, Other Docs: below the header -->
+  <div class="dc-tools dc-tabs-row">
+    <div class="dc-tabs" role="tablist" aria-label="Documents">
+      <button type="button" id="dc-tab-company" class="dc-tab" role="tab" data-dc-tab="company" aria-controls="dc-company" aria-selected="false" aria-keyshortcuts="C">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"></rect><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"></path></svg>
+        <span>Company Docs</span>
+      </button>
+      <button type="button" id="dc-tab-employees" class="dc-tab" role="tab" data-dc-tab="employees" aria-controls="dc-employees" aria-selected="true" aria-keyshortcuts="E">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"></path></svg>
+        <span>Employee Docs</span>
+      </button>
+      <button type="button" id="dc-tab-other" class="dc-tab" role="tab" data-dc-tab="other" aria-controls="dc-other" aria-selected="false" aria-keyshortcuts="O">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg>
+        <span>Other Docs</span>
+      </button>
+    </div>
+  </div>
 
   <!-- Employee Docs: the employees -->
   <div id="dc-employees" class="dc-panel" role="tabpanel" aria-labelledby="dc-tab-employees">
     <div class="dc-bar">
       <h2 class="dc-heading">Select Employee <span id="dc-emp-count" class="dc-count"></span></h2>
-      <label class="emp-search dc-search">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-        <input id="dc-emp-search" type="search" placeholder="Search name, team, role or ID" autocomplete="off" aria-label="Search employees" aria-keyshortcuts="/">
-      </label>
+      <div class="dc-bar-tools">
+        <label class="emp-search dc-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="dc-emp-search" type="search" placeholder="Search name, team, role or ID" autocomplete="off" aria-label="Search employees" aria-keyshortcuts="/">
+        </label>
+        <!-- Filter (F): the Purchase Book Filter popup (#pb-filter) with Date (uploaded on) and Expiry. -->
+        <button type="button" id="dc-exp-filter" class="ml-btn ml-btn-soft lr-filter-btn dc-filter-btn" aria-haspopup="dialog" aria-keyshortcuts="F" title="Filter the employees' documents by upload date and expiry">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="dc-exp-filter-label">Filter</span>
+        </button>
+      </div>
     </div>
     <div id="dc-emp-grid" class="dc-grid"></div>
+    <div id="dc-exp-wrap" class="dc-table-wrap" hidden>
+      <table class="dc-table">
+        <thead><tr><th class="dc-col-no">#</th><th>Document</th><th>Employee</th><th>Expiry</th><th class="dc-col-act">Actions</th></tr></thead>
+        <tbody id="dc-exp-rows"></tbody>
+      </table>
+    </div>
     <div id="dc-emp-empty" class="emp-empty" hidden></div>
   </div>
 
@@ -1766,6 +1782,11 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
           <input id="dc-company-search" type="search" placeholder="Search documents" autocomplete="off" aria-label="Search company documents" aria-keyshortcuts="/">
         </label>
+        <!-- Filter (F): the Purchase Book Filter popup (#pb-filter) with Date (uploaded on) and Expiry. -->
+        <button type="button" id="dc-company-filter" class="ml-btn ml-btn-soft lr-filter-btn dc-filter-btn" aria-haspopup="dialog" aria-keyshortcuts="F" title="Filter the company documents by upload date and expiry">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="dc-company-filter-label">Filter</span>
+        </button>
         <button type="button" id="dc-company-upload" class="emp-btn emp-btn-primary" aria-keyshortcuts="U" title="Store a document: its name, the file and its expiry date. A file can also be dropped on the list.">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5M12 3v12"></path></svg>
           <span id="dc-company-upload-label">Upload documents</span>
@@ -1789,6 +1810,11 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
           <input id="dc-other-search" type="search" placeholder="Search documents" autocomplete="off" aria-label="Search other documents" aria-keyshortcuts="/">
         </label>
+        <!-- Filter (F): the Purchase Book Filter popup (#pb-filter) with Date (uploaded on) and Expiry. -->
+        <button type="button" id="dc-other-filter" class="ml-btn ml-btn-soft lr-filter-btn dc-filter-btn" aria-haspopup="dialog" aria-keyshortcuts="F" title="Filter the other documents by upload date and expiry">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="dc-other-filter-label">Filter</span>
+        </button>
         <button type="button" id="dc-other-upload" class="emp-btn emp-btn-primary" aria-keyshortcuts="U" title="Store a document: its name, the file and its expiry date. A file can also be dropped on the list.">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5M12 3v12"></path></svg>
           <span id="dc-other-upload-label">Upload documents</span>
@@ -2013,19 +2039,18 @@
       <div>
         <p class="emp-kicker">Employee Management</p>
         <h1 id="lr-title" class="emp-title">Leave Request</h1>
-        <p class="emp-subtitle">Leave requests: employee → manager → HR (an admin can approve directly)</p>
       </div>
     </div>
-    <!-- Create a Request, and the tabs: My Requests, then the steps of the user's own leave (their own requests at each
+    <!-- Back (to the page before), and the tabs (hidden): My Requests, then the steps of the user's own leave (their own requests at each
          step; never anyone else's: approvers decide on Leave Approval). Staff and Accounts: Manager and HR Approval; a
-         manager: HR and Admin Approval; HR: Admin Approval. dashboard.js LR_OWN_ROUTE hides the others. The form view
-         keeps only the tabs. -->
+         manager: HR and Admin Approval; HR: Admin Approval. dashboard.js LR_OWN_ROUTE hides the others. -->
     <div class="lr-head-actions">
-      <button type="button" id="lr-head-create" class="lr-primary" aria-keyshortcuts="N">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
-        <span>Create a Request</span>
+      <button type="button" id="lr-head-back" class="emp-btn emp-btn-plain" aria-keyshortcuts="Escape">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
       </button>
-      <div class="lr-tabs" role="tablist" aria-label="Leave requests">
+      <!-- The tabs are not shown (each card shows its approval steps); dashboard.js lrTabShown. -->
+      <div class="lr-tabs" role="tablist" aria-label="Leave requests" hidden>
         <button type="button" class="lr-tab" role="tab" id="lr-tab-mine" data-tab="mine" aria-selected="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
           <span>My Requests</span>
@@ -2056,7 +2081,22 @@
     <div class="lr-bar">
       <div>
         <h2 class="lr-heading">Requests You Raised</h2>
-        <p class="lr-sub">Leave you applied for. Create a Request applies for new leave.</p>
+      </div>
+      <!-- The search (code, leave type, status, reason, dates, who decided) and Filter: the Purchase Book Filter popup
+           (#pb-filter) with Date, Pending, Approved and Rejected (dashboard.js LR_DOC_FILTER). -->
+      <div class="lr-tools">
+        <label class="emp-search dc-search lr-search" id="lr-search-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="lr-search" type="search" placeholder="Search leave type, status, reason or date" autocomplete="off" aria-label="Search your leave requests" aria-keyshortcuts="/">
+        </label>
+        <button type="button" id="lr-filter" class="ml-btn ml-btn-soft lr-filter-btn" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="lr-filter-label">Filter</span>
+        </button>
+        <button type="button" id="lr-head-create" class="lr-primary" aria-keyshortcuts="N">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span>Create a Request</span>
+        </button>
       </div>
     </div>
     <div id="lr-cards" class="lr-cards"></div>
@@ -2083,15 +2123,15 @@
   </div>
 
   <!-- Create a Request -->
-  <div id="lr-form-view" class="lr-view" hidden>
-    <div class="lr-bar">
+  <!-- Create a Request: a popup over the requests (dashboard.js openLeaveRequestForm). -->
+  <dialog id="lr-form-view" class="emp-profile emp-theme lr-create-dialog" aria-labelledby="lr-form-title">
+    <div class="dc-store-head">
       <div>
-        <h2 class="lr-heading">Create a Request</h2>
+        <h2 id="lr-form-title" class="dc-who-name">Create a Request</h2>
         <p class="lr-sub">Submit a new leave request for approval.</p>
       </div>
-      <button type="button" id="lr-back" class="lr-plain">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
-        <span>Back to List</span>
+      <button type="button" id="lr-back" class="emp-icon-btn" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
       </button>
     </div>
     <form id="lr-form" class="lr-form" novalidate>
@@ -2154,8 +2194,61 @@
         <button type="submit" id="lr-submit" class="lr-primary">Submit Leave Request</button>
       </div>
     </form>
-  </div>
+  </dialog>
 </section>
+
+<!-- Leave Approval › an employee's page › Leave Approvals (a click on the card's title): every request of theirs,
+     with the search (type, reason, status, who decided, code, month) and Filter beside it: the Filter popup (#pb-filter)
+     with Date, Pending, Approved, Rejected. A request opens its details; Approve / Reject as on the card. -->
+<dialog id="lv-all" class="emp-profile emp-theme lv-all" aria-labelledby="lv-all-title">
+  <div class="dc-store-head">
+    <div>
+      <p class="lr-card-code" id="lv-all-who"></p>
+      <h2 id="lv-all-title" class="dc-who-name">Leave Approvals</h2>
+    </div>
+    <button type="button" class="emp-icon-btn" data-lv-all="close" aria-label="Close">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+    </button>
+  </div>
+  <div class="lv-all-main">
+    <div class="lv-all-tools">
+      <label class="emp-search dc-search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="lv-all-search" type="search" placeholder="Search type, reason, status, approver or month" autocomplete="off" aria-label="Search leave approvals">
+      </label>
+      <button type="button" id="lv-all-filter" class="ml-btn ml-btn-soft lr-filter-btn" aria-haspopup="dialog" aria-keyshortcuts="F">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+        <span id="lv-all-filter-label">Filter</span>
+      </button>
+    </div>
+    <p id="lv-all-count" class="lv-all-count" aria-live="polite"></p>
+    <ul id="lv-all-list" class="lv-list lv-all-list"></ul>
+  </div>
+</dialog>
+
+<!-- Leave Approval › an employee's page › Recent Activities (a click on the card's title or View all): every activity of
+     their leave, with a search (what happened, leave type, who, code, date or month). -->
+<dialog id="lv-acts" class="emp-profile emp-theme lv-all lv-acts-dialog" aria-labelledby="lv-acts-title">
+  <div class="dc-store-head">
+    <div>
+      <p class="lr-card-code" id="lv-acts-who"></p>
+      <h2 id="lv-acts-title" class="dc-who-name">Recent Activities</h2>
+    </div>
+    <button type="button" class="emp-icon-btn" data-lv-acts="close" aria-label="Close">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+    </button>
+  </div>
+  <div class="lv-all-main">
+    <div class="lv-all-tools">
+      <label class="emp-search dc-search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="lv-acts-search" type="search" placeholder="Search activity, leave type, who, date or month" autocomplete="off" aria-label="Search activities">
+      </label>
+    </div>
+    <p id="lv-acts-count" class="lv-all-count" aria-live="polite"></p>
+    <ul id="lv-acts-list" class="lv-list lv-acts lv-all-list"></ul>
+  </div>
+</dialog>
 
 <!-- Leave Request › View Details: one request in full; Cancel Request (one's own, while Pending) or Approve / Reject
      (Manager Approval). -->
@@ -2187,26 +2280,30 @@
       <div>
         <p class="emp-kicker">Employee Management</p>
         <h1 id="lv-title" class="emp-title">Leave Approval</h1>
-        <p class="emp-subtitle">Approve or reject the employees' leave requests</p>
       </div>
     </div>
+    <!-- At the header's right end: Back (to the page before); on one employee's page, All employees -->
+    <button type="button" id="lv-back" class="emp-btn emp-btn-plain lv-back" aria-keyshortcuts="Escape">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+      <span>Back</span>
+    </button>
   </header>
 
   <!-- The employees -->
   <div id="lv-employees" class="dc-panel">
     <div class="dc-bar">
       <h2 class="dc-heading">Select Employee <span id="lv-count" class="dc-count"></span></h2>
-      <label class="emp-search dc-search">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-        <input id="lv-search" type="search" placeholder="Search name, team, role or ID" autocomplete="off" aria-label="Search employees" aria-keyshortcuts="/">
-      </label>
-    </div>
-    <!-- All / Pending / Approved / Rejected: the employees with requests in that state (how many). -->
-    <div class="lr-filter lv-filter" id="lv-filter" role="tablist" aria-label="Show employees">
-      <button type="button" class="lr-chip" role="tab" data-result="All" aria-selected="true">All <span class="lr-chip-count"></span></button>
-      <button type="button" class="lr-chip" role="tab" data-result="Pending" aria-selected="false" tabindex="-1">Pending <span class="lr-chip-count"></span></button>
-      <button type="button" class="lr-chip" role="tab" data-result="Approved" aria-selected="false" tabindex="-1">Approved <span class="lr-chip-count"></span></button>
-      <button type="button" class="lr-chip" role="tab" data-result="Rejected" aria-selected="false" tabindex="-1">Rejected <span class="lr-chip-count"></span></button>
+      <div class="dc-bar-tools lv-tools">
+        <!-- All / Pending: every employee, or those with a request waiting (how many). -->
+        <div class="lr-filter lv-filter" id="lv-filter" role="tablist" aria-label="Show employees">
+          <button type="button" class="lr-chip" role="tab" data-result="All" aria-selected="true">All <span class="lr-chip-count"></span></button>
+          <button type="button" class="lr-chip" role="tab" data-result="Pending" aria-selected="false" tabindex="-1">Pending <span class="lr-chip-count"></span></button>
+        </div>
+        <label class="emp-search dc-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="lv-search" type="search" placeholder="Search name, team, role or ID" autocomplete="off" aria-label="Search employees" aria-keyshortcuts="/">
+        </label>
+      </div>
     </div>
     <div id="lv-grid" class="dc-grid"></div>
     <div id="lv-empty" class="emp-empty" hidden></div>
@@ -2214,12 +2311,6 @@
 
   <!-- One employee's leave page -->
   <div id="lv-employee" class="dc-panel" hidden>
-    <div class="dc-who">
-      <button type="button" id="lv-back" class="emp-btn emp-btn-plain">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
-        <span>All employees</span>
-      </button>
-    </div>
     <div id="lv-employee-body" class="lv-body"></div>
   </div>
 </section>
@@ -7559,6 +7650,7 @@
 </dialog>
 
 <!-- Filter popup of the Purchase Book lists (Purchase Request, Quotation Request, Purchase Order, GRN): Filter button, or F.
+     Also the Document Storage Center's Company / Employee / Other Docs (Date and Expiry only).
      The rail on the left holds the filters each list's documents have; the panels are filled by dashboard.js (pbFilter). -->
 <dialog id="pb-filter" class="lookup pbf" aria-labelledby="pbf-title" aria-describedby="pbf-sub">
   <div class="pbf-head">
