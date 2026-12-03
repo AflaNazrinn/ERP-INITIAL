@@ -5141,8 +5141,9 @@ function renderDcEmployees() {
   const search = dcEl('emp-search').value.trim().toLowerCase();
   // Filter set: the documents of every employee that meet it, in place of the cards.
   const list = dcFilterList('employees');
-  list.rows = (docCenter.expiry?.items || []).map(item => ({ ...item, code: `${item.kind}:${item.id ?? item.employee.id}`,
-    createdOn: String(item.uploadedAt || '').slice(0, 10), expiryKey: item.bucket }));
+  list.rows = (docCenter.expiry?.items || []).map(item => ({ ...item,
+    code: item.kind === 'document' ? `DOC-${item.id}` : `${item.kind === 'passport' ? 'PP' : 'VISA'}-${item.employee.code || item.employee.id}`,
+    createdOn: String(item.uploadedAt || '').slice(0, 10) }));
   const filtering = dcFilterActive('employees') > 0;
   dcSyncFilterButton('employees');
   dcEl('emp-grid').hidden = filtering;
@@ -5271,18 +5272,23 @@ function dcBucketOf(expiry) {
   if (date <= iso(in10)) return 'tenDays';
   return date <= iso(month) ? 'month' : null;
 }
-// A date's Expiry filter window: dcBucketOf's, else later (after a month) or none (no expiry date).
-const dcExpiryKey = expiry => dcBucketOf(expiry) || (expiry ? 'later' : 'none');
+// Days from today to an expiry date (negative once expired), or null with none.
+function dcDaysLeft(expiry) {
+  if (!expiry) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((new Date(`${String(expiry).slice(0, 10)}T00:00`) - today) / 86400000);
+}
 /* Filter (F) on Company Docs, Employee Docs and Other Docs: the Purchase Book Filter popup (#pb-filter) with only
-   Date (the day the document was uploaded: a From / To range, a year or a month) and Expiry (Expired, Expiring in
-   10 days, Expiring in a month, Valid, No expiry). Each tab keeps its own conditions; nothing changes until Apply. */
+   Date (the day the document was uploaded: a From / To range, a year or a month) and Expiry (the days left, = < >
+   as Qty: < 20 with = 20 is expiring within 20 days, expired ones too; a document without one never matches); a
+   document ticked on either list shows only the ticked ones. Each tab keeps its own conditions; nothing changes until Apply. */
 const DC_DOC_FILTER = {
   tabs: ['date', 'expiry'], short: 'Doc', searchHint: 'name', empTheme: true,
   sub: 'Show the documents by the date they were uploaded and by expiry',
-  details: row => [row.name || row.originalName || '', ''],
+  details: row => [row.name || row.originalName || '', row.employee ? `${row.employee.name}${row.employee.code ? ` · ${row.employee.code}` : ''}` : (row.originalName || '')],
   // A passport / visa date on an employee's record was never uploaded: shown only while no date is set.
   dateMatch: (row, { from, to }) => (!from && !to) || Boolean(row.createdOn && (!from || row.createdOn >= from) && (!to || row.createdOn <= to)),
-  expiryOf: row => row.expiryKey,
 };
 const dcFilterLists = {};
 const dcFilterButton = kind => (kind === 'employees' ? dcEl('exp-filter') : dcEl(`${kind}-filter`));
@@ -5300,12 +5306,12 @@ function dcFilterList(kind) {
 }
 // How many conditions are set (Date, Expiry), for "Filter (2)".
 function dcFilterActive(kind) {
-  const { facets, range } = dcFilterList(kind);
-  return (range.from || range.to ? 1 : 0) + (facets.expiry.size ? 1 : 0);
+  const { facets, range, applied } = dcFilterList(kind);
+  return (range.from || range.to ? 1 : 0) + (pbfNumOn(facets.num.expiry) ? 1 : 0) + (applied.size ? 1 : 0);
 }
 function dcFilterPass(kind, row) {
   const list = dcFilterList(kind);
-  return pbfPass(DC_DOC_FILTER, { ...list.facets, ...list.range }, row);
+  return (!list.applied.size || list.applied.has(row.code)) && pbfPass(DC_DOC_FILTER, { ...list.facets, ...list.range }, row);
 }
 function dcSyncFilterButton(kind) {
   const active = dcFilterActive(kind);
@@ -5321,7 +5327,7 @@ function renderDcFiles(kind) {
   const tab = docCenter.files[kind];
   const list = dcFilterList(kind);
   const search = dcEl(`${kind}-search`).value.trim().toLowerCase();
-  list.rows = tab.rows.map(doc => ({ ...doc, code: String(doc.id), createdOn: String(doc.uploadedAt || '').slice(0, 10), expiryKey: dcExpiryKey(doc.expiryDate) }));
+  list.rows = tab.rows.map(doc => ({ ...doc, code: `DOC-${doc.id}`, createdOn: String(doc.uploadedAt || '').slice(0, 10), daysLeft: dcDaysLeft(doc.expiryDate) }));
   const shown = list.rows.filter(doc => dcFilterPass(kind, doc)
     && (!search || [doc.name, doc.originalName, doc.remarks, doc.uploadedBy].some(value => String(value || '').toLowerCase().includes(search))));
   list.shown = shown;
@@ -5592,8 +5598,21 @@ async function loadDocNotices() {
 }
 /* The bell's leave entries: how many requests wait for this user's approval (the manager's step, HR's; ?counts=1),
    opening Leave Approval on its Pending employees; and for managers HR's leave once an admin approved it (?hrNotices=1),
-   until it is over. Only an admin approves HR's leave; the manager is told, so they know HR will be away. Each new
-   approval also shows a message once (remembered in this browser, per company and login). */
+   until it is over or the manager opens it (then it leaves the bell: remembered in this browser, per company and
+   login). Only an admin approves HR's leave; the manager is told, so they know HR will be away. Each new approval
+   also shows a message once (remembered the same way). */
+const hrLeaveOpenedKey = () => `hrLeaveOpened:${pageCompany || ''}:${userAccess.userId ?? ''}`;
+function hrLeaveOpened() {
+  try { return JSON.parse(localStorage.getItem(hrLeaveOpenedKey()) || '[]'); } catch { return []; }
+}
+// An HR leave notice opened from the bell: gone from it from now on.
+function markHrLeaveOpened(id) {
+  if (!id) return;
+  const opened = hrLeaveOpened().filter(other => String(other) !== String(id));
+  localStorage.setItem(hrLeaveOpenedKey(), JSON.stringify([...opened, id].slice(-200)));
+  leaveNotices = leaveNotices.filter(r => String(r.id) !== String(id));
+  setTimeout(renderDocNotices);                          // after the click: the link it removes still navigates
+}
 let leaveNotices = [];
 let leaveWaiting = 0;
 let leaveNoticeSeq = 0;
@@ -5611,7 +5630,8 @@ async function loadLeaveNotices() {
     } catch { /* e.g. the leave tables are not there yet */ }
   }
   if (seq !== leaveNoticeSeq) return;
-  leaveNotices = Array.isArray(rows) ? rows : [];
+  const opened = hrLeaveOpened().map(String);
+  leaveNotices = (Array.isArray(rows) ? rows : []).filter(r => !opened.includes(String(r.id)));
   leaveWaiting = Object.values(counts || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
   renderDocNotices();
   announceHrLeave();
@@ -5654,6 +5674,7 @@ function leaveNoticeItems() {
     const link = empEl('a', 'doc-bell-item lvn-bell-item');
     link.href = '#/employee/leave-approval';
     link.dataset.employee = String(r.employee.id);
+    link.dataset.notice = String(r.id);
     const icon = empEl('span', 'doc-bell-icon');
     icon.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>';
     const text = empEl('span', 'doc-bell-text');
@@ -5715,6 +5736,7 @@ function initDocBell() {
         if (currentPage === 'leave') { closeLeaveEmployee(); setLeaveApprovalFilter('Pending'); } else leaveApproval.openPending = true;
         return;
       }
+      markHrLeaveOpened(link.dataset.notice);                // opened: off the bell
       if (currentPage === 'leave' && leaveApproval.loaded) openLeaveEmployee(link.dataset.employee);   // already here
       else leaveApproval.openEmployee = link.dataset.employee;
       return;
@@ -11133,10 +11155,10 @@ function initMasterFilter() {
      All       search and tick the documents to show (none ticked: all of them), as the masters' Filter
      Date      a From / To range, or a year (Whole year) or one month of it
      VAT       a switch: on VAT In (VAT enabled on the document: a line with VAT %), off VAT Out (VAT disabled); Clear both
-     Value, Disc %, Qty   = < > each keep their own number (the box shows the one picked): = 20 with < 20 is ≤ 20,
+     Value, Disc %, Qty, Expiry   = < > each keep their own number (the box shows the one picked): = 20 with < 20 is ≤ 20,
                > 20 with < 30 a range. Grand Total in OMR, the whole discount as a % of the gross, total quantity
      Employee  who raised the document (Requested By / Created By)
-     Expiry    the Document Storage Center's: Expired, Expiring in 10 days / a month, Valid, No expiry (ticked: shown)
+     Expiry    the Document Storage Center's: days left to the expiry date, = < > as Value (< 20 with = 20: within 20 days)
    The conditions add up, and nothing changes on the list until Apply Filters.
    Keys: ↑/↓ on the rail change the filter and → goes into it; in a list ↑/↓ walk search → Select All → rows,
    Space or Enter ticks, ← goes back to the rail, typing goes to the search; Ctrl+Enter applies, Esc closes. */
@@ -11150,7 +11172,7 @@ const PBF_TABS = {
   qty: { label: 'Qty', icon: '<path d="m21 8-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>' },
   party: { label: 'Supplier', icon: '<path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-6h6v6"/><path d="M3 21h18"/>' },
   emp: { label: 'Employee', icon: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>' },
-  // Expiry (Document Storage Center): tick the expiry windows to show (spec.expiryOf gives a row's window).
+  // Expiry (Document Storage Center): days left to the expiry date, = < > as Qty (PBF_NUM.expiry).
   expiry: { label: 'Expiry', icon: '<path d="M5 22h14M5 2h14M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2"/>' },
   // Status tabs (Leave Request): the documents of that status, searched and ticked as on All.
   pending: { label: 'Pending', status: 'Pending', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' },
@@ -11164,21 +11186,19 @@ const PBF_NUM = {
   disc: { unit: '%', placeholder: 'e.g. 5', name: 'discount', of: row => pbNum(row.discountPct), text: row => `${pbNum(row.discountPct)}%` },
   qty: { unit: '#', placeholder: 'e.g. 100', name: 'quantity', of: row => pbNum(row.totalQty),
     text: row => `${row.totalQty || 0} ${pbNum(row.totalQty) === 1 ? 'unit' : 'units'}` },
+  // Days left to the expiry date (negative once expired; none: no expiry date, never matched): < 20 with = 20 is
+  // expiring within 20 days.
+  expiry: { unit: 'Days', placeholder: 'e.g. 20', name: 'days', of: row => row.daysLeft ?? null,
+    text: row => (row.daysLeft === null || row.daysLeft === undefined ? 'No expiry'
+      : row.daysLeft < 0 ? `Expired ${-row.daysLeft} day${row.daysLeft === -1 ? '' : 's'} ago`
+        : row.daysLeft === 0 ? 'Expires today' : `${row.daysLeft} day${row.daysLeft === 1 ? '' : 's'} left`) },
 };
-// The Expiry filter's windows: key, the code column, label and what it covers (as dcBucketOf and the server).
-const PBF_EXPIRY = [
-  ['expired', '< TODAY', 'Expired', 'The expiry date has passed'],
-  ['tenDays', '0–10 DAYS', 'Expiring in 10 days', 'Expires today or within the next 10 days'],
-  ['month', '≤ 1 MONTH', 'Expiring in a month', 'Expires after the next 10 days, within a month'],
-  ['later', '> 1 MONTH', 'Valid', 'Expires more than a month from today'],
-  ['none', '—', 'No expiry', 'No expiry date set'],
-];
 const PBF_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // A list's conditions (list.facets); from / to are also the list's date range (list.range).
-const pbfEmpty = () => ({ from: '', to: '', year: null, month: null, vat: '', emps: new Set(), parties: new Set(), countries: new Set(), expiry: new Set(),
-  num: { value: pbfNumEmpty(), disc: pbfNumEmpty(), qty: pbfNumEmpty() } });
-const pbfClone = f => ({ ...f, emps: new Set(f.emps), parties: new Set(f.parties || []), countries: new Set(f.countries || []), expiry: new Set(f.expiry || []),
+const pbfEmpty = () => ({ from: '', to: '', year: null, month: null, vat: '', emps: new Set(), parties: new Set(), countries: new Set(),
+  num: { value: pbfNumEmpty(), disc: pbfNumEmpty(), qty: pbfNumEmpty(), expiry: pbfNumEmpty() } });
+const pbfClone = f => ({ ...f, emps: new Set(f.emps), parties: new Set(f.parties || []), countries: new Set(f.countries || []),
   num: Object.fromEntries(Object.entries(f.num).map(([key, c]) => [key, { ...c }])) });
 // A number filter: the number typed for = (eq), < (lt) and > (gt); '' = not used.
 // Matches: equal to eq, or inside the < / > bounds; so = 20 with < 20 is ≤ 20, and > 20 with < 30 is a range.
@@ -11277,13 +11297,16 @@ const pbfPeopleOf = (spec, row) => {
 function pbfPass(spec, f, row, skip) {
   if (skip !== 'date' && !(spec.dateMatch ? spec.dateMatch(row, f) : inDateRange(row, f))) return false;
   if (skip !== 'vat' && f.vat && pbfVatOf(row) !== f.vat) return false;
-  for (const [key, c] of Object.entries(f.num)) if (pbfNumOn(c) && !pbfNumMatch(c, PBF_NUM[key].of(row))) return false;
+  for (const [key, c] of Object.entries(f.num)) {
+    if (!pbfNumOn(c)) continue;
+    const value = PBF_NUM[key].of(row);
+    if (value === null || !pbfNumMatch(c, value)) return false;     // no value (no expiry date): not matched
+  }
   if (skip !== 'emp' && f.emps.size && !f.emps.has(pbfEmpKey(row[spec.employee.key]))) return false;
   // Supplier: any of the document's suppliers ticked (a request sent to several counts for each).
   if (skip !== 'party' && f.parties?.size && !pbfPartyList(spec, row).some(party => f.parties.has(party.key))) return false;
   // Country: the country of any of the document's parties ticked.
   if (skip !== 'country' && f.countries?.size && !pbfCountriesOf(spec, row).some(country => f.countries.has(country))) return false;
-  if (skip !== 'expiry' && f.expiry?.size && !f.expiry.has(spec.expiryOf(row))) return false;
   return true;
 }
 // The parties the Party filter goes by: with Debtors / Creditors (partyKinds) the document's customer and supplier.
@@ -11294,14 +11317,14 @@ function pbfCountriesOf(spec, row) {
   return parties.length ? [...new Set(parties.map(partyCountry))] : [NO_COUNTRY];
 }
 // The conditions besides the ticked documents and the dates (the list counts those itself), for "Filter (3)".
-const pbfActive = f => [f.vat, ...Object.values(f.num).map(pbfNumOn), f.emps.size, f.parties?.size, f.countries?.size, f.expiry?.size].filter(Boolean).length;
-const pbfKey = f => JSON.stringify([f.vat, f.num, [...f.emps], [...(f.parties || [])], [...(f.countries || [])], [...(f.expiry || [])]]);
+const pbfActive = f => [f.vat, ...Object.values(f.num).map(pbfNumOn), f.emps.size, f.parties?.size, f.countries?.size].filter(Boolean).length;
+const pbfKey = f => JSON.stringify([f.vat, f.num, [...f.emps], [...(f.parties || [])], [...(f.countries || [])]]);
 
 const pbFilter = { list: null, spec: null, f: null, picked: new Set(), tab: 'all', year: 0, query: {}, opener: null, op: 'eq' };
 const pbfEl = suffix => byId(`pbf-${suffix}`);
 const pbfIsOn = (tab, f = pbFilter.f) => ({
   all: pbFilter.picked.size > 0, date: Boolean(f.from || f.to), vat: Boolean(f.vat),
-  emp: f.emps.size > 0, party: f.parties.size > 0, expiry: f.expiry?.size > 0,
+  emp: f.emps.size > 0, party: f.parties.size > 0,
 }[tab] ?? (pbfStatusOf(tab)
   ? pbFilter.list.rows.some(row => row.status === pbfStatusOf(tab) && pbFilter.picked.has(row.code))
   : pbfNumOn(f.num[tab])));
@@ -11417,7 +11440,6 @@ function pbfRender() {
   if (tab === 'date') pbfRenderDate();
   else if (tab === 'emp') pbfRenderPeople();
   else if (tab === 'party') pbfRenderParties();
-  else if (tab === 'expiry') pbfRenderExpiry();
   else pbfRenderDocs();
   if (focusValue) {
     const again = focusValue.startsWith('v:') ? [...pbfEl('rows').querySelectorAll('.pbf-rb')].find(box => `v:${box.value}` === focusValue) : byId(focusValue);
@@ -11565,20 +11587,6 @@ function pbfRenderParties() {
   })), key => f.parties.has(key), query ? `No ${noun.toLowerCase()} matches “${pbFilter.query[tab].trim()}”.` : `None of the ${list.many} has a ${noun.toLowerCase()} yet.`);
   const ticked = all.filter(party => f.parties.has(party.key)).length;
   pbfEl('summary').replaceChildren(`${ticked} of ${all.length} ${noun.toLowerCase()}s selected `, el('span', '', `(${rows.length} visible)`));
-}
-
-// Expiry: one row a window (Expired, Expiring in 10 days …), with how many of the documents that meet the other
-// conditions are in it; the ticked windows are shown (none ticked: all).
-function pbfRenderExpiry() {
-  const { list, spec, f } = pbFilter;
-  const counts = {};
-  for (const row of list.rows) if (pbfPass(spec, f, row, 'expiry')) { const key = spec.expiryOf(row); counts[key] = (counts[key] || 0) + 1; }
-  const rows = PBF_EXPIRY.map(([key, code, title, sub]) => ({ key, code, title, sub, value: list.count(counts[key] || 0) }));
-  pbFilter.shown = rows;
-  pbfEl('tb-title').replaceChildren('Expiry', el('span', '', ` · ${rows.length} windows`));
-  pbfTable(['Window', 'Expiry', list.config.nouns], rows, key => f.expiry.has(key), '');
-  const meeting = list.rows.filter(row => pbfPass(spec, f, row)).length;
-  pbfEl('summary').replaceChildren(`${f.expiry.size} of ${rows.length} windows selected `, el('span', '', `(${list.count(meeting)} visible)`));
 }
 
 // The All countries dropdown beside the search (All tab): the parties' countries on these documents.
@@ -11849,7 +11857,7 @@ function initPbFilter() {
     const box = event.target;
     if (!box.classList.contains('pbf-rb')) return;
     const { tab, f } = pbFilter;
-    const set = tab === 'emp' ? f.emps : tab === 'party' ? f.parties : tab === 'expiry' ? f.expiry : pbFilter.picked;
+    const set = tab === 'emp' ? f.emps : tab === 'party' ? f.parties : pbFilter.picked;
     const keys = box.id === 'pbf-all' ? pbFilter.shown.map(item => item.key ?? item.code) : [box.value];
     const on = box.id === 'pbf-all' ? keys.some(k => !set.has(k)) : box.checked;
     for (const k of keys) if (on) set.add(k); else set.delete(k);
