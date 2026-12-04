@@ -5074,7 +5074,7 @@ function dcCard(employee) {
   const card = empEl('article', `dc-card${employee.status === 'Resigned' ? ' dc-card-resigned' : ''}`);
   card.tabIndex = 0;
   card.dataset.id = employee.id;
-  const role = [employee.department, employee.designation].filter(Boolean).join(' • ') || 'No team or designation';
+  const role = [employee.department, employee.designation].filter(Boolean).join(' · ') || 'No team or designation';
   card.setAttribute('aria-label', `${employee.name}, ${role}, ${employee.documentCount} document${employee.documentCount === 1 ? '' : 's'}`);
   const top = empEl('div', 'dc-card-top');
   const pills = empEl('span', 'lv-pills');
@@ -5085,11 +5085,34 @@ function dcCard(employee) {
     pills.append(empEl('span', `lv-pending lv-${shownResult.toLowerCase()}`, `${lvCountOf(employee, shownResult)} ${shownResult.toLowerCase()}`));
   }
   pills.append(empEl('span', `emp-pill emp-pill-${EMP_STATUS_CLASS[employee.status] || 'active'}`, employee.status || 'Active'));
-  top.append(empAvatar(employee), pills);
+  const who = empEl('div', 'dc-card-who');
+  const roleLine = empEl('p', 'dc-card-role', role);
+  roleLine.title = role;
+  who.append(empEl('h3', 'dc-card-name', employee.name), roleLine);
+  top.append(empAvatar(employee), who);
+  // Employee ID and Documents, side by side
+  const stats = empEl('div', 'dc-card-stats');
+  for (const [label, value, on] of [['Employee ID', employee.code || '—', false], ['Documents', String(employee.documentCount ?? 0), Boolean(employee.documentCount)]]) {
+    const stat = empEl('div', `dc-card-stat${on ? ' is-on' : ''}`);
+    stat.append(empEl('span', 'dc-card-stat-label', label), empEl('strong', 'dc-card-stat-value', value));
+    stats.append(stat);
+  }
   const foot = empEl('div', 'dc-card-foot');
-  foot.append(empEl('span', '', 'Total Documents'), empEl('span', `dc-badge${employee.documentCount ? ' is-on' : ''}`, String(employee.documentCount)));
-  card.append(top, empEl('h3', 'dc-card-name', employee.name), empEl('p', 'dc-card-role', role), foot);
+  const open = empEl('span', 'dc-card-open', 'Open files');
+  open.insertAdjacentHTML('beforeend', '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>');
+  foot.append(pills, open);
+  card.append(top, stats, foot);
   return card;
+}
+// The three tab cards' totals: Company / Other Docs once loaded, Employee Docs the employees' documents together.
+function dcSyncTotals() {
+  for (const kind of DC_FILE_TABS) dcEl(`total-${kind}`).textContent = docCenter.files[kind].loaded ? String(docCenter.files[kind].rows.length) : '–';
+  dcEl('total-employees').textContent = docCenter.employeesLoaded
+    ? String(docCenter.employees.reduce((sum, row) => sum + (Number(row.documentCount) || 0), 0)) : '–';
+}
+// "Showing 5 of 5" under the Select Employee bar.
+function dcSetShowing(shown, total, noun = '') {
+  dcEl('emp-showing').replaceChildren('Showing ', empEl('strong', '', String(shown)), ` of ${total}${noun ? ` ${noun}` : ''}`);
 }
 // Filter (Date, Expiry) on Employee Docs: every employee's documents (and passport / visa dates), any expiry.
 async function loadDcExpiry() {
@@ -5156,6 +5179,11 @@ function renderDcEmployees() {
     createdOn: String(item.uploadedAt || '').slice(0, 10) }));
   const filtering = dcFilterActive('employees') > 0;
   dcSyncFilterButton('employees');
+  dcSyncTotals();
+  const employees = docCenter.employees;
+  dcEl('emp-sub').textContent = docCenter.employeesLoaded
+    ? `${employees.length} employee${employees.length === 1 ? '' : 's'} · ${employees.filter(row => Number(row.documentCount) > 0).length} with documents`
+    : 'Loading employees…';
   dcEl('emp-grid').hidden = filtering;
   dcEl('exp-wrap').hidden = !filtering;
   if (filtering) {
@@ -5164,6 +5192,7 @@ function renderDcEmployees() {
     list.shown = shown;
     dcEl('exp-rows').replaceChildren(...shown.map(dcExpiryRow));
     dcEl('exp-wrap').hidden = !shown.length;
+    dcSetShowing(shown.length, list.rows.length, 'documents');
     dcEl('emp-count').textContent = docCenter.employeesLoaded ? String(docCenter.employees.length) : '';
     const empty = dcEl('emp-empty');
     empty.hidden = shown.length > 0;
@@ -5185,6 +5214,7 @@ function renderDcEmployees() {
       ? String(chip.dataset.result === 'All' ? matches.length : matches.filter(row => lvCountOf(row, chip.dataset.result) > 0).length) : '';
   }
   dcEl('emp-grid').replaceChildren(...shown.map(dcCard));
+  dcSetShowing(shown.length, rows.length);
   dcEl('emp-count').textContent = docCenter.employeesLoaded ? String(rows.length) : '';
   const empty = dcEl('emp-empty');
   empty.hidden = !docCenter.employeesLoaded || shown.length > 0;
@@ -5354,6 +5384,7 @@ function renderDcFiles(kind) {
     [[dcExpiry(doc.expiryDate)], [doc.remarks, 'dc-remarks'], [[dcWhen(doc.uploadedAt), doc.uploadedBy].filter(Boolean).join(' · '), 'dc-muted']],
     canDelete ? (row, button) => deleteDcFile(kind, row, button) : null)));
   dcEl(`${kind}-count`).textContent = tab.loaded ? String(tab.rows.length) : '';
+  dcSyncTotals();
   const empty = dcEl(`${kind}-empty`);
   empty.hidden = !tab.loaded || shown.length > 0;
   const none = `No ${DC_FILE_NOUN[kind]} yet.`;
@@ -5803,7 +5834,13 @@ function initDocCenterPage() {
         dcEl(`${kind}-empty`).hidden = true;
         dcEl(`${kind}-upload`).hidden = !canDo(DOC_CENTER_ROUTE, 'create');
       }
+      dcEl('emp-sub').textContent = '';
+      dcEl('emp-showing').replaceChildren();
+      dcSyncTotals();
       dcShowTab(dcIsFileTab(docCenter.tab) ? docCenter.tab : 'employees', true);
+      // The tab cards show every tab's total: the file tabs not shown are loaded too.
+      for (const kind of DC_FILE_TABS) if (kind !== docCenter.tab) loadDcFiles(kind);
+      if (docCenter.tab !== 'employees') loadDcEmployees();
     },
     firstField: () => dcFocusTarget(),
   };

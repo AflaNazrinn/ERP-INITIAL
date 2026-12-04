@@ -5171,3 +5171,69 @@ button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-
 .lr-tabs[hidden] { display: none; }
 /* The heading, the chips and the search in one white box. */
 #lr-list-view > .lr-bar { padding: 14px 18px 14px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px rgba(15, 23, 42, .04); }
+
+/* =====================================================================
+   Document Storage Center, new look: the three tabs as violet total cards (the open one ringed), the Select Employee
+   box with its subtitle and "Showing n of n", and the employee cards (Employee ID, Documents, Open files).
+   Scoped to #doc-center-page: Leave Approval's cards (.dc-card) keep their look.
+   ===================================================================== */
+#doc-center-page .dc-tabs-row { margin-top: 18px; }
+#doc-center-page .dc-tabs-row .dc-tabs {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; width: 100%; padding: 4px;
+  background: transparent; border: 0; box-shadow: none;
+}
+#doc-center-page .dc-tabs-row .dc-tab.dc-tab {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; height: auto; min-height: 96px; padding: 18px 20px;
+  border-radius: 14px; background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 100%); color: #fff;
+  text-transform: none; letter-spacing: 0; text-align: left; box-shadow: 0 10px 24px rgba(76, 29, 149, .22);
+  transition: transform .12s, box-shadow .12s, filter .12s;
+}
+#doc-center-page .dc-tabs-row .dc-tab:not([aria-selected="true"]):hover { background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 100%); filter: brightness(1.08); transform: translateY(-1px); }
+#doc-center-page .dc-tabs-row .dc-tab[aria-selected="true"] { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #6d28d9, 0 12px 28px rgba(76, 29, 149, .3); }
+#doc-center-page .dc-tabs-row .dc-tab:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #a78bfa; }
+.dc-stat-text { display: flex; flex-direction: column; min-width: 0; }
+.dc-stat-label { font-size: 14px; font-weight: 600; opacity: .92; }
+.dc-stat-num { margin-top: 4px; font-size: 28px; font-weight: 800; line-height: 1.1; }
+.dc-stat-sub { margin-top: 4px; font-size: 12px; font-weight: 500; opacity: .75; }
+.dc-stat-icon { flex: none; margin-top: 8px; opacity: .85; }
+
+/* Select Employee: icon, heading and subtitle; search and Filter; "Showing n of n" along the bottom */
+#doc-center-page #dc-employees > .dc-bar { padding: 16px 18px 0 18px; overflow: hidden; }
+#doc-center-page #dc-emp-count { display: none; }
+.dc-bar-title { display: flex; align-items: center; gap: 12px; }
+.dc-bar-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 10px; background: var(--accent-soft-2, #ede9fe); color: var(--accent-hover, #5b21b6); }
+.dc-bar-sub { margin: 2px 0 0; font-size: 12px; color: var(--ink-500); }
+.dc-bar-sub:empty { display: none; }
+#doc-center-page .dc-bar .dc-filter-btn { background: var(--surface); border: 1px solid var(--line); color: var(--ink-800); }
+#doc-center-page .dc-bar .dc-filter-btn.is-on { background: var(--accent-soft-2, #ede9fe); border-color: var(--accent-line); color: var(--accent-hover); }
+.dc-bar-foot {
+  flex: 1 0 100%; margin: 2px -18px 0; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--surface-muted);
+  text-align: right; font-size: 12px; color: var(--ink-500);
+}
+.dc-bar-foot strong { color: var(--ink-900); }
+.dc-bar-foot:empty { min-height: 40px; }
+
+/* Employee cards */
+#doc-center-page .dc-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+#doc-center-page .dc-card { padding: 16px 14px 0; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 4px 14px rgba(15, 23, 42, .04); overflow: hidden; }
+#doc-center-page .dc-card:hover { border-color: var(--accent-line); box-shadow: 0 10px 24px rgba(76, 29, 149, .1); }
+#doc-center-page .dc-card:focus-visible { background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px rgba(109, 40, 217, .3); }
+#doc-center-page .dc-card-top { align-items: center; justify-content: flex-start; gap: 10px; }
+#doc-center-page .dc-card .emp-avatar { width: 40px; height: 40px; font-size: 14px; flex: none; }
+.dc-card-who { min-width: 0; }
+#doc-center-page .dc-card-name { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.2; }
+#doc-center-page .dc-card-role { margin: 2px 0 0; font-size: 11px; }
+.dc-card-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.dc-card-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 8px; border-radius: 8px; background: var(--surface-muted); border: 1px solid var(--line); }
+.dc-card-stat-label { font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-card-stat-value { font-size: 13px; font-weight: 800; color: var(--ink-900); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-card-stat.is-on .dc-card-stat-value { color: var(--accent-hover); }
+#doc-center-page .dc-card-foot { gap: 8px; margin: 14px -14px 0; padding: 12px 14px; border-top: 1px solid var(--line); }
+#doc-center-page .dc-card-foot .lv-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.dc-card-open { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; font-weight: 700; color: var(--accent-hover, #5b21b6); }
+#doc-center-page .dc-card:hover .dc-card-open svg { transform: translateX(2px); }
+.dc-card-open svg { transition: transform .12s; }
+
+@media (max-width: 720px) {
+  #doc-center-page .dc-tabs-row .dc-tabs { grid-template-columns: 1fr; }
+}
