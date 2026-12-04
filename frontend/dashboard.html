@@ -1707,16 +1707,16 @@
   <div class="dc-tools dc-tabs-row">
     <div class="dc-tabs" role="tablist" aria-label="Documents">
       <button type="button" id="dc-tab-company" class="dc-tab" role="tab" data-dc-tab="company" aria-controls="dc-company" aria-selected="false" aria-keyshortcuts="C">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"></rect><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"></path></svg>
-        <span>Company Docs</span>
+        <span class="dc-stat-text"><span class="dc-stat-label">Company Docs</span><strong id="dc-total-company" class="dc-stat-num">–</strong><span class="dc-stat-sub">Total documents</span></span>
+        <svg class="dc-stat-icon" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"></rect><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"></path></svg>
       </button>
       <button type="button" id="dc-tab-employees" class="dc-tab" role="tab" data-dc-tab="employees" aria-controls="dc-employees" aria-selected="true" aria-keyshortcuts="E">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"></path></svg>
-        <span>Employee Docs</span>
+        <span class="dc-stat-text"><span class="dc-stat-label">Employee Docs</span><strong id="dc-total-employees" class="dc-stat-num">–</strong><span class="dc-stat-sub">Total documents</span></span>
+        <svg class="dc-stat-icon" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"></path></svg>
       </button>
       <button type="button" id="dc-tab-other" class="dc-tab" role="tab" data-dc-tab="other" aria-controls="dc-other" aria-selected="false" aria-keyshortcuts="O">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg>
-        <span>Other Docs</span>
+        <span class="dc-stat-text"><span class="dc-stat-label">Other Docs</span><strong id="dc-total-other" class="dc-stat-num">–</strong><span class="dc-stat-sub">Total documents</span></span>
+        <svg class="dc-stat-icon" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg>
       </button>
     </div>
   </div>
@@ -1724,7 +1724,13 @@
   <!-- Employee Docs: the employees -->
   <div id="dc-employees" class="dc-panel" role="tabpanel" aria-labelledby="dc-tab-employees">
     <div class="dc-bar">
-      <h2 class="dc-heading">Select Employee <span id="dc-emp-count" class="dc-count"></span></h2>
+      <div class="dc-bar-title">
+        <span class="dc-bar-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"></path></svg></span>
+        <div>
+          <h2 class="dc-heading">Select Employee <span id="dc-emp-count" class="dc-count"></span></h2>
+          <p id="dc-emp-sub" class="dc-bar-sub"></p>
+        </div>
+      </div>
       <div class="dc-bar-tools">
         <label class="emp-search dc-search">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
@@ -1732,10 +1738,11 @@
         </label>
         <!-- Filter (F): the Purchase Book Filter popup (#pb-filter) with Date (uploaded on) and Expiry. -->
         <button type="button" id="dc-exp-filter" class="ml-btn ml-btn-soft lr-filter-btn dc-filter-btn" aria-haspopup="dialog" aria-keyshortcuts="F" title="Filter the employees' documents by upload date and expiry">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"></path></svg>
           <span id="dc-exp-filter-label">Filter</span>
         </button>
       </div>
+      <p id="dc-emp-showing" class="dc-bar-foot" aria-live="polite"></p>
     </div>
     <div id="dc-emp-grid" class="dc-grid"></div>
     <div id="dc-exp-wrap" class="dc-table-wrap" hidden>
@@ -1784,7 +1791,7 @@
         </label>
         <!-- Filter (F): the Purchase Book Filter popup (#pb-filter) with Date (uploaded on) and Expiry. -->
         <button type="button" id="dc-company-filter" class="ml-btn ml-btn-soft lr-filter-btn dc-filter-btn" aria-haspopup="dialog" aria-keyshortcuts="F" title="Filter the company documents by upload date and expiry">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"></path></svg>
           <span id="dc-company-filter-label">Filter</span>
         </button>
         <button type="button" id="dc-company-upload" class="emp-btn emp-btn-primary" aria-keyshortcuts="U" title="Store a document: its name, the file and its expiry date. A file can also be dropped on the list.">
@@ -1812,7 +1819,7 @@
         </label>
         <!-- Filter (F): the Purchase Book Filter popup (#pb-filter) with Date (uploaded on) and Expiry. -->
         <button type="button" id="dc-other-filter" class="ml-btn ml-btn-soft lr-filter-btn dc-filter-btn" aria-haspopup="dialog" aria-keyshortcuts="F" title="Filter the other documents by upload date and expiry">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"></path></svg>
           <span id="dc-other-filter-label">Filter</span>
         </button>
         <button type="button" id="dc-other-upload" class="emp-btn emp-btn-primary" aria-keyshortcuts="U" title="Store a document: its name, the file and its expiry date. A file can also be dropped on the list.">
