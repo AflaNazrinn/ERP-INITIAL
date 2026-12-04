@@ -7853,6 +7853,7 @@ function lnShowTab(tab, focus = false) {
   lnEl('tabs').style.setProperty('--ln-cols', String(Math.max(4, Object.values(allowed).filter(Boolean).length)));
   lnEl('subtitle').hidden = !self || loanState.creating;   // Create a Request: the title alone
   document.getElementById('loan-page').classList.toggle('ln-approval', !self);
+  document.getElementById('loan-page').classList.toggle('ln-creating', loanState.creating);   // Create a Request: its own heading alone
   lnEl('header-back').hidden = self;
   lnEl('mine').hidden = tab !== 'mine' || loanState.creating;
   lnEl('create').hidden = tab !== 'mine' || !loanState.creating;
