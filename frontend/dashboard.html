@@ -6903,7 +6903,7 @@
   </form>
 </section>
 
-<!-- MARGIN REPORT  (#/entry/margin-report · Quick Menu › Transaction Entry). One row per sale (POS, Souq and Tax Invoices): its
+<!-- MARGIN REPORT  (#/entry/margin-report · Quick Menu › Transaction Entry). One row per sale (POS, Souq and Tax Invoices, delivery notes not invoiced yet): its
      value before VAT, its cost at the average buying cost and the profit between them (api/margin-report.php); View: its items. -->
 <section id="mrg-page" class="form-page form-page-auto fp-theme-purchase fp-theme-entry stk" aria-labelledby="mrg-title" hidden>
   <header class="fp-header">
@@ -6932,15 +6932,15 @@
 
   <div class="fp-card ml-card stk-card">
     <div class="stk-filters">
-      <div class="stk-heading"><h2>All Sales</h2><p>POS, Souq and Tax Invoices, newest first. The cards add up the sales shown.</p></div>
-      <label class="ml-search stk-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input id="mrg-search" type="search" placeholder="Search invoice, customer, item..." autocomplete="off" aria-label="Search sales" aria-keyshortcuts="/"></label>
-      <select id="mrg-channel" class="fp-input fp-select stk-select stk-select-sm" aria-label="Kind of sale"><option value="">All Sales</option><option value="shop">Shop (POS)</option><option value="souq">Souq</option><option value="corporate">Corporate (Tax)</option></select>
+      <div class="stk-heading"><h2>All Sales</h2><p>Delivery notes and invoices, newest first. Once invoiced, a delivery note shows as its invoice.</p></div>
+      <label class="ml-search stk-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input id="mrg-search" type="search" placeholder="Search document, customer, item..." autocomplete="off" aria-label="Search sales" aria-keyshortcuts="/"></label>
+      <select id="mrg-channel" class="fp-input fp-select stk-select stk-select-sm" aria-label="Kind of sale"><option value="">All Sales</option><option value="shop">Shop (POS)</option><option value="souq">Souq</option><option value="corporate">Corporate (Tax)</option><option value="delivery">Delivery Note</option></select>
       <select id="mrg-result" class="fp-input fp-select stk-select stk-select-sm" aria-label="Profit or loss"><option value="">All Results</option><option value="profit">Profit</option><option value="loss">Loss</option><option value="missing">Cost missing</option></select>
       <input id="mrg-from" class="fp-input stk-date" type="date" aria-label="From date"><span class="stk-to">to</span><input id="mrg-to" class="fp-input stk-date" type="date" aria-label="To date">
     </div>
     <div class="ml-table-wrap">
       <table class="ml-table stk-table">
-        <thead><tr><th>S.No</th><th>Date</th><th>Invoice No</th><th>Customer</th><th>Salesman</th><th class="num">Items</th><th class="num" title="Before VAT, after discounts, without shipping">Sales Value</th><th class="num" title="What one unit of each item cost to buy, on average (opening stock, GRNs, purchases)">Avg Buying Cost</th><th class="num" title="Each item's quantity × its average buying cost. Free goods are counted in the cost">Buying Cost</th><th class="num" title="Sales value − cost. Items with no buying cost are left out">Margin Profit</th><th class="num" title="Margin profit ÷ sales value">Margin %</th><th class="center">Action</th></tr></thead>
+        <thead><tr><th>S.No</th><th>Date</th><th>Document No</th><th>Customer</th><th>Salesman</th><th class="num">Items</th><th class="num" title="Before VAT, after discounts, without shipping">Sales Value</th><th class="num" title="Each item's quantity × its average buying cost. Free goods are counted in the cost">Buying Cost</th><th class="num" title="Sales value − cost. Items with no buying cost are left out">Margin Profit</th><th class="num" title="Margin profit ÷ sales value">Margin %</th><th class="center">Action</th></tr></thead>
         <tbody id="mrg-body"></tbody>
       </table>
       <div id="mrg-empty" class="table-state" hidden>No sales match.</div>

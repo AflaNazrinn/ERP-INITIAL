@@ -3321,9 +3321,6 @@ body:is([data-page="sa"], [data-page="sa-list"], [data-page="st"], [data-page="s
 #mrg-page .stk-act.is-history { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 #mrg-page .stk-money.is-profit { color: #15803d; }
 #mrg-page .stk-money.is-loss { color: #dc2626; }
-#mrg-page .mrg-per { margin-top: 2px; font-family: var(--font-ui); font-size: 10.5px; font-weight: 600; color: var(--ink-500); }
-#mrg-page .mrg-cost-line { display: flex; justify-content: flex-end; gap: 8px; white-space: nowrap; line-height: 1.6; }
-#mrg-page .mrg-cost-item { max-width: 110px; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-ui); font-size: 11px; color: var(--ink-500); }
 #mrg-page .mrg-missing { margin-top: 2px; font-family: var(--font-ui); font-size: 10.5px; font-weight: 700; color: #b45309; }
 .stk-gap { padding: 0 4px; color: var(--ink-500); }
 .stk-hist { width: min(1180px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 0; border-radius: 16px; box-shadow: 0 24px 60px rgba(15, 23, 42, .3); }
