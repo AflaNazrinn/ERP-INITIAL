@@ -19805,6 +19805,31 @@ function mrgFigureCells(sum) {
   return [mrgMoneyCell(sum.value), mrgMoneyCell(known ? sum.cost : null), mrgMoneyCell(known ? sum.profit : null, mrgTone(sum.profit)),
     el('td', `num stk-money ${mrgTone(sum.profit)}`.trim(), mrgPct(sum))];
 }
+// Avg Buying Cost of a sale: its item's cost per unit; with several items, each item's (the first three, then how many more).
+const MRG_COST_LINES = 3;
+function mrgAvgCostCell(sale) {
+  const items = [...new Map(sale.lines.map(line => [line.code || line.name, line])).values()];
+  if (items.length === 1) {
+    const td = mrgMoneyCell(items[0].unitCost);
+    if (items[0].unitCost !== null) td.append(el('div', 'mrg-per', `per ${items[0].unit || 'unit'}`));
+    return td;
+  }
+  const td = el('td', 'num stk-money mrg-costs');
+  for (const line of items.slice(0, MRG_COST_LINES)) {
+    const row = el('div', 'mrg-cost-line');
+    row.title = line.name;
+    row.append(el('span', 'mrg-cost-item', line.code || line.name), line.unitCost === null ? el('span', 'stk-dash', '–') : el('span', '', mrgMoney(line.unitCost)));
+    td.append(row);
+  }
+  if (items.length > MRG_COST_LINES) td.append(el('div', 'mrg-per', `+${items.length - MRG_COST_LINES} more · View`));
+  return td;
+}
+// The same for Export and Print: one cost, or "code: cost" for each item.
+const mrgAvgCostText = sale => {
+  const items = [...new Map(sale.lines.map(line => [line.code || line.name, line])).values()];
+  const cost = line => (line.unitCost === null ? '–' : mrgMoney(line.unitCost));
+  return items.length === 1 ? (items[0].unitCost === null ? '' : cost(items[0])) : items.map(line => `${line.code || line.name}: ${cost(line)}`).join('; ');
+};
 const mrgMissingText = sum => `${sum.missing} item${sum.missing === 1 ? '' : 's'} without a buying cost`;
 
 function mrgRender() {
@@ -19840,7 +19865,7 @@ function mrgRender() {
     const action = el('td', 'center');
     action.append(view);
     tr.append(el('td', 'stk-mono', String(start + i + 1)), el('td', 'stk-mono', stkDate(sale.date)), ref, el('td', 'stk-party', sale.customer || '—'),
-      el('td', 'stk-point', sale.salesman || '—'), el('td', 'num stk-mono', String(sale.lines.length)), ...figures, action);
+      el('td', 'stk-point', sale.salesman || '—'), el('td', 'num stk-mono', String(sale.lines.length)), figures[0], mrgAvgCostCell(sale), ...figures.slice(1), action);
     return tr;
   }));
   mrgEl('empty').hidden = rows.length > 0;
@@ -19879,7 +19904,7 @@ function mrgOpenView(key) {
   const known = sum.costed > 0;
   const profit = card('Margin Profit', known ? mrgMoney(sum.profit) : '–', known, tone);
   if (sum.missing) profit.append(el('div', 'mrg-missing', `Leaves out ${mrgMissingText(sum)}`));
-  mrgEl('view-kpis').replaceChildren(card('Sales Value', mrgMoney(sum.value), true), card('Cost', known ? mrgMoney(sum.cost) : '–', known), profit, card('Margin %', mrgPct(sum), false, tone));
+  mrgEl('view-kpis').replaceChildren(card('Sales Value', mrgMoney(sum.value), true), card('Buying Cost', known ? mrgMoney(sum.cost) : '–', known), profit, card('Margin %', mrgPct(sum), false, tone));
   mrgEl('view-body').replaceChildren(...sale.lines.map(line => {
     const tr = el('tr');
     const item = el('td', 'stk-item');
@@ -19901,11 +19926,11 @@ function mrgOpenView(key) {
 // Export and Print: every sale the filters show, on all the pages.
 function mrgTable() {
   return { title: 'Margin Report',
-    head: ['S.No', 'Date', 'Invoice No', 'Type', 'Customer', 'Salesman', 'Items', 'Sales Value', 'Cost', 'Margin Profit', 'Margin %', 'Items Left Out'],   // left out: no buying cost ("cost" in the heading would make Excel show money)
+    head: ['S.No', 'Date', 'Invoice No', 'Type', 'Customer', 'Salesman', 'Items', 'Sales Value', 'Avg Buying Cost', 'Buying Cost', 'Margin Profit', 'Margin %', 'Items Left Out'],   // left out: no buying cost ("cost" in the heading would make Excel show money)
     rows: mrgFiltered().map((sale, i) => {
       const { sum } = sale;
       const known = sum.costed > 0;
-      return [String(i + 1), stkDate(sale.date), sale.ref, MRG_KIND[sale.channel], sale.customer, sale.salesman, String(sale.lines.length), mrgMoney(sum.value),
+      return [String(i + 1), stkDate(sale.date), sale.ref, MRG_KIND[sale.channel], sale.customer, sale.salesman, String(sale.lines.length), mrgMoney(sum.value), mrgAvgCostText(sale),
         known ? mrgMoney(sum.cost) : '', known ? mrgMoney(sum.profit) : '', sum.costedValue > 0 ? mrgPct(sum).replace('%', '') : '', sum.missing ? String(sum.missing) : ''];
     }) };
 }
@@ -19936,7 +19961,7 @@ function mrgPrint() {
     <h1>${esc(company)} · ${esc(title)}</h1><p>${rows.length} sale${rows.length === 1 ? '' : 's'} · ${esc(dates)} · values before VAT, in ${esc(BASE_CURRENCY)} · cost at the average buying cost${total.missing ? ` · profit leaves out ${esc(mrgMoney(total.value - total.costedValue))} sold without a buying cost` : ''} · printed ${esc(new Date().toLocaleString('en-GB'))}</p>
     <table><thead><tr>${head.map((h, i) => cell('th', h, i)).join('')}</tr></thead>
     <tbody>${rows.map(row => `<tr>${row.map((v, i) => cell('td', v, i)).join('')}</tr>`).join('') || `<tr><td colspan="${head.length}">Nothing to show.</td></tr>`}
-    ${rows.length ? `<tr class="total"><td colspan="7">Total</td>${[mrgMoney(total.value), mrgMoney(total.cost), mrgMoney(total.profit), mrgPct(total).replace('%', ''), total.missing || ''].map(v => cell('td', v, 7)).join('')}</tr>` : ''}</tbody></table>
+    ${rows.length ? `<tr class="total"><td colspan="7">Total</td>${[mrgMoney(total.value), '', mrgMoney(total.cost), mrgMoney(total.profit), mrgPct(total).replace('%', ''), total.missing || ''].map(v => cell('td', v, 7)).join('')}</tr>` : ''}</tbody></table>
     <script>window.onload = () => { window.print(); };<\/script></body></html>`);
   win.document.close();
 }
