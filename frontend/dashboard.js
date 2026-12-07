@@ -8932,7 +8932,9 @@ function renderModuleHome(moduleKey) {
   if (!module) {
     const modules = allowedModules();
     head.hidden = true;
-    grid.className = 'mh-grid';
+    grid.className = 'mh-grid mh-grid-home';
+    // Up to four in one row, more in two even rows (7: four and three), so no card is left alone on a row.
+    grid.style.setProperty('--mh-cols', String(modules.length > 4 ? Math.min(4, Math.ceil(modules.length / 2)) : Math.max(1, modules.length)));
     grid.replaceChildren(...modules.map(entry => moduleCard({
       href: `#/modules/${entry.key}`, letter: entry.letter, icon: entry.icon, nameHtml: entry.nameHtml, name: entry.name, desc: entry.desc,
       foot: 'Open module', module: entry.key,
@@ -19730,6 +19732,271 @@ function itrInit() {
   for (const id of ['brand', 'status']) itrEl(id).addEventListener('change', again);
 }
 
+/* ---------- Margin Report (Transaction Entry › Margin Report, #/entry/margin-report) ----------
+   One row per sale (POS, Souq and Tax Invoices): sales value − quantity × Avg Buying Cost = margin profit. The server
+   sends every line with its value and its item's average buying cost (api/margin-report.php, src/margin_report.php).
+   An item with no buying cost is left out of the profit and the margin % (not counted as all profit): the row and the
+   cards say so. The cards add up the sales the filters show. View: the sale item by item. */
+const MRG_PAGE_SIZE = 12;
+const MRG_KIND = { shop: 'POS Invoice', souq: 'Souq Invoice', corporate: 'Tax Invoice' };
+const mrg = { sales: null, page: 1, loading: null, key: null };
+const mrgEl = suffix => byId(`mrg-${suffix}`);
+const mrgMoney = value => stkMoney(Math.abs(value) < 0.0005 ? 0 : value).replace('-', '−');
+const mrgPct = sum => (sum.costedValue > 0 ? `${(sum.profit / sum.costedValue * 100).toFixed(1).replace(/^-0\.0$/, '0.0').replace('-', '−')}%` : '–');
+const mrgTone = profit => (profit > 0.0005 ? 'is-profit' : profit < -0.0005 ? 'is-loss' : '');
+
+// Totals of sale lines. costedValue: the value of the lines whose cost is known, which the profit is worked out on.
+function mrgSum(lines) {
+  const sum = { value: 0, cost: 0, costedValue: 0, missing: 0, costed: 0 };
+  for (const line of lines) {
+    sum.value += line.value;
+    if (line.unitCost === null) { sum.missing += 1; continue; }
+    sum.costed += 1;
+    sum.costedValue += line.value;
+    sum.cost += line.qty * line.unitCost;
+  }
+  sum.profit = sum.costedValue - sum.cost;
+  return sum;
+}
+
+function mrgFiltered() {
+  const q = mrgEl('search').value.trim().toLowerCase();
+  const channel = mrgEl('channel').value;
+  const result = mrgEl('result').value;
+  const from = mrgEl('from').value;
+  const to = mrgEl('to').value;
+  return mrg.sales.filter(sale => (!channel || sale.channel === channel) && (!from || sale.date >= from) && (!to || sale.date <= to)
+    && (!result || (result === 'missing' ? sale.sum.missing > 0 : mrgTone(sale.sum.profit) === `is-${result}`))
+    && (!q || stkText(sale.ref, sale.customer, sale.salesman, ...sale.lines.flatMap(line => [line.code, line.name])).includes(q)));
+}
+
+async function mrgLoad() {
+  if (mrg.loading) return mrg.loading;
+  mrgEl('synced').textContent = 'Loading…';
+  mrg.loading = (async () => {
+    try {
+      const data = await apiRequest('api/margin-report.php');
+      mrg.sales = data.sales.map(sale => ({ ...sale, sum: mrgSum(sale.lines) }));
+      const at = new Date(data.generatedAt);
+      mrgEl('synced').textContent = `Last updated: ${at.toLocaleDateString('en-GB')} ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+      mrgRender();
+      return true;
+    } catch (error) {
+      mrgEl('synced').textContent = 'Could not load';
+      showToast('The margin report could not be loaded', error.message, true);
+      return false;
+    } finally {
+      mrg.loading = null;
+    }
+  })();
+  return mrg.loading;
+}
+
+function mrgMoneyCell(value, tone = '') {
+  const td = el('td', `num stk-money ${tone}`.trim());
+  if (value === null) td.append(el('span', 'stk-dash', '–'));
+  else td.append(mrgMoney(value), el('small', '', ` ${BASE_CURRENCY}`));
+  return td;
+}
+// Sales value, cost, profit and margin % of a sale or of one line; – where no cost is known.
+function mrgFigureCells(sum) {
+  const known = sum.costed > 0;
+  return [mrgMoneyCell(sum.value), mrgMoneyCell(known ? sum.cost : null), mrgMoneyCell(known ? sum.profit : null, mrgTone(sum.profit)),
+    el('td', `num stk-money ${mrgTone(sum.profit)}`.trim(), mrgPct(sum))];
+}
+const mrgMissingText = sum => `${sum.missing} item${sum.missing === 1 ? '' : 's'} without a buying cost`;
+
+function mrgRender() {
+  if (!mrg.sales) return;
+  const rows = mrgFiltered();
+  const total = mrgSum(rows.flatMap(sale => sale.lines));
+  const card = (id, value) => mrgEl(`kpi-${id}`).replaceChildren(document.createTextNode(mrgMoney(value)), el('small', '', ` ${BASE_CURRENCY}`));
+  card('value', total.value);
+  card('cost', total.cost);
+  card('profit', total.profit);
+  mrgEl('kpi-pct').textContent = mrgPct(total);
+  for (const id of ['profit', 'pct']) {
+    mrgEl(`kpi-${id}`).classList.toggle('is-in', total.profit > 0.0005);
+    mrgEl(`kpi-${id}`).classList.toggle('is-out', total.profit < -0.0005);
+  }
+  mrgEl('kpi-value-note').textContent = `${rows.length} sale${rows.length === 1 ? '' : 's'} · before VAT, after discounts`;
+  mrgEl('kpi-profit-note').textContent = total.missing
+    ? `Leaves out ${mrgMoney(total.value - total.costedValue)} ${BASE_CURRENCY} sold without a buying cost` : 'Sales value − cost';
+
+  const pages = Math.max(1, Math.ceil(rows.length / MRG_PAGE_SIZE));
+  mrg.page = Math.min(Math.max(1, mrg.page), pages);
+  const start = (mrg.page - 1) * MRG_PAGE_SIZE;
+  mrgEl('body').replaceChildren(...rows.slice(start, start + MRG_PAGE_SIZE).map((sale, i) => {
+    const tr = el('tr');
+    const ref = el('td');
+    ref.append(el('div', 'stk-mono stk-strong', sale.ref), el('div', 'stk-sku', MRG_KIND[sale.channel]));
+    const figures = mrgFigureCells(sale.sum);
+    if (sale.sum.missing) figures[2].append(el('div', 'mrg-missing', mrgMissingText(sale.sum)));
+    const view = el('button', 'stk-act is-history', 'View');
+    view.type = 'button';
+    view.dataset.mrgView = sale.key;
+    view.setAttribute('aria-label', `View ${sale.ref}`);
+    const action = el('td', 'center');
+    action.append(view);
+    tr.append(el('td', 'stk-mono', String(start + i + 1)), el('td', 'stk-mono', stkDate(sale.date)), ref, el('td', 'stk-party', sale.customer || '—'),
+      el('td', 'stk-point', sale.salesman || '—'), el('td', 'num stk-mono', String(sale.lines.length)), ...figures, action);
+    return tr;
+  }));
+  mrgEl('empty').hidden = rows.length > 0;
+  mrgEl('empty').textContent = mrg.sales.length ? 'No sales match.' : 'No sales yet. POS, Souq and Tax Invoices show here.';
+  mrgEl('count').textContent = `Showing ${rows.length ? start + 1 : 0} to ${Math.min(rows.length, start + MRG_PAGE_SIZE)} of ${rows.length} sale${rows.length === 1 ? '' : 's'}`;
+  const button = (label, target, disabled) => {
+    const current = label === String(mrg.page);
+    const b = el('button', `ml-page${current ? ' ml-page-current' : ''}`, label);
+    b.type = 'button';
+    b.disabled = disabled;
+    if (current) b.setAttribute('aria-current', 'page');
+    b.addEventListener('click', () => { mrg.page = target; mrgRender(); mrgEl('pager').querySelector('[aria-current]')?.focus(); });
+    return b;
+  };
+  const numbers = auditPageNumbers(pages, mrg.page);
+  mrgEl('pager').replaceChildren(button('‹ Previous', mrg.page - 1, mrg.page <= 1),
+    ...numbers.flatMap((n, i) => [...(i && n - numbers[i - 1] > 1 ? [el('span', 'stk-gap', '…')] : []), button(String(n), n, false)]),
+    button('Next ›', mrg.page + 1, mrg.page >= pages));
+}
+
+function mrgOpenView(key) {
+  const sale = mrg.sales.find(entry => entry.key === key);
+  if (!sale) return;
+  mrg.key = key;
+  const { sum } = sale;
+  mrgEl('view-title').textContent = sale.ref;
+  mrgEl('view-meta').textContent = [MRG_KIND[sale.channel], stkDate(sale.date), sale.customer, sale.salesman && `Salesman: ${sale.salesman}`].filter(Boolean).join('  ·  ');
+  const card = (label, text, unit, tone = '') => {
+    const box = el('div');
+    const value = el('strong', tone, text);
+    if (unit) value.append(el('small', '', ` ${BASE_CURRENCY}`));
+    box.append(el('span', '', label), value);
+    return box;
+  };
+  const tone = { 'is-profit': 'is-in', 'is-loss': 'is-out' }[mrgTone(sum.profit)] || '';
+  const known = sum.costed > 0;
+  const profit = card('Margin Profit', known ? mrgMoney(sum.profit) : '–', known, tone);
+  if (sum.missing) profit.append(el('div', 'mrg-missing', `Leaves out ${mrgMissingText(sum)}`));
+  mrgEl('view-kpis').replaceChildren(card('Sales Value', mrgMoney(sum.value), true), card('Cost', known ? mrgMoney(sum.cost) : '–', known), profit, card('Margin %', mrgPct(sum), false, tone));
+  mrgEl('view-body').replaceChildren(...sale.lines.map(line => {
+    const tr = el('tr');
+    const item = el('td', 'stk-item');
+    item.append(el('div', 'stk-item-name', line.name), ...(line.code ? [el('div', 'stk-sku', `SKU: ${line.code}`)] : []));
+    const qty = el('td', 'num');
+    qty.append(stkUnitQty(itrQty(line.qty), line.unit));
+    const price = line.free ? el('td', 'num stk-money', 'Free') : mrgMoneyCell(line.value / line.qty);
+    const cost = mrgMoneyCell(line.unitCost);
+    if (line.unitCost === null) cost.title = 'No buying cost: never bought with a price, and none set on the item';
+    tr.append(item, qty, price, cost, ...mrgFigureCells(mrgSum([line])));
+    return tr;
+  }));
+  const dialog = byId('mrg-view');
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector('.stk-hist-body').scrollTop = 0;
+  dialog.querySelector('.stk-hist-foot button').focus();
+}
+
+// Export and Print: every sale the filters show, on all the pages.
+function mrgTable() {
+  return { title: 'Margin Report',
+    head: ['S.No', 'Date', 'Invoice No', 'Type', 'Customer', 'Salesman', 'Items', 'Sales Value', 'Cost', 'Margin Profit', 'Margin %', 'Items Left Out'],   // left out: no buying cost ("cost" in the heading would make Excel show money)
+    rows: mrgFiltered().map((sale, i) => {
+      const { sum } = sale;
+      const known = sum.costed > 0;
+      return [String(i + 1), stkDate(sale.date), sale.ref, MRG_KIND[sale.channel], sale.customer, sale.salesman, String(sale.lines.length), mrgMoney(sum.value),
+        known ? mrgMoney(sum.cost) : '', known ? mrgMoney(sum.profit) : '', sum.costedValue > 0 ? mrgPct(sum).replace('%', '') : '', sum.missing ? String(sum.missing) : ''];
+    }) };
+}
+function mrgExport() {
+  if (!mrg.sales) return;
+  const { title, head, rows } = mrgTable();
+  downloadXlsx(`Margin-Report-${todayInputValue()}.xlsx`, title, head, rows);
+  showToast('Export ready', `${rows.length} sale${rows.length === 1 ? '' : 's'} saved as an Excel file.`);
+}
+function mrgPrint() {
+  if (!mrg.sales) return;
+  const { title, head, rows } = mrgTable();
+  const total = mrgSum(mrgFiltered().flatMap(sale => sale.lines));
+  const esc = value => String(value ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const company = byId('app')?.querySelector('.brand-name')?.textContent || '';
+  const from = mrgEl('from').value;
+  const to = mrgEl('to').value;
+  const dates = from || to ? [from && `from ${stkDate(from)}`, to && `to ${stkDate(to)}`].filter(Boolean).join(' ') : 'all dates';
+  const win = window.open('', '_blank');
+  if (!win) { showToast('Print blocked', 'Allow pop-ups for this site to print the report.', true); return; }
+  const cell = (tag, value, i) => `<${tag}${i >= 6 ? ' class="num"' : ''}>${esc(value)}</${tag}>`;       // Items onwards: figures, on the right
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+    @page { size: A4 landscape; margin: 10mm; } body { font: 9px/1.4 Arial, sans-serif; color: #0f172a; }
+    h1 { margin: 0 0 2px; font-size: 16px; } p { margin: 0 0 10px; color: #475569; }
+    table { width: 100%; border-collapse: collapse; } th, td { padding: 4px 5px; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+    th { border-color: #dbe4ef; background: #eaf2fc; font-size: 8px; text-transform: uppercase; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .num { text-align: right; } .total td { font-weight: 700; } thead { display: table-header-group; } tr { break-inside: avoid; }</style></head><body>
+    <h1>${esc(company)} · ${esc(title)}</h1><p>${rows.length} sale${rows.length === 1 ? '' : 's'} · ${esc(dates)} · values before VAT, in ${esc(BASE_CURRENCY)} · cost at the average buying cost${total.missing ? ` · profit leaves out ${esc(mrgMoney(total.value - total.costedValue))} sold without a buying cost` : ''} · printed ${esc(new Date().toLocaleString('en-GB'))}</p>
+    <table><thead><tr>${head.map((h, i) => cell('th', h, i)).join('')}</tr></thead>
+    <tbody>${rows.map(row => `<tr>${row.map((v, i) => cell('td', v, i)).join('')}</tr>`).join('') || `<tr><td colspan="${head.length}">Nothing to show.</td></tr>`}
+    ${rows.length ? `<tr class="total"><td colspan="7">Total</td>${[mrgMoney(total.value), mrgMoney(total.cost), mrgMoney(total.profit), mrgPct(total).replace('%', ''), total.missing || ''].map(v => cell('td', v, 7)).join('')}</tr>` : ''}</tbody></table>
+    <script>window.onload = () => { window.print(); };<\/script></body></html>`);
+  win.document.close();
+}
+
+// Refresh: the filters and the page back to the start, with the latest sales and costs.
+async function mrgRefresh() {
+  const button = document.querySelector('#mrg-page [data-mrg="refresh"]');
+  if (button.disabled) return;
+  for (const id of ['search', 'channel', 'result', 'from', 'to']) mrgEl(id).value = '';
+  mrg.page = 1;
+  button.disabled = true;
+  button.classList.add('is-busy');
+  try {
+    if (await mrgLoad()) showToast('Refreshed', 'Margin Report reloaded with the latest sales and costs.');
+  } finally {
+    button.disabled = false;
+    button.classList.remove('is-busy');
+  }
+}
+
+function mrgInit() {
+  const page = byId('mrg-page');
+  const dialog = byId('mrg-view');
+  FORM_PAGES['entry/margin-report'] = { page: 'mrg', alwaysReset: true, isEditing: () => false, reset: () => { mrgLoad(); }, firstField: () => mrgEl('search') };
+  FORM_KEY_HANDLERS.mrg = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (dialog.open) dialog.close();
+      else if (!event.repeat) location.hash = '#/home';
+      return true;
+    }
+    // Tab goes to the popup's buttons only; ↑ ↓ scroll it on a short screen.
+    if (dialog.open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      dialog.querySelector('.stk-hist-body').scrollBy(0, event.key === 'ArrowDown' ? 60 : -60);
+      return true;
+    }
+    if (event.key === '/' && !dialog.open && !isTextEntry(event.target)) {
+      event.preventDefault();
+      mrgEl('search').focus();
+      return true;
+    }
+    return false;
+  };
+  page.addEventListener('click', event => {
+    const view = event.target.closest('[data-mrg-view]');
+    if (view) { mrgOpenView(view.dataset.mrgView); return; }
+    const action = event.target.closest('[data-mrg]')?.dataset.mrg;
+    if (action === 'refresh') mrgRefresh();
+    else if (action === 'back') location.hash = '#/home';
+    else if (action === 'export') mrgExport();
+    else if (action === 'print') mrgPrint();
+    else if (action === 'close' || event.target === dialog) dialog.close();      // the buttons, or a click beside the popup
+  });
+  // Closed: back on the sale's View button.
+  dialog.addEventListener('close', () => mrgEl('body').querySelector(`[data-mrg-view="${mrg.key}"]`)?.focus());
+  const again = () => { mrg.page = 1; mrgRender(); };
+  mrgEl('search').addEventListener('input', again);
+  for (const id of ['channel', 'result', 'from', 'to']) mrgEl(id).addEventListener('change', again);
+}
+
 /* ---------- Purchase Entry (Transaction Entry, PUR-0001) ----------
    A supplier's bill recorded in the books: Supplier (+ New makes one in the Supplier master), the supplier's own
    invoice number, the purchase order and / or GRN it is for (a pick fills the supplier, currency and lines), the
@@ -24073,6 +24340,7 @@ function initPurchaseBook() {
   for (const list of PURCHASE_LISTS) list.init();
   stkInit();                                  // Supply Management › Stock Ledger
   itrInit();                                  // Supply Management › Item Report
+  mrgInit();                                  // Transaction Entry › Margin Report
   initSealButtons();
   initPurchasePreview();
   loadPurchaseMasters();

@@ -465,26 +465,32 @@ const STK_SALES = [
     'souq' => ['souq_invoices', 'souq_invoice_items', 'souq_invoice_id', 'souq_date'],
     'corporate' => ['tax_invoices', 'tax_invoice_items', 'tax_invoice_id', 'ti_date'],
 ];
+/* An invoice line's value before VAT, after its discount and its share of the invoice's; a free line's is 0. */
+function stock_sale_value(array $r): float
+{
+    if ((int) $r['foc'] === 1) {
+        return 0.0;
+    }
+    $subtotal = (float) $r['subtotal'];
+    $value = max(0.0, (float) $r['quantity'] * (float) $r['price'] - (float) $r['discount_amount']);
+    if ($subtotal > 0) {
+        $value -= min((float) $r['doc_discount'], $subtotal) * $value / $subtotal;
+    }
+    return $r['vat_mode'] === 'include' ? $value * 100 / (100 + (float) $r['vat_rate']) : $value;
+}
+
 function stock_sales(): array
 {
     $sales = [];
     foreach (STK_SALES as $channel => [$docs, $lines, $owner, $date]) {
         foreach (stk_rows("SELECT d.id, d.$date AS sale_date, d.subtotal, d.discount_amount AS doc_discount, d.vat_mode,
-                                  l.item_id, l.quantity, l.price, l.discount_amount, l.vat_rate
+                                  l.item_id, l.quantity, l.price, l.discount_amount, l.vat_rate, l.foc
                            FROM $lines l JOIN $docs d ON d.id = l.$owner
                            WHERE l.item_id IS NOT NULL AND l.foc = 0 AND l.quantity > 0") as $r) {
-            $qty = (float) $r['quantity'];
-            $subtotal = (float) $r['subtotal'];
-            $value = max(0.0, $qty * (float) $r['price'] - (float) $r['discount_amount']);
-            if ($subtotal > 0) {
-                $value -= min((float) $r['doc_discount'], $subtotal) * $value / $subtotal;
-            }
-            if ($r['vat_mode'] === 'include') {
-                $value = $value * 100 / (100 + (float) $r['vat_rate']);
-            }
+            $value = stock_sale_value($r);
             if ($value > 0) {
                 $sales[] = ['channel' => $channel, 'date' => $r['sale_date'], 'docId' => (int) $r['id'],
-                    'itemId' => (int) $r['item_id'], 'qty' => $qty, 'value' => round($value, 6)];
+                    'itemId' => (int) $r['item_id'], 'qty' => (float) $r['quantity'], 'value' => round($value, 6)];
             }
         }
     }

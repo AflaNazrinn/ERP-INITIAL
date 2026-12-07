@@ -2305,7 +2305,7 @@ body:is([data-page="qt"], [data-page="so"], [data-page="dn"], [data-page="qt-lis
 /* ---------- Transaction Entry pages (Tax Invoice, Purchase Entry; forms and lists) ----------
    The Trade Management layout in the Transaction Entry teal (its Quick Menu colour, #0e7490). */
 .fp-theme-entry,
-body:is([data-page="pi"], [data-page="pi-list"], [data-page="ti"], [data-page="ti-list"], [data-page="pos"], [data-page="pos-list"], [data-page="souq"], [data-page="souq-list"], [data-page="pe"], [data-page="pe-list"], [data-page="se"], [data-page="se-list"]) {
+body:is([data-page="pi"], [data-page="pi-list"], [data-page="ti"], [data-page="ti-list"], [data-page="pos"], [data-page="pos-list"], [data-page="souq"], [data-page="souq-list"], [data-page="pe"], [data-page="pe-list"], [data-page="se"], [data-page="se-list"], [data-page="mrg"]) {
   --accent: #0e7490;
   --accent-hover: #155e75;
   --accent-bar: #0891b2;
@@ -3317,6 +3317,11 @@ body:is([data-page="sa"], [data-page="sa-list"], [data-page="st"], [data-page="s
 .stk-act.is-edit { color: var(--ink-900); }
 .stk-act.is-delete { border-color: #fecaca; color: #dc2626; }
 .stk-act:hover { filter: brightness(.97); }
+/* Margin Report: its View button in the Transaction Entry teal, a loss in red, an item without a buying cost in amber. */
+#mrg-page .stk-act.is-history { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+#mrg-page .stk-money.is-profit { color: #15803d; }
+#mrg-page .stk-money.is-loss { color: #dc2626; }
+#mrg-page .mrg-missing { margin-top: 2px; font-family: var(--font-ui); font-size: 10.5px; font-weight: 700; color: #b45309; }
 .stk-gap { padding: 0 4px; color: var(--ink-500); }
 .stk-hist { width: min(1180px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 0; border-radius: 16px; box-shadow: 0 24px 60px rgba(15, 23, 42, .3); }
 .stk-hist::backdrop { background: rgba(15, 23, 42, .45); }
@@ -3820,6 +3825,8 @@ body:has(#dashboard-view.mh-on) { background: var(--page-bg); background-image: 
 #dashboard-view.mh-on .app-footer { display: none; }
 /* A module's pages (#/modules/<module>) leave out the company header: All modules leads back to it. */
 #dashboard-view.mh-sub .app-header { display: none; }
+/* Wider side margins than the other pages. */
+#dashboard-view.mh-on { padding: 0 clamp(8px, 2.5vw, 48px); }
 .mh { padding: 8px 0 24px; }
 .mh-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; }
 .mh-card {
@@ -3882,6 +3889,23 @@ body:has(#dashboard-view.mh-on) { background: var(--page-bg); background-image: 
 @media (max-width: 1100px) { .mh-card { flex-basis: calc((100% - 40px) / 3); } }
 @media (max-width: 820px) { .mh-card { flex-basis: calc((100% - 20px) / 2); } }
 @media (max-width: 560px) { .mh-card { flex-basis: 100%; min-width: 0; } }
+/* The modules (not a module's pages) fill the window: the rows share the height left under the header, and a shorter
+   last row widens to the full width. --mh-cols: cards in a row (dashboard.js renderModuleHome). */
+@media (min-width: 1101px) {
+  #dashboard-view.mh-on:not(.mh-sub) .mh { flex: 1; display: flex; flex-direction: column; padding-bottom: 8px; }
+  .mh-grid-home { flex: 1; }
+  .mh-grid-home .mh-card { flex: 1 1 calc((100% - (var(--mh-cols, 4) - 1) * 20px) / var(--mh-cols, 4) - 1px); max-height: 460px; }
+  /* The contents grow with the window's height, so a taller card is not left empty. */
+  .mh-grid-home .mh-card-link { padding: clamp(22px, 3.4vh, 36px) clamp(22px, 2vw, 34px) clamp(18px, 2.6vh, 28px); }
+  .mh-grid-home .mh-card-top { margin-bottom: clamp(22px, 5vh, 56px); }
+  .mh-grid-home .mh-icon { width: clamp(58px, 9.5vh, 100px); height: clamp(58px, 9.5vh, 100px); border-radius: clamp(14px, 2.2vh, 24px); }
+  .mh-grid-home .mh-icon svg { width: 42%; height: 42%; }
+  .mh-grid-home .mh-name { font-size: clamp(20px, min(2.8vh, 1.7vw), 28px); margin-bottom: clamp(6px, 1.2vh, 12px); }
+  .mh-grid-home .mh-desc { font-size: clamp(13px, 1.8vh, 17px); }
+  .mh-grid-home .mh-open { font-size: clamp(13px, 1.7vh, 16px); }
+  .mh-grid-home .mh-card-foot { padding-top: clamp(14px, 2.2vh, 22px); }
+  .mh-grid-home .mh-arrow { width: clamp(34px, 4.8vh, 46px); height: clamp(34px, 4.8vh, 46px); }
+}
 
 /* A manager's dashboard: four tiles, then the monthly chart, returns and quotations (no profit & loss or audit trail). */
 #dashboard-view.dash-manager .card-pl,

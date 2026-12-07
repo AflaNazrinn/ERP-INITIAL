@@ -70,6 +70,7 @@ const PERMISSION_MODULES = [
         ['key' => 'souq', 'name' => 'Souq Invoice'],
         ['key' => 'purchase-entry', 'name' => 'Purchase Entry'],
         ['key' => 'sales-entry', 'name' => 'Sales Entry'],
+        ['key' => 'margin-report', 'name' => 'Margin Report'],   // view only: the profit of each sale
     ]],
     ['key' => 'returns', 'name' => 'Return & Replacement', 'subs' => [
         ['key' => 'sales-return', 'name' => 'Sales Return'],
@@ -125,6 +126,7 @@ const PERMISSION_ENDPOINTS = [
     'souq-invoices'         => 'entry/souq',
     'purchase-entries'      => 'entry/purchase-entry',
     'sales-entries'         => 'entry/sales-entry',
+    'margin-report'         => 'entry/margin-report',
     'sales-returns'         => 'returns/sales-return',
     'sales-replacements'    => 'returns/sales-replacement',
     'purchase-returns'      => 'returns/purchase-return',
@@ -151,8 +153,8 @@ const PERMISSION_ADMIN_WRITES = ['company-icon', 'company-seal'];
 /* User Setting (the user accounts): admins only, to read as well as to change. */
 const PERMISSION_ADMIN_ONLY = ['users'];
 
-/* Endpoints whose reads need the view permission too (personal records no other form reads). */
-const PERMISSION_GUARDED_READS = ['employees', 'employee-files', 'documents', 'leave-approvals'];
+/* Endpoints whose reads need the view permission too (personal records and profits no other form reads). */
+const PERMISSION_GUARDED_READS = ['employees', 'employee-files', 'documents', 'leave-approvals', 'margin-report'];
 
 const PERMISSION_DENIED = "You don't have permission to do this. Please contact your manager or admin.";
 
