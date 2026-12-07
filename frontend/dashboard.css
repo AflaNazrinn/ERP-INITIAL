@@ -4648,6 +4648,7 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 }
 .ln-tab-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #f59e0b; color: #fff; font-size: 11px; font-weight: 800; line-height: 20px; text-align: center; }
 .dc-tab[aria-selected="true"] .ln-tab-count { background: #fff; color: var(--accent); }
+#loan-page.ln-creating > .emp-head { display: none; }
 .ln-bar-sub { margin: 4px 0 0; font-size: 13px; color: var(--ink-500); }
 /* Loan Approval's cards (Employee Requests, Manager Approval, HR Approval, Accounts): the tabs, each with its number */
 .ln-stages { display: grid; grid-template-columns: repeat(var(--ln-cols, 4), minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
