@@ -19740,6 +19740,7 @@ function itrInit() {
    cards say so. The cards add up the sales the filters show. View: the sale item by item. */
 const MRG_PAGE_SIZE = 12;
 const MRG_KIND = { shop: 'POS Invoice', souq: 'Souq Invoice', corporate: 'Tax Invoice', delivery: 'Delivery Note' };
+const mrgChannel = sale => (sale.channel === 'delivery' ? 'corporate' : sale.channel);      // a delivery note becomes a tax invoice: Corporate
 const mrgKind = sale => MRG_KIND[sale.channel] + (sale.partInvoiced ? ' (part not invoiced)' : '');
 const mrg = { sales: null, page: 1, loading: null, key: null };
 const mrgEl = suffix => byId(`mrg-${suffix}`);
@@ -19767,7 +19768,7 @@ function mrgFiltered() {
   const result = mrgEl('result').value;
   const from = mrgEl('from').value;
   const to = mrgEl('to').value;
-  return mrg.sales.filter(sale => (!channel || sale.channel === channel) && (!from || sale.date >= from) && (!to || sale.date <= to)
+  return mrg.sales.filter(sale => (!channel || mrgChannel(sale) === channel) && (!from || sale.date >= from) && (!to || sale.date <= to)
     && (!result || (result === 'missing' ? sale.sum.missing > 0 : mrgTone(sale.sum.profit) === `is-${result}`))
     && (!q || stkText(sale.ref, sale.customer, sale.salesman, ...sale.lines.flatMap(line => [line.code, line.name])).includes(q)));
 }
@@ -19811,6 +19812,8 @@ const mrgMissingText = sum => `${sum.missing} item${sum.missing === 1 ? '' : 's'
 function mrgRender() {
   if (!mrg.sales) return;
   const rows = mrgFiltered();
+  const channel = mrgEl('channel');
+  mrgEl('heading').textContent = channel.value ? `${channel.selectedOptions[0].text} Sales` : 'Total Sales';
   const total = mrgSum(rows.flatMap(sale => sale.lines));
   const card = (id, value) => mrgEl(`kpi-${id}`).replaceChildren(document.createTextNode(mrgMoney(value)), el('small', '', ` ${BASE_CURRENCY}`));
   card('value', total.value);
