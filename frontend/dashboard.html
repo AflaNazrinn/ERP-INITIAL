@@ -2106,8 +2106,8 @@
 <!-- LEAVE REQUEST  (#/employee/leave-request · Employee Management › Leave Request): the signed-in employee's own leave
      (api/my-leaves.php, the mobile app's endpoint too). The list: the requests they raised as cards (View Details: the
      whole request, Cancel while Pending); Create a Request opens the form (Leave Category, Single Day with its Day Portion
-     or Multiple Days, Reason / Remarks). Every login linked to an employee has it; for staff it is all of Employee
-     Management. -->
+     or Multiple Days, Reason / Remarks). Every login linked to an employee has it; for staff it is a section
+     of its own, not in Employee Management. -->
 <section id="leave-request-page" class="form-page form-page-auto emp-theme" aria-labelledby="lr-title" hidden>
   <header class="emp-head dc-head">
     <div class="emp-brand">
@@ -6973,14 +6973,14 @@
 </section>
 
 <!-- MARGIN REPORT  (#/entry/margin-report · Quick Menu › Transaction Entry). One row per sale (POS, Souq and Tax Invoices, delivery notes not invoiced yet): its
-     value before VAT, its cost at the average buying cost and the profit between them (api/margin-report.php); View: its items. -->
+     value before VAT, its buying cost and the profit between them (api/margin-report.php); View: its items. -->
 <section id="mrg-page" class="form-page form-page-auto fp-theme-purchase fp-theme-entry stk" aria-labelledby="mrg-title" hidden>
   <header class="fp-header">
     <div class="fp-brand">
       <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"></path><path d="m7 15 4-4 3 3 6-7"></path></svg></div>
       <div>
         <h1 id="mrg-title" class="fp-title">Margin Report</h1>
-        <p class="stk-sub">The margin profit of each sale, based on the average buying cost</p>
+        <p class="stk-sub">The margin profit of each sale. Buying cost: from the GRN, or from the item when no GRN has one</p>
       </div>
     </div>
     <div class="fp-header-side">
@@ -6994,7 +6994,7 @@
 
   <div class="stk-kpis">
     <div class="stk-kpi"><div><span class="stk-kpi-label">Sales Value</span><strong id="mrg-kpi-value">0.000</strong><span class="stk-kpi-note" id="mrg-kpi-value-note">Before VAT, after discounts</span></div><span class="stk-kpi-icon is-blue" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle></svg></span></div>
-    <div class="stk-kpi"><div><span class="stk-kpi-label">Buying Cost</span><strong id="mrg-kpi-cost">0.000</strong><span class="stk-kpi-note" id="mrg-kpi-cost-note">Quantity × average buying cost</span></div><span class="stk-kpi-icon is-red" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"></path><path d="M3 8l9 5 9-5M12 13v8"></path></svg></span></div>
+    <div class="stk-kpi"><div><span class="stk-kpi-label">Buying Cost</span><strong id="mrg-kpi-cost">0.000</strong><span class="stk-kpi-note" id="mrg-kpi-cost-note">Quantity × buying cost</span></div><span class="stk-kpi-icon is-red" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"></path><path d="M3 8l9 5 9-5M12 13v8"></path></svg></span></div>
     <div class="stk-kpi"><div><span class="stk-kpi-label">Margin Profit</span><strong id="mrg-kpi-profit">0.000</strong><span class="stk-kpi-note" id="mrg-kpi-profit-note">Sales value − cost</span></div><span class="stk-kpi-icon is-green" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"></path><path d="m7 15 4-4 3 3 6-7"></path></svg></span></div>
     <div class="stk-kpi"><div><span class="stk-kpi-label">Margin %</span><strong id="mrg-kpi-pct">0.000</strong><span class="stk-kpi-note" id="mrg-kpi-pct-note">Margin profit ÷ sales value</span></div><span class="stk-kpi-icon is-violet" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5 5 19"></path><circle cx="6.5" cy="6.5" r="2.5"></circle><circle cx="17.5" cy="17.5" r="2.5"></circle></svg></span></div>
   </div>
@@ -7009,7 +7009,7 @@
     </div>
     <div class="ml-table-wrap">
       <table class="ml-table stk-table">
-        <thead><tr><th>S.No</th><th>Date</th><th>Document No</th><th>Customer</th><th>Salesman</th><th class="num">Items</th><th class="num" title="Before VAT, after discounts, without shipping">Sales Value</th><th class="num" title="Each item's quantity × its average buying cost. Free goods are counted in the cost">Buying Cost</th><th class="num" title="Sales value − cost. Items with no buying cost are left out">Margin Profit</th><th class="num" title="Margin profit ÷ sales value">Margin %</th><th class="center">Action</th></tr></thead>
+        <thead><tr><th>S.No</th><th>Date</th><th>Document No</th><th>Customer</th><th>Salesman</th><th class="num">Items</th><th class="num" title="Before VAT, after discounts, without shipping">Sales Value</th><th class="num" title="Each item's quantity × its buying cost: the average of its GRNs, or the item's own when no GRN has one. Free goods are counted in the cost">Buying Cost</th><th class="num" title="Sales value − cost. Items with no buying cost are left out">Margin Profit</th><th class="num" title="Margin profit ÷ sales value">Margin %</th><th class="center">Action</th></tr></thead>
         <tbody id="mrg-body"></tbody>
       </table>
       <div id="mrg-empty" class="table-state" hidden>No sales match.</div>
@@ -7017,7 +7017,7 @@
     <div class="ml-foot"><span id="mrg-count"></span><div class="ml-pager" id="mrg-pager"></div></div>
   </div>
 
-  <!-- View: one sale's items, each with its selling price, average buying cost and profit. -->
+  <!-- View: one sale's items, each with its selling price, buying cost and profit. -->
   <dialog id="mrg-view" class="stk-hist" aria-labelledby="mrg-view-title">
     <div class="stk-hist-head">
       <div>
@@ -7031,7 +7031,7 @@
       <div class="stk-hist-kpis" id="mrg-view-kpis"></div>
       <div class="ml-table-wrap stk-hist-table">
         <table class="ml-table stk-table">
-          <thead><tr><th>Item</th><th class="num">Quantity</th><th class="num" title="Per unit, before VAT and after discounts">Selling Price</th><th class="num">Avg Buying Cost</th><th class="num">Sales Value</th><th class="num" title="Quantity × average buying cost">Buying Cost</th><th class="num">Margin Profit</th><th class="num">Margin %</th></tr></thead>
+          <thead><tr><th>Item</th><th class="num">Quantity</th><th class="num" title="Per unit, before VAT and after discounts">Selling Price</th><th class="num" title="Per unit: the average of its GRNs, or the item's own when no GRN has one">Unit Buying Cost</th><th class="num">Sales Value</th><th class="num" title="Quantity × buying cost">Buying Cost</th><th class="num">Margin Profit</th><th class="num">Margin %</th></tr></thead>
           <tbody id="mrg-view-body"></tbody>
         </table>
       </div>
