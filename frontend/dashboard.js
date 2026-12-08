@@ -7652,6 +7652,7 @@ function setEmployeePhoto(file) {
   if (file.size > DOC_MAX_BYTES) { showToast('The photo was not added', `${file.name} is over 10 MB.`, true); return false; }
   if (employeeFiles.photoUrl) URL.revokeObjectURL(employeeFiles.photoUrl);
   employeeFiles.photo = file;
+  employeeFiles.photoReady = employeePhotoForUpload(file);   // made smaller now, so Save does not wait for it
   employeeFiles.photoUrl = URL.createObjectURL(file);
   employeeFiles.removePhoto = false;
   showEmployeePhoto();
@@ -7720,29 +7721,62 @@ function employeeDocRowsRead() {
 }
 
 // After a save: the photo (new or removed) and the new documents. Returns a message when something failed.
+// A big photo (a phone camera's, often several MB) goes up smaller: at most 800 px a side, as a JPEG (a transparent
+// PNG on white). A small one, or one that does not get smaller, goes up as it is.
+const EMP_PHOTO_SIDE = 800;
+async function employeePhotoForUpload(file) {
+  if (file.size <= 300 * 1024 || typeof createImageBitmap !== 'function') return file;
+  try {
+    const image = await createImageBitmap(file);
+    const scale = Math.min(1, EMP_PHOTO_SIDE / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.close?.();
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, { type: 'image/jpeg' });
+  } catch {
+    return file;                              // not readable here: the server checks it as before
+  }
+}
+
+// The photo and the documents go up side by side (not one after the other).
 async function uploadEmployeeFiles(record) {
   const problems = [];
+  const jobs = [];
+  const send = (label, work) => jobs.push(work().catch(error => { problems.push(`${label}: ${error.message}`); }));
   if (employeeFiles.photo) {
-    const body = new FormData();
-    body.append('employeeId', String(record.id));
-    body.append('photo', employeeFiles.photo, employeeFiles.photo.name);
-    try { await apiRequest('api/employee-files.php', { method: 'POST', body }); } catch (error) { problems.push(`Photo: ${error.message}`); }
+    send('Photo', async () => {
+      const photo = await (employeeFiles.photoReady || employeeFiles.photo);
+      const body = new FormData();
+      body.append('employeeId', String(record.id));
+      body.append('photo', photo, photo.name);
+      await apiRequest('api/employee-files.php', { method: 'POST', body });
+    });
   } else if (employeeFiles.removePhoto && record.hasPhoto) {
-    try { await apiRequest(`api/employee-files.php?photo=${record.id}`, { method: 'DELETE' }); } catch (error) { problems.push(`Photo: ${error.message}`); }
+    send('Photo', () => apiRequest(`api/employee-files.php?photo=${record.id}`, { method: 'DELETE' }));
   }
   const { docs } = employeeDocRowsRead();
   if (docs.length) {
-    const body = new FormData();
-    body.append('employeeId', String(record.id));
-    for (const { type, file } of docs) { body.append('files[]', file, file.name); body.append('types[]', type); }
-    try { await apiRequest('api/employee-files.php', { method: 'POST', body }); } catch (error) { problems.push(`Documents: ${error.message}`); }
+    send('Documents', () => {
+      const body = new FormData();
+      body.append('employeeId', String(record.id));
+      for (const { type, file } of docs) { body.append('files[]', file, file.name); body.append('types[]', type); }
+      return apiRequest('api/employee-files.php', { method: 'POST', body });
+    });
   }
+  await Promise.all(jobs);
   return problems.length ? problems.join(' ') : null;
 }
 
 function resetEmployeeFiles() {
   if (employeeFiles.photoUrl) URL.revokeObjectURL(employeeFiles.photoUrl);
-  Object.assign(employeeFiles, { photo: null, photoUrl: null, removePhoto: false, storedPhoto: null, stored: [], editingId: null });
+  Object.assign(employeeFiles, { photo: null, photoReady: null, photoUrl: null, removePhoto: false, storedPhoto: null, stored: [], editingId: null });
   employeeEl('photo-input').value = '';
   showEmployeePhoto();
   renderEmployeeStoredDocs();
@@ -7863,7 +7897,7 @@ const employeeForm = createFormPage({
     enableFileDrop(employeeEl('photo-btn'), files => { if (files[0]) takePhoto(files[0]); });
     employeeEl('photo-remove').addEventListener('click', () => {
       if (employeeFiles.photoUrl) URL.revokeObjectURL(employeeFiles.photoUrl);
-      Object.assign(employeeFiles, { photo: null, photoUrl: null, removePhoto: true });
+      Object.assign(employeeFiles, { photo: null, photoReady: null, photoUrl: null, removePhoto: true });
       showEmployeePhoto();
       employeeEl('photo-btn').focus();
     });
@@ -8963,13 +8997,17 @@ function setUserAccess(user) {
 const ADMIN_ONLY_PAGES = ['employee/user-setting'];
 // Staff get neither the Dashboard nor Employee Management, bar their own Leave Request and Loan Request (SELF_SERVICE_PAGES).
 const MANAGER_ONLY_MODULES = ['dashboard', 'employee'];
+// …except these Employee Management pages, which staff may be given on User Setting: the employee records and the
+// Document Storage Center (its approvals stay with Manager, HR and Accounts). permissions.php PERMISSION_STAFF_OPEN.
+const STAFF_OPEN_PAGES = ['employee/employee', 'employee/document'];
+const staffOpenRoute = route => STAFF_OPEN_PAGES.some(page => route === page || route.startsWith(`${page}/`));
 const adminOnlyRoute = route => ADMIN_ONLY_PAGES.some(page => route === page || route.startsWith(`${page}/`));
 // An employee's own pages (Employee Management › Leave Request, Loan Request): open to every login linked to an
 // employee, staff too (for staff they are all of Employee Management), whatever User Setting gives them.
 const SELF_SERVICE_PAGES = ['employee/leave-request', 'employee/loan-request'];
 const selfServicePage = route => SELF_SERVICE_PAGES.find(page => route === page || route.startsWith(`${page}/`)) || null;
 const selfServiceRoute = route => selfServicePage(route) !== null;
-const managerOnlyRoute = route => MANAGER_ONLY_MODULES.includes(route.split('/')[0]) && userAccess.landing === 'modules' && !selfServiceRoute(route);
+const managerOnlyRoute = route => MANAGER_ONLY_MODULES.includes(route.split('/')[0]) && userAccess.landing === 'modules' && !selfServiceRoute(route) && !staffOpenRoute(route);
 // Leave Request: the login's own leave (linked to an employee) only; approvers decide on Leave Approval.
 // Loan Request: the login's own loans (linked to an employee), or raising one for an employee (Loan Approval's create
 // permission). Admins have neither (they approve on Leave Approval and Loan Approval).
@@ -9366,15 +9404,19 @@ function renderUserPerms() {
     cell.append(toggle, name);
     row.append(cell);
     const managersOnly = MANAGER_ONLY_MODULES.includes(module.key) && !USER_ROLES_MANAGERIAL.includes(userEl('role').value);
-    if (managersOnly) {   // the Dashboard, Employee Management
+    // Staff and Employee Management: Employee and Document can be ticked; the approvals cannot.
+    const staffPart = managersOnly && module.key === 'employee';
+    if (managersOnly && !staffPart) {   // the Dashboard
       row.classList.add('is-locked');
-      text.lastChild.textContent = module.key === 'employee' ? 'Staff: their own Leave Request and Loan Request only' : 'Not for staff: Manager, HR, Accounts and Admin';
+      text.lastChild.textContent = 'Not for staff: Manager, HR, Accounts and Admin';
     }
+    if (staffPart) text.lastChild.textContent = `${allowed} of ${STAFF_OPEN_PAGES.length} allowed for staff · approvals: Manager, HR, Accounts`;
+    const staffKeys = staffPart ? keys.filter(key => STAFF_OPEN_PAGES.includes(key)) : keys;
     for (const action of ['access', ...PERM_ACTIONS]) {
       const td = empEl('td', 'us-col-check');
       const box = userPermCheck({ permModule: module.key, permAction: action }, `${module.name}: ${action}`);
-      box.disabled = managersOnly;
-      const state = userGroupState(keys, action);
+      box.disabled = managersOnly && !staffPart;
+      const state = userGroupState(staffKeys, action);
       box.checked = state.checked;
       box.indeterminate = state.mixed;
       td.append(box);
@@ -9393,8 +9435,10 @@ function renderUserPerms() {
         const td = empEl('td', 'us-col-check');
         const box = userPermCheck({ permKey: key, permAction: action }, `${sub.name}: ${action}`);
         const granted = roleGranted(userEl('role').value, key);   // Manager, HR: always on
-        box.disabled = managersOnly || granted;
+        const staffLocked = managersOnly && !STAFF_OPEN_PAGES.includes(key);   // staff: the approvals
+        box.disabled = staffLocked || granted;
         if (granted) box.title = `Always on for ${userRoleName(userEl('role').value)}`;
+        if (staffLocked) box.title = 'Approvals go by Role: Manager, HR or Accounts';
         if (action === 'access') {
           box.checked = PERM_ACTIONS.every(a => flags[a]);
           box.indeterminate = !box.checked && PERM_ACTIONS.some(a => flags[a]);
@@ -9775,7 +9819,7 @@ const userForm = createFormPage({
       // The Dashboard's figures: on for Manager, HR and Accounts. Staff lose the Dashboard and Employee Management.
       for (const module of userState.modules.filter(entry => MANAGER_ONLY_MODULES.includes(entry.key))) {
         if (managerial && module.key !== 'dashboard') continue;
-        for (const key of userModuleKeys(module)) userSetFlag(key, managerial ? 'view' : 'access', managerial);
+        for (const key of userModuleKeys(module)) if (managerial || !STAFF_OPEN_PAGES.includes(key)) userSetFlag(key, managerial ? 'view' : 'access', managerial);
       }
       if (role === 'hr') userSetFlag('employee/leave-hr-approval', 'edit', true);
       if (role === 'hr') userSetFlag('employee/loan-hr', 'edit', true);            // Loan Approval › HR Approval
@@ -9799,10 +9843,13 @@ const userForm = createFormPage({
       const box = event.target;
       if (!box.classList?.contains('us-check')) return;
       const on = box.checked;
-      if (box.dataset.permAll) for (const key of userState.modules.flatMap(userModuleKeys)) userSetFlag(key, box.dataset.permAll, on);
+      // Staff: the Dashboard and the approvals are never ticked (Employee and Document can be).
+      const staff = !USER_ROLES_MANAGERIAL.includes(userEl('role').value);
+      const tickable = key => !staff || !MANAGER_ONLY_MODULES.includes(key.split('/')[0]) || STAFF_OPEN_PAGES.includes(key);
+      if (box.dataset.permAll) for (const key of userState.modules.flatMap(userModuleKeys).filter(tickable)) userSetFlag(key, box.dataset.permAll, on);
       else if (box.dataset.permModule) {
         const module = userState.modules.find(entry => entry.key === box.dataset.permModule);
-        for (const key of userModuleKeys(module)) userSetFlag(key, box.dataset.permAction, on);
+        for (const key of userModuleKeys(module).filter(tickable)) userSetFlag(key, box.dataset.permAction, on);
       } else userSetFlag(box.dataset.permKey, box.dataset.permAction, on);
       renderUserPerms();
       userForm.record();

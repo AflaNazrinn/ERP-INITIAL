@@ -49,8 +49,10 @@ function employee_format(array $row): array
     foreach (EMPLOYEE_FIELDS as $key => $column) {
         $out[$key] = $row[$column] ?? '';
     }
+    // The stock point: read with the row by the list (employees_list()), else looked up here.
     $warehouse = $row['warehouse_id'] === null ? null
-        : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$row['warehouse_id']])->fetch();
+        : (array_key_exists('warehouse_code', $row) ? ['warehouse_code' => $row['warehouse_code'], 'warehouse_name' => $row['warehouse_name']]
+            : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$row['warehouse_id']])->fetch());
     return array_replace($out, [
         'name'          => trim($row['first_name'] . ' ' . $row['last_name']),
         'companyName'   => $row['company_name'],
@@ -68,14 +70,15 @@ function employee_format(array $row): array
 /* Every employee, by name; $search matches the name, designation, department, code or email. */
 function employees_list(string $search = '', bool $all = false): array
 {
-    $sql = 'SELECT * FROM employees';
+    // Each employee's stock point comes with it (one query for the whole list, not one per employee).
+    $sql = 'SELECT e.*, w.warehouse_code, w.warehouse_name FROM employees e LEFT JOIN warehouses w ON w.id = e.warehouse_id';
     $params = [];
     if ($search !== '') {
-        $sql .= " WHERE CONCAT(first_name, ' ', last_name) LIKE ? OR designation LIKE ? OR department LIKE ? OR emp_code LIKE ? OR email LIKE ?";
+        $sql .= " WHERE CONCAT(e.first_name, ' ', e.last_name) LIKE ? OR e.designation LIKE ? OR e.department LIKE ? OR e.emp_code LIKE ? OR e.email LIKE ?";
         $params = array_fill(0, 5, like($search));
     }
     // The resigned come last, each group by name.
-    return array_map('employee_format', query($sql . " ORDER BY status = 'Resigned', first_name, last_name, id", $params)->fetchAll());
+    return array_map('employee_format', query($sql . " ORDER BY e.status = 'Resigned', e.first_name, e.last_name, e.id", $params)->fetchAll());
 }
 
 function employee_row(int $id): array
@@ -220,6 +223,11 @@ function employee_photo_send(int $id): never
     $row = employee_row($id);
     if ($row['photo_path'] === null) {
         throw new NotFound('This employee has no photo.');
+    }
+    // The page asks for it with its version (?v=, which changes with the photo): the browser keeps it instead of
+    // fetching every photo again each time the list opens.
+    if (($_GET['v'] ?? '') !== '') {
+        header('Cache-Control: private, max-age=2592000, immutable');
     }
     send_stored_file($row['photo_path'], $row['emp_code'] . '.' . pathinfo($row['photo_path'], PATHINFO_EXTENSION), true);
 }

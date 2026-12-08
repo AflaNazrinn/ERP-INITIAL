@@ -441,7 +441,7 @@ function stock_check_not_negative(array $before, array $after): void
     foreach (array_slice($short, 0, 3) as [$warehouseId, $itemId, $had, $left]) {
         $item = stk_rows('SELECT i.item_code, i.item_name, u.uom_name FROM items i LEFT JOIN uoms u ON u.id = i.uom_id WHERE i.id = ?', [$itemId])[0] ?? null;
         $point = $warehouseId ? (stk_rows('SELECT warehouse_name FROM warehouses WHERE id = ?', [$warehouseId])[0]['warehouse_name'] ?? '') : '';
-        $name = $item ? trim($item['item_name'] . ' (' . $item['item_code'] . ')') : "Item #$itemId";
+        $name = $item ? trim(stk_plain_name($item['item_name']) . ' (' . $item['item_code'] . ')') : "Item #$itemId";
         $unit = $item && $item['uom_name'] ? ' ' . $item['uom_name'] : '';
         $where = $point !== '' ? "at $point" : 'with no stock point';
         $lines[] = "$name $where has only {$fmt($had)}$unit in stock (this would leave {$fmt($left)}$unit)";
@@ -497,6 +497,19 @@ function stock_sales(): array
     return $sales;
 }
 
+/* An item name as plain text: HTML saved in it (tags such as <b> or <br>, and codes such as &amp;) taken out, so the
+ * reports show the words only. A name without any is returned as it is. */
+function stk_plain_name(?string $name): string
+{
+    $name = (string) $name;
+    if (!preg_match('/<[a-z\/!]|&(#?[a-z0-9]+);/i', $name)) {
+        return $name;
+    }
+    $name = preg_replace('/<\s*(br|\/p|\/div|\/li)\b[^>]*>/i', ' ', $name);
+    $name = html_entity_decode(strip_tags($name), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    return trim(preg_replace('/\s+/u', ' ', str_replace("\u{a0}", ' ', $name)));
+}
+
 /* The Stock Report's data: the ledger, the damaged stock, the sales prices, and the items and stock points it names. */
 function stock_report(): array
 {
@@ -506,7 +519,7 @@ function stock_report(): array
                               COALESCE(NULLIF(i.brand_name, \'\'), b.brand_name, (SELECT ib.brand_name FROM item_brands ib
                                        WHERE ib.item_id = i.id AND ib.brand_name <> \'\' ORDER BY ib.sort_order, ib.id LIMIT 1), \'\') AS brand
                        FROM items i LEFT JOIN uoms u ON u.id = i.uom_id LEFT JOIN brands b ON b.id = i.brand_id') as $r) {
-        $items[(int) $r['id']] = ['code' => $r['item_code'], 'name' => $r['item_name'], 'brand' => (string) $r['brand'], 'unit' => (string) $r['unit'],
+        $items[(int) $r['id']] = ['code' => $r['item_code'], 'name' => stk_plain_name($r['item_name']), 'brand' => (string) $r['brand'], 'unit' => (string) $r['unit'],
             'buyingRate' => (float) $r['buying_rate'], 'sellingPrice' => (float) $r['selling_price'],
             'minStock' => $r['min_stock_level'] === null || $r['min_stock_level'] === '' ? null : (float) $r['min_stock_level'],
             'costs' => []];
