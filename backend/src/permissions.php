@@ -31,6 +31,16 @@ const USER_ROLE_NAMES = ['staff' => 'Staff', 'manager' => 'Manager', 'hr' => 'HR
  * (api/my-leaves.php, src/loans.php: open to every login linked to an employee). */
 const PERMISSION_MANAGER_MODULES = ['dashboard', 'employee'];
 
+/* Employee Management's pages staff may still be given on User Setting: the employee records and the Document Storage
+ * Center. Its approval steps (leave, loan) stay with the Manager, HR and Accounts roles. dashboard.js STAFF_OPEN_PAGES. */
+const PERMISSION_STAFF_OPEN = ['employee/employee', 'employee/document'];
+
+/* Is this permission (or page) out of a staff login's reach, whatever is ticked? */
+function permission_managers_only(string $key): bool
+{
+    return in_array(strtok($key, '/'), PERMISSION_MANAGER_MODULES, true) && !in_array($key, PERMISSION_STAFF_OPEN, true);
+}
+
 /* Always allowed for a role, whatever User Setting ticks (view, create, edit and delete): Manager and HR have Employee
  * Management in full, each with their own approval steps only (the manager's Leave / Loan Approval, HR's Leave HR /
  * Loan HR Approval); Loan Payment stays with Accounts and User Setting with the admins. dashboard.js ROLE_GRANTS. */
@@ -240,7 +250,7 @@ function current_access(): ?array
 function permission_with_role_grants(array $permissions, string $role): array
 {
     if ($role !== 'admin' && !in_array($role, USER_ROLES_MANAGERIAL, true)) {
-        $permissions = array_filter($permissions, static fn ($key) => !in_array(strtok((string) $key, '/'), PERMISSION_MANAGER_MODULES, true), ARRAY_FILTER_USE_KEY);
+        $permissions = array_filter($permissions, static fn ($key) => !permission_managers_only((string) $key), ARRAY_FILTER_USE_KEY);
     }
     foreach (PERMISSION_ROLE_GRANTS[$role] ?? [] as $key) {
         $permissions[$key] = array_fill_keys(PERMISSION_ACTIONS, true);
@@ -257,8 +267,8 @@ function can(string $key, string $action): bool
     if ($access['admin']) {
         return true;
     }
-    if (in_array(strtok($key, '/'), PERMISSION_MANAGER_MODULES, true) && !in_array($access['role'], USER_ROLES_MANAGERIAL, true)) {
-        return false;                            // staff have no dashboard and no Employee Management (bar their own requests)
+    if (permission_managers_only($key) && !in_array($access['role'], USER_ROLES_MANAGERIAL, true)) {
+        return false;                            // staff: no dashboard, no approvals (Employee and Document if ticked)
     }
     return !empty($access['permissions'][$key][$action]);
 }

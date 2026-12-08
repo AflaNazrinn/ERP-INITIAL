@@ -149,7 +149,7 @@ function margin_report(): array
             $value = stock_sale_value($r) * $qty / (float) $r['quantity'];
             $sales[$key] ??= ['key' => $key, 'id' => (int) $r['id'], 'channel' => $channel, 'ref' => $r['ref'], 'date' => $r['sale_date'],
                 'customer' => (string) $r['customer'], 'salesman' => (string) $r['salesman'], 'partInvoiced' => false, 'lines' => []];
-            $sales[$key]['lines'][] = ['code' => (string) $r['item_code'], 'name' => (string) $r['item_name'], 'unit' => (string) $r['unit'],
+            $sales[$key]['lines'][] = ['code' => (string) $r['item_code'], 'name' => stk_plain_name($r['item_name']), 'unit' => (string) $r['unit'],
                 'qty' => $qty, 'free' => (int) $r['foc'] === 1, 'value' => round($value * sb_rate(strtoupper((string) $r['currency'] ?: $base), $base), 6),
                 'unitCost' => $r['item_id'] !== null && isset($costs[(int) $r['item_id']]) ? round($costs[(int) $r['item_id']], 6) : null];
         }
