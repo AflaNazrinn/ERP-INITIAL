@@ -10,6 +10,7 @@ require_once __DIR__ . '/document_expiry.php';
  *                  documents, Add documents and Delete: both on the employee's record, so Employee › Edit and the
  *                  profile show the same documents.
  *   Company Docs:  the company's own files (company_documents), uploaded and removed here.
+ *   Report:        every stored document by expiry, with Edit (name, expiry date, remarks) and Delete.
  */
 
 const COMPANY_DOCUMENT_FOLDER = 'company-documents';
@@ -86,7 +87,7 @@ function document_center_employee_upload(int $employeeId, array $files, array $d
  * Store Doc's details, checked: { docName (required; $nameMax characters), expiryDate (required, 2000–2099), remarks }
  * and exactly one file. Returns { doc_name, expiry_date, remarks }; throws ValidationError.
  */
-function document_store_details(array $details, array $files, int $nameMax = 150): array
+function document_store_details(array $details, array $files, int $nameMax = 150, bool $expiryRequired = true): array
 {
     $in = new Input($details);
     $meta = [
@@ -95,7 +96,9 @@ function document_store_details(array $details, array $files, int $nameMax = 150
         'remarks'     => $in->text('remarks', 'Remarks', 2000),
     ];
     if ($meta['expiry_date'] === null) {
-        $in->fail('expiryDate', 'Expiry date is required.');
+        if ($expiryRequired) {
+            $in->fail('expiryDate', 'Expiry date is required.');
+        }
     } elseif ($meta['expiry_date'] < '2000-01-01' || $meta['expiry_date'] > '2099-12-31') {
         $in->fail('expiryDate', 'Enter a valid expiry date.');
     }
@@ -199,6 +202,45 @@ function documents_expired_count(): int
     $today = date('Y-m-d');
     return (int) query('SELECT (SELECT COUNT(*) FROM company_documents WHERE expiry_date < ?) + (SELECT COUNT(*) FROM employee_documents WHERE expiry_date < ?)',
         [$today, $today])->fetchColumn();
+}
+
+/*
+ * Document › Report: every stored document (Company, Other and the employees'), soonest expiry first, those without one
+ * last: [{ id, category: company | other | employee, name, originalName, expiryDate, remarks, employee: { id, code, name } | null }].
+ */
+function documents_report(): array
+{
+    $rows = query(
+        "SELECT * FROM (
+         SELECT c.id, c.category, c.doc_name AS name, c.original_name, c.expiry_date, c.remarks,
+                NULL AS employee_id, NULL AS emp_code, NULL AS first_name, NULL AS last_name
+           FROM company_documents c
+         UNION ALL
+         SELECT d.id, 'employee', d.doc_type, d.original_name, d.expiry_date, d.remarks, e.id, e.emp_code, e.first_name, e.last_name
+           FROM employee_documents d JOIN employees e ON e.id = d.employee_id
+         ) x ORDER BY x.expiry_date IS NULL, x.expiry_date, x.name, x.category, x.id"
+    )->fetchAll();
+    return array_map(static fn (array $row): array => [
+        'id'           => (int) $row['id'],
+        'category'     => $row['category'],
+        'name'         => (string) ($row['name'] ?? ''),
+        'originalName' => $row['original_name'],
+        'expiryDate'   => $row['expiry_date'],
+        'remarks'      => (string) ($row['remarks'] ?? ''),
+        'employee'     => $row['employee_id'] === null ? null : ['id' => (int) $row['employee_id'], 'code' => $row['emp_code'],
+            'name' => trim($row['first_name'] . ' ' . $row['last_name'])],
+    ], $rows);
+}
+
+/* Report › Edit: a stored document's name, expiry date and remarks (its file stays). One stored without an expiry date
+   (Employee › Documents) may stay without. */
+function document_update(bool $ofEmployee, int $id, array $details): void
+{
+    $row = $ofEmployee ? employee_document_row($id) : company_document_row($id);
+    $meta = document_store_details($details, [], $ofEmployee ? 60 : 150, $row['expiry_date'] !== null);
+    query($ofEmployee ? 'UPDATE employee_documents SET doc_type = ?, expiry_date = ?, remarks = ? WHERE id = ?'
+        : 'UPDATE company_documents SET doc_name = ?, expiry_date = ?, remarks = ? WHERE id = ?',
+        [$meta['doc_name'], $meta['expiry_date'], $meta['remarks'] === '' ? null : $meta['remarks'], $id]);
 }
 
 function company_document_row(int $id): array

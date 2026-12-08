@@ -4928,13 +4928,16 @@ function initEmployeesPage() {
    employee's documents (View opens a PDF or image in a new tab, Download saves it, Delete removes it) and Add documents:
    a popup to choose or drop files and give each a type. Both work on the employee's record, so Employee › Edit and the
    profile show the same documents. Delete needs Document's delete permission.
-   Company Docs: the company's own files: Upload documents (or drop files on the tab) and the list (View, Download,
+   Company Docs: the required documents (DC_REQUIRED: the stored one of that name, or Upload File), then the company's
+   other files in the same list: Upload documents (or drop files on the tab) and the list (View, Download,
    Delete). Upload needs Document's create permission, Delete its delete permission.
    Other Docs: any other files, kept apart from the company's (company_documents.category 'other'): the same list and upload.
-   Each tab has Filter (F): the Purchase Book Filter popup with Date (uploaded on) and Expiry (DC_DOC_FILTER). On Employee
+   Report: every stored document of the three (?report=1), soonest expiry first: totals, filters that apply on Run Report,
+   and Download, Edit (name, expiry date, remarks: Document's edit permission) and Delete on each.
+   The other tabs have Filter (F): the Purchase Book Filter popup with Date (uploaded on) and Expiry (DC_DOC_FILTER). On Employee
    Docs a filter set lists every employee's documents (and passport / visa expiry from their record; ?expiry=1&all=1) that
    meet it, in place of the cards; the search narrows them.
-   Keys: C Company Docs, E Employee Docs, O Other Docs, / search, F filter, U upload, A add documents (an employee's), arrows move between cards (or rows), Enter opens a card,
+   Keys: C Company Docs, E Employee Docs, O Other Docs, R Report, / search, F filter, U upload, A add documents (an employee's), arrows move between cards (or rows), Enter opens a card,
    Esc goes back (a filled search is cleared first; one employee's documents go back to all the employees). */
 
 const DOC_CENTER_ROUTE = 'employee/document';
@@ -4942,15 +4945,20 @@ const DC_API = 'api/documents.php';
 // files: the Company Docs and Other Docs tabs (company_documents by category), each { rows, loaded }.
 const DC_FILE_TABS = ['company', 'other'];
 const DC_FILE_NOUN = { company: 'company documents', other: 'other documents' };
-const docCenter = { tab: 'employees', employees: [], employeesLoaded: false, expiry: null, expirySeq: 0, files: { company: { rows: [], loaded: false }, other: { rows: [], loaded: false } }, employee: null, docs: [], seq: 0 };
+const docCenter = { tab: 'employees', employees: [], employeesLoaded: false, expiry: null, expirySeq: 0, files: { company: { rows: [], loaded: false }, other: { rows: [], loaded: false } }, employee: null, docs: [], seq: 0,
+  report: { rows: [], loaded: false, seq: 0, filter: { expiry: 'all', category: 'all', search: '' } } };
 const dcIsFileTab = tab => DC_FILE_TABS.includes(tab);
 const DC_NOTICE_DAYS = 10;                 // the bell lists documents expiring within this many days (as the server)
+// Company Docs: the documents every company needs, listed first. A company document with one of these names (any case) is that one.
+const DC_REQUIRED = ['CR', 'VAT', 'TAX CARD', 'OCCI', 'Lease Agreement', 'JSRS', 'ISO', 'Company Agreement'];
+const dcTypeKey = name => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 const DC_TAB_TITLE = { company: 'Company', other: 'Other' };
 const dcEl = suffix => byId(`dc-${suffix}`);
 const DC_ICONS = {
   view: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5M12 15V3"></path>',
   delete: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>',
+  edit: '<path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>',
 };
 // "2026-12-02 10:15:00" → "02 Dec 2026, 10:15".
 function dcWhen(value) {
@@ -5037,13 +5045,16 @@ function dcShowTab(tab, focus = false) {
   for (const kind of DC_FILE_TABS) dcEl(kind).hidden = tab !== kind;
   dcEl('employees').hidden = tab !== 'employees' || Boolean(docCenter.employee);
   dcEl('employee').hidden = tab !== 'employees' || !docCenter.employee;
-  if (dcIsFileTab(tab) && !docCenter.files[tab].loaded) loadDcFiles(tab, focus);
+  dcEl('report').hidden = tab !== 'report';
+  if (tab === 'report') loadDcReport(focus);             // read again each time: the other tabs may have changed it
+  else if (dcIsFileTab(tab) && !docCenter.files[tab].loaded) loadDcFiles(tab, focus);
   else if (tab === 'employees' && !docCenter.employeesLoaded) loadDcEmployees(focus);
   else if (focus) dcFocusTarget().focus();
 }
 // Where the keys start on the shown tab: the first card or row, else the search (or the tab itself).
 function dcFocusTarget() {
   const tab = docCenter.tab;
+  if (tab === 'report') return dcEl('report-rows').querySelector('a, button') || dcEl('tab-report');
   if (dcIsFileTab(tab)) return dcEl(`${tab}-rows`).querySelector('a, button') || (canDo(DOC_CENTER_ROUTE, 'create') ? dcEl(`${tab}-upload`) : dcEl(`tab-${tab}`));
   if (docCenter.employee) return dcEl('employee-rows').querySelector('a, button') || dcEl('employee-back');
   // No employees yet: the tab, so C / E still switch tabs (in the search they would be typed).
@@ -5105,11 +5116,13 @@ function dcCard(employee) {
   card.append(top, stats, foot);
   return card;
 }
-// The three tab cards' totals: Company / Other Docs once loaded, Employee Docs the employees' documents together.
+// The tab cards' totals: Company / Other Docs once loaded, Employee Docs the employees' documents together, Report all.
 function dcSyncTotals() {
   for (const kind of DC_FILE_TABS) dcEl(`total-${kind}`).textContent = docCenter.files[kind].loaded ? String(docCenter.files[kind].rows.length) : '–';
   dcEl('total-employees').textContent = docCenter.employeesLoaded
     ? String(docCenter.employees.reduce((sum, row) => sum + (Number(row.documentCount) || 0), 0)) : '–';
+  const totals = [...DC_FILE_TABS, 'employees'].map(kind => dcEl(`total-${kind}`).textContent);
+  dcEl('total-report').textContent = totals.includes('–') ? '–' : String(totals.reduce((sum, value) => sum + Number(value), 0));
 }
 // "Showing 5 of 5" under the Select Employee bar.
 function dcSetShowing(shown, total, noun = '') {
@@ -5297,8 +5310,10 @@ async function loadDcFiles(kind, focus = false) {
   const tab = docCenter.files[kind];
   try {
     tab.rows = await apiRequest(`${DC_API}?category=${kind}`);
+    tab.failed = false;
   } catch (error) {
     tab.rows = [];
+    tab.failed = true;                                   // not known: nothing is shown as Missing
     showToast(`The ${DC_FILE_NOUN[kind]} could not be loaded`, error.message, true);
   }
   tab.loaded = true;
@@ -5370,17 +5385,81 @@ function openDcFilter(kind) {
   dcFilterList(kind).render();                           // its rows as they are now
   openPbFilter(dcFilterList(kind));
 }
+// Each required type's document: the stored one of that name, of several the one that expires last (a renewal).
+function dcRequiredDocs(rows) {
+  const found = new Map();
+  for (const doc of rows) {
+    const key = dcTypeKey(doc.name);
+    const kept = found.get(key);
+    if (!kept || (doc.expiryDate || '') > (kept.expiryDate || '')) found.set(key, doc);
+  }
+  return DC_REQUIRED.map(type => ({ type, doc: found.get(dcTypeKey(type)) || null }));
+}
+// A row of Company Docs: a required type with its document or Upload File, or (no type) any other document.
+function dcCompanyRow({ type, doc }) {
+  const tr = empEl('tr', doc ? '' : 'is-missing');
+  if (type) tr.dataset.required = type;
+  if (doc) tr.dataset.doc = String(doc.id);
+  const cell = (content, className = '') => { const td = empEl('td', className); td.append(content); tr.append(td); return td; };
+  const name = empEl('div', 'dc-req-type', type || doc.name || doc.originalName);
+  if (type) name.append(empEl('span', 'dc-rep-cat', 'Required'));
+  cell(name);
+  if (!doc) {
+    cell('Pending Upload', 'dc-req-pending');
+    cell('—');
+    cell(empEl('span', 'mv-expiry', 'Missing'));
+    cell('—');
+    if (!canDo(DOC_CENTER_ROUTE, 'create')) { cell('—', 'dc-col-act'); return tr; }
+    const upload = empEl('button', 'emp-btn emp-btn-primary');
+    upload.type = 'button';
+    upload.setAttribute('aria-label', `Upload File: ${type}`);
+    upload.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5M12 3v12"></path></svg>';
+    upload.append('Upload File');
+    upload.addEventListener('click', () => openDcStore('company', null, type));
+    cell(upload, 'dc-col-act');
+    return tr;
+  }
+  const stored = { ...doc, category: 'company', employee: null };
+  const file = dcFileLink(stored);
+  const uploaded = [dcWhen(doc.uploadedAt), doc.uploadedBy].filter(Boolean).join(' · ');
+  if (uploaded) file.title = `${doc.originalName}\nUploaded ${uploaded}`;
+  cell(file);
+  cell(dcExpiryDay(doc.expiryDate), 'dc-rep-date');
+  cell(dcStatusPill(doc.expiryDate));
+  cell(doc.remarks || 'None', doc.remarks ? 'dc-remarks' : 'dc-muted').title = doc.remarks;
+  let actions = dcEditActions(stored, () => openDcEdit(stored, type), button => deleteDcFile('company', doc, button));
+  if (PREVIEW_EXTENSIONS.includes(docExtension(doc.originalName))) {
+    if (!(actions instanceof Node)) actions = empEl('div', 'dc-actions');
+    actions.prepend(dcIconLink('view', `View ${doc.name || doc.originalName}`, `${dcReportUrl(stored)}&inline=1`));
+  }
+  cell(actions, 'dc-col-act');
+  return tr;
+}
+// Focus on a required type's or a document's row (after its upload, edit or delete): the rows are drawn anew.
+function dcFocusCompanyRow(type, id = null) {
+  const row = [...dcEl('company-rows').children].find(tr => (type ? tr.dataset.required === type : tr.dataset.doc === String(id)));
+  (row?.querySelector('a, button') || dcFocusTarget()).focus();
+}
+// Company Docs' rows: the required types, then the other documents, as the search and the filter leave them (a missing
+// one: the search only, and no filter set).
+function dcCompanyEntries(tab, rows, search) {
+  const required = tab.loaded && !tab.failed ? dcRequiredDocs(rows) : [];
+  const used = new Set(required.filter(entry => entry.doc).map(entry => entry.doc.id));
+  return [...required, ...rows.filter(doc => !used.has(doc.id)).map(doc => ({ type: null, doc }))]
+    .filter(({ type, doc }) => (doc ? dcFilesPass('company', doc, search) : !dcFilterActive('company') && (!search || type.toLowerCase().includes(search))));
+}
+const dcFilesPass = (kind, doc, search) => dcFilterPass(kind, doc)
+  && (!search || [doc.name, doc.originalName, doc.remarks, doc.uploadedBy].some(value => String(value || '').toLowerCase().includes(search)));
 function renderDcFiles(kind) {
   const tab = docCenter.files[kind];
   const list = dcFilterList(kind);
   const search = dcEl(`${kind}-search`).value.trim().toLowerCase();
   list.rows = tab.rows.map(doc => ({ ...doc, code: `DOC-${doc.id}`, createdOn: String(doc.uploadedAt || '').slice(0, 10), daysLeft: dcDaysLeft(doc.expiryDate) }));
-  const shown = list.rows.filter(doc => dcFilterPass(kind, doc)
-    && (!search || [doc.name, doc.originalName, doc.remarks, doc.uploadedBy].some(value => String(value || '').toLowerCase().includes(search))));
-  list.shown = shown;
+  list.shown = list.rows.filter(doc => dcFilesPass(kind, doc, search));
+  const shown = kind === 'company' ? dcCompanyEntries(tab, list.rows, search) : list.shown;
   dcSyncFilterButton(kind);
   const canDelete = canDo(DOC_CENTER_ROUTE, 'delete');
-  dcEl(`${kind}-rows`).replaceChildren(...shown.map((doc, index) => dcDocRow(index, doc,
+  dcEl(`${kind}-rows`).replaceChildren(...shown.map((doc, index) => kind === 'company' ? dcCompanyRow(doc) : dcDocRow(index, doc,
     inline => `${DC_API}?id=${doc.id}${inline ? '&inline=1' : ''}`,
     [[dcExpiry(doc.expiryDate)], [doc.remarks, 'dc-remarks'], [[dcWhen(doc.uploadedAt), doc.uploadedBy].filter(Boolean).join(' · '), 'dc-muted']],
     canDelete ? (row, button) => deleteDcFile(kind, row, button) : null)));
@@ -5389,11 +5468,12 @@ function renderDcFiles(kind) {
   const empty = dcEl(`${kind}-empty`);
   empty.hidden = !tab.loaded || shown.length > 0;
   const none = `No ${DC_FILE_NOUN[kind]} yet.`;
-  empty.textContent = tab.rows.length ? 'No documents match the search or the filter.'
+  empty.textContent = tab.rows.length || search || dcFilterActive(kind) ? 'No documents match the search or the filter.'
     : canDo(DOC_CENTER_ROUTE, 'create') ? `${none} Upload documents stores the first one.` : none;
 }
 /* Store Doc (Upload documents on Company Docs / Other Docs): one document with its name, file, expiry date and remarks. */
-const dcStore = { kind: 'company', file: null, busy: false, opener: null };
+// edit: the Report's document being changed (no file then), else null.
+const dcStore = { kind: 'company', file: null, busy: false, opener: null, edit: null };
 const dcStoreFields = ['name', 'file', 'expiry'];
 function dcStoreError(field, message) {
   const error = dcEl(`store-${field}-error`);
@@ -5401,15 +5481,27 @@ function dcStoreError(field, message) {
   error.hidden = !message;
   (field === 'file' ? dcEl('store-drop') : dcEl(`store-${field}`)).classList.toggle('is-invalid', Boolean(message));
 }
-function openDcStore(kind, file = null) {
+// What the popup asks for: a new document its file and expiry date; Edit no file, and no expiry date if it had none.
+// type: a required document (DC_REQUIRED), whose name stays.
+function dcStoreMode(edit, type = null) {
+  dcStore.edit = edit;
+  dcStore.type = type;
+  dcEl('store-name').readOnly = Boolean(type);
+  dcEl('store-file-field').hidden = Boolean(edit);
+  const needsExpiry = !edit || Boolean(edit.expiryDate);
+  dcEl('store-expiry').required = needsExpiry;
+  dcEl('store-expiry-req').hidden = !needsExpiry;
+}
+function openDcStore(kind, file = null, type = null) {
   if (!canDo(DOC_CENTER_ROUTE, 'create')) { showToast('Action denied', "You don't have permission to upload documents. Please contact your manager or admin.", true); return; }
   // kind 'employee': a document on the open employee's record (Employee Docs › Add documents).
   if (kind === 'employee' && !docCenter.employee) return;
   Object.assign(dcStore, { kind, file: null, busy: false, opener: document.activeElement, employee: kind === 'employee' ? docCenter.employee : null });
+  dcStoreMode(null, type);
   dcEl('store-title').textContent = `Store Doc (${kind === 'employee' ? docCenter.employee.name : DC_TAB_TITLE[kind]})`;
   dcEl('store-name').maxLength = kind === 'employee' ? 60 : 150;
   dcEl('store-name').placeholder = kind === 'employee' ? 'e.g. Passport Copy, Visa, Labour Card' : 'e.g. Trading Licence, Passport Copy';
-  dcEl('store-name').value = '';
+  dcEl('store-name').value = type || '';
   dcEl('store-expiry').value = '';
   dcEl('store-remarks').value = '';
   for (const field of dcStoreFields) dcStoreError(field, '');
@@ -5417,14 +5509,14 @@ function openDcStore(kind, file = null) {
   renderDcStoreSave();
   document.documentElement.classList.add('has-modal');
   dcEl('store').showModal();
-  dcEl('store-name').focus();
+  dcEl(type ? 'store-drop' : 'store-name').focus();
 }
 function closeDcStore() {
   const dialog = dcEl('store');
   if (!dialog.open || dcStore.busy) return;
   dialog.close();
   if (!byId('quick-menu').open) document.documentElement.classList.remove('has-modal');
-  (dcStore.opener && document.contains(dcStore.opener) ? dcStore.opener : dcEl(dcStore.kind === 'employee' ? 'employee-add' : `${dcStore.kind}-upload`)).focus();
+  (dcStore.opener && document.contains(dcStore.opener) ? dcStore.opener : dcEl(dcStore.kind === 'employee' ? 'employee-add' : `${dcStore.kind}-upload`))?.focus();
 }
 // The chosen file: kept when it is a PDF, Word, Excel or image of up to 10 MB. An empty name takes the file's name.
 function setDcStoreFile(file) {
@@ -5451,14 +5543,15 @@ async function saveDcStore() {
   if (dcStore.busy) return;
   const name = dcEl('store-name').value.trim();
   const expiry = dcEl('store-expiry').value;
-  const problems = { name: name ? '' : 'Document name is required.', file: dcStore.file ? '' : 'Choose the file to upload.', expiry: expiry ? '' : 'Expiry date is required.' };
+  const problems = { name: name ? '' : 'Document name is required.', file: dcStore.file || dcStore.edit ? '' : 'Choose the file to upload.',
+    expiry: expiry || !dcEl('store-expiry').required ? '' : 'Expiry date is required.' };
+  if (!expiry && typedDate(dcEl('store-expiry')).trim()) problems.expiry = 'Enter a valid expiry date (DD/MM/YYYY).';
   // The date field gives YYYY-MM-DD once a whole date is typed (DD/MM/YYYY); a year this century.
   if (expiry && (!/^\d{4}-\d{2}-\d{2}$/.test(expiry) || expiry < '2000-01-01' || expiry > '2099-12-31')) problems.expiry = 'Enter a valid expiry date (DD/MM/YYYY).';
   for (const field of dcStoreFields) dcStoreError(field, problems[field]);
   const first = dcStoreFields.find(field => problems[field]);
   if (first) { (first === 'file' ? dcEl('store-drop') : dcEl(`store-${first}`)).focus(); return; }
-  const kind = dcStore.kind;
-  const employee = dcStore.employee;
+  const { kind, employee, edit, type } = dcStore;
   const form = new FormData();
   if (employee) form.append('employeeId', String(employee.id)); else form.append('category', kind);
   form.append('docName', name);
@@ -5469,7 +5562,8 @@ async function saveDcStore() {
   renderDcStoreSave();
   let rows = null;
   try {
-    rows = await apiRequest(DC_API, { method: 'POST', body: form });
+    rows = edit ? await apiRequest(dcReportUrl(edit), { method: 'PUT', json: { docName: name, expiryDate: expiry, remarks: dcEl('store-remarks').value.trim() } })
+      : await apiRequest(DC_API, { method: 'POST', body: form });
   } catch (error) {
     const fields = error.fields || {};
     const map = { docName: 'name', expiryDate: 'expiry', files: 'file' };
@@ -5482,7 +5576,13 @@ async function saveDcStore() {
   }
   if (!rows) return;
   closeDcStore();
-  if (employee) {
+  if (edit) {
+    showToast('Document updated', name);
+    const changed = dcReportChanged(edit);
+    if (docCenter.tab !== 'report') { await changed; if (currentPage === 'doc-center' && docCenter.tab === 'company') dcFocusCompanyRow(type, edit.id); return; }
+    await loadDcReport();
+    if (docCenter.tab === 'report' && currentPage === 'doc-center') (dcEl('report-rows').querySelector(`tr[data-doc="${dcReportKey(edit)}"] [data-edit]`) || dcFocusTarget()).focus();
+  } else if (employee) {
     // Saved on the employee's record: Employee › Edit and the profile show it too.
     if (docCenter.employee?.id === employee.id) {
       docCenter.docs = rows.documents || [];
@@ -5496,6 +5596,7 @@ async function saveDcStore() {
     tab.loaded = true;
     dcEl(`${kind}-search`).value = '';
     renderDcFiles(kind);
+    if (type) dcFocusCompanyRow(type);
     showToast('Document saved', `${name} · ${DC_TAB_TITLE[kind]} Docs`);
   }
   loadDocNotices();                                     // the bell may have one more
@@ -5511,7 +5612,7 @@ function handleDcStoreKeys(event) {
   }
   if (key === 'Enter' && (target === dcEl('store-name') || target === dcEl('store-expiry'))) {
     event.preventDefault();
-    (target === dcEl('store-name') ? (dcStore.file ? dcEl('store-expiry') : dcEl('store-drop')) : dcEl('store-remarks')).focus();
+    (target === dcEl('store-name') ? (dcStore.file || dcStore.edit ? dcEl('store-expiry') : dcEl('store-drop')) : dcEl('store-remarks')).focus();
     return true;
   }
   return false;
@@ -5522,11 +5623,159 @@ async function deleteDcFile(kind, doc, button) {
   try {
     await apiRequest(`${DC_API}?id=${doc.id}`, { method: 'DELETE' });
   } catch (error) { showToast('The document was not deleted', error.message, true); return; }
+  const type = button.closest('tr')?.dataset.required;
   const at = [...dcEl(`${kind}-rows`).children].indexOf(button.closest('tr'));
   docCenter.files[kind].rows = docCenter.files[kind].rows.filter(row => row.id !== doc.id);
   renderDcFiles(kind);
   showToast('Document deleted', doc.originalName);
+  if (type) { dcFocusCompanyRow(type); return; }
   const rows = [...dcEl(`${kind}-rows`).children];
+  (rows[Math.min(at, rows.length - 1)]?.querySelector('a, button') || dcFocusTarget()).focus();
+}
+
+/* Report */
+const DC_CATEGORY = { company: 'Company', employee: 'Employee', other: 'Other' };
+const dcReportKey = doc => `${doc.category}-${doc.id}`;
+const dcReportUrl = doc => `${DC_API}?${doc.category === 'employee' ? 'employeeDoc' : 'id'}=${doc.id}`;
+// Whose document it is: the company's name, "Abin Joseph (EMP-0009)", none for Other Docs.
+const dcReportOwner = doc => (doc.employee ? `${doc.employee.name}${doc.employee.code ? ` (${doc.employee.code})` : ''}`
+  : doc.category === 'company' ? byId('app').querySelector('.brand-name').textContent.trim() : '');
+async function loadDcReport(focus = false) {
+  const report = docCenter.report;
+  const seq = ++report.seq;
+  if (!report.loaded) { dcEl('report-empty').hidden = false; dcEl('report-empty').textContent = 'Loading documents…'; }
+  try {
+    const rows = await apiRequest(`${DC_API}?report=1`);
+    if (seq !== report.seq) return;
+    report.rows = rows;
+    report.loaded = true;
+  } catch (error) {
+    if (seq !== report.seq) return;
+    showToast('The report could not be loaded', error.message, true);
+    if (!report.loaded) { dcEl('report-empty').textContent = 'The report could not be loaded. Run Report tries again.'; return; }
+  }
+  renderDcReport();
+  if (focus && currentPage === 'doc-center' && docCenter.tab === 'report') dcFocusTarget().focus();
+}
+// expired (before today), soon (within 10 days), safe (later, or no expiry date).
+const dcReportState = days => (days === null || days > DC_NOTICE_DAYS ? 'safe' : days < 0 ? 'expired' : 'soon');
+function dcReportPass(doc, { expiry, category, search }) {
+  const days = dcDaysLeft(doc.expiryDate);
+  if (category !== 'all' && doc.category !== category) return false;
+  if (expiry === 'expired' || expiry === 'safe') { if (dcReportState(days) !== expiry) return false; }
+  else if (expiry !== 'all' && (days === null || days < 0 || days > Number(expiry))) return false;
+  return !search || [doc.name, doc.originalName, doc.remarks, dcReportOwner(doc)].some(value => String(value || '').toLowerCase().includes(search));
+}
+// The cells the Report and Company Docs share: Download (PDF), the expiry day, the status, Edit / Delete.
+function dcFileLink(doc) {
+  const extension = doc.originalName.includes('.') ? doc.originalName.split('.').pop().toUpperCase() : 'FILE';
+  const file = empEl('a', 'dc-rep-file');
+  file.href = dcReportUrl(doc);
+  file.setAttribute('download', '');
+  file.title = doc.originalName;
+  file.setAttribute('aria-label', `Download ${doc.name || doc.originalName} (${extension})`);
+  file.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DC_ICONS.download}</svg>`;
+  file.append(`Download (${extension})`);
+  return file;
+}
+const dcExpiryDay = expiry => (expiry ? empDate(expiry, { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+function dcStatusPill(expiry) {
+  const days = dcDaysLeft(expiry);
+  const plural = n => `${n} day${n === 1 ? '' : 's'}`;
+  return days === null ? empEl('span', 'mv-expiry', 'No expiry')
+    : days < 0 ? empEl('span', 'mv-expiry is-expired', `Expired (${plural(-days)} ago)`)
+      : days <= DC_NOTICE_DAYS ? empEl('span', 'mv-expiry is-soon', days === 0 ? 'Expires today' : `Expiring (${plural(days)})`)
+        : empEl('span', 'mv-expiry is-valid', `Valid (${plural(days)})`);
+}
+function dcEditActions(doc, onEdit, onDelete) {
+  const name = doc.name || doc.originalName;
+  const actions = empEl('div', 'dc-actions');
+  if (canDo(DOC_CENTER_ROUTE, 'edit')) {
+    const edit = dcIconButton('edit', `Edit ${name}`);
+    edit.dataset.edit = '';
+    edit.addEventListener('click', onEdit);
+    actions.append(edit);
+  }
+  if (canDo(DOC_CENTER_ROUTE, 'delete')) {
+    const remove = dcIconButton('delete', `Delete ${name}`, 'dc-del');
+    remove.addEventListener('click', () => onDelete(remove));
+    actions.append(remove);
+  }
+  return actions.children.length ? actions : '—';
+}
+function dcReportRow(doc) {
+  const name = doc.name || doc.originalName;
+  const tr = empEl('tr');
+  tr.dataset.doc = dcReportKey(doc);
+  const cell = (content, className = '') => { const td = empEl('td', className); td.append(content); tr.append(td); };
+  cell(name, 'dc-rep-name');
+  cell(empEl('span', 'dc-rep-cat', DC_CATEGORY[doc.category]));
+  cell(dcReportOwner(doc) || '—');
+  cell(dcFileLink(doc));
+  cell(dcExpiryDay(doc.expiryDate), 'dc-rep-date');
+  cell(dcStatusPill(doc.expiryDate));
+  cell(dcEditActions(doc, () => openDcEdit(doc), button => deleteDcReportDoc(doc, button)), 'dc-col-act');
+  return tr;
+}
+function renderDcReport() {
+  const { rows, filter } = docCenter.report;
+  const counts = { expired: 0, soon: 0, safe: 0 };
+  for (const doc of rows) counts[dcReportState(dcDaysLeft(doc.expiryDate))] += 1;
+  dcEl('report-total').textContent = String(rows.length);
+  for (const [state, count] of Object.entries(counts)) dcEl(`report-${state}`).textContent = String(count);
+  const shown = rows.filter(doc => dcReportPass(doc, filter));
+  dcEl('report-rows').replaceChildren(...shown.map(dcReportRow));
+  dcEl('report-showing').replaceChildren('Showing ', empEl('strong', '', String(shown.length)), ` of ${rows.length} documents`);
+  dcEl('report-empty').hidden = shown.length > 0;
+  dcEl('report-empty').textContent = rows.length ? 'No documents match the report filters.' : 'No documents stored yet.';
+}
+// Run Report: the filters as chosen, on the documents as they are now.
+function runDcReport() {
+  docCenter.report.filter = { expiry: dcEl('report-expiry').value, category: dcEl('report-category').value, search: dcEl('report-search').value.trim().toLowerCase() };
+  return loadDcReport();
+}
+function clearDcReportFilters() {
+  dcEl('report-expiry').value = 'all';
+  dcEl('report-category').value = 'all';
+  dcEl('report-search').value = '';
+  docCenter.report.filter = { expiry: 'all', category: 'all', search: '' };
+}
+// Edit: the Store Doc popup with the document's details, without the file.
+function openDcEdit(doc, type = null) {
+  Object.assign(dcStore, { kind: 'report', file: null, busy: false, opener: document.activeElement, employee: null });
+  dcStoreMode(doc, type);
+  dcEl('store-title').textContent = `Edit Doc (${doc.employee ? doc.employee.name : DC_CATEGORY[doc.category]})`;
+  dcEl('store-name').maxLength = doc.category === 'employee' ? 60 : 150;
+  dcEl('store-name').value = doc.name;
+  dcEl('store-expiry').value = doc.expiryDate || '';
+  dcEl('store-remarks').value = doc.remarks;
+  for (const field of dcStoreFields) dcStoreError(field, '');
+  renderDcStoreSave();
+  document.documentElement.classList.add('has-modal');
+  dcEl('store').showModal();
+  dcEl(type ? 'store-expiry' : 'store-name').focus();
+}
+// Changed or deleted on the Report: its own tab (and total) and the bell are read again.
+function dcReportChanged(doc) {
+  loadDocNotices();
+  if (doc.category !== 'employee') return loadDcFiles(doc.category);
+  docCenter.employee = null;
+  return loadDcEmployees();
+}
+async function deleteDcReportDoc(doc, button) {
+  const name = doc.name || doc.originalName;
+  const ok = await confirmAction({ title: 'Delete this document?', confirm: 'Delete Document',
+    message: doc.employee ? `${name} will be deleted from ${doc.employee.name}'s record.` : `${name} will be deleted for everyone.` });
+  if (!ok) { button.focus(); return; }
+  try {
+    await apiRequest(dcReportUrl(doc), { method: 'DELETE' });
+  } catch (error) { showToast('The document was not deleted', error.message, true); return; }
+  const at = [...dcEl('report-rows').children].indexOf(button.closest('tr'));
+  docCenter.report.rows = docCenter.report.rows.filter(row => dcReportKey(row) !== dcReportKey(doc));
+  renderDcReport();
+  dcReportChanged(doc);
+  showToast('Document deleted', name);
+  const rows = [...dcEl('report-rows').children];
   (rows[Math.min(at, rows.length - 1)]?.querySelector('a, button') || dcFocusTarget()).focus();
 }
 
@@ -5576,11 +5825,12 @@ function handleDocCenterKeys(event) {
   if (event.ctrlKey || event.altKey || event.metaKey) return false;
   const { key, target } = event;
   const fileTab = dcIsFileTab(docCenter.tab) ? docCenter.tab : null;
-  const search = fileTab ? dcEl(`${fileTab}-search`) : dcEl('emp-search');
+  const onReport = docCenter.tab === 'report';
+  const search = onReport ? dcEl('report-search') : fileTab ? dcEl(`${fileTab}-search`) : dcEl('emp-search');
   if (key === 'Escape') {
     event.preventDefault();
     if (event.repeat) return true;
-    if (target === search && search.value) { search.value = ''; if (fileTab) renderDcFiles(fileTab); else renderDcEmployees(); return true; }
+    if (target === search && search.value) { search.value = ''; if (onReport) runDcReport(); else if (fileTab) renderDcFiles(fileTab); else renderDcEmployees(); return true; }
     if (docCenter.tab === 'employees' && docCenter.employee) { closeDcEmployee(); return true; }
     goBack();
     return true;
@@ -5593,6 +5843,7 @@ function handleDocCenterKeys(event) {
   if (empFiltering && handleDcTableKeys(event, dcEl('exp-rows'), search)) return true;
   if (docCenter.tab === 'employees' && !docCenter.employee && !empFiltering && handleDcCardKeys(event)) return true;
   if (docCenter.tab === 'employees' && docCenter.employee && handleDcTableKeys(event, dcEl('employee-rows'), dcEl('employee-back'))) return true;
+  if (onReport && handleDcTableKeys(event, dcEl('report-rows'), search)) return true;
   if (fileTab) {
     if (handleDcTableKeys(event, dcEl(`${fileTab}-rows`), search)) return true;
     if (target === search && key === 'ArrowDown') { const first = dcEl(`${fileTab}-rows`).querySelector('a, button'); if (first) { event.preventDefault(); first.focus(); return true; } }
@@ -5606,14 +5857,14 @@ function handleDocCenterKeys(event) {
     byId(`dc-tab-${docCenter.tab}`).focus();
     return true;
   }
-  if (isTextEntry(target) || event.shiftKey) return false;
+  if (isTextEntry(target) || target.tagName === 'SELECT' || event.shiftKey) return false;   // in a dropdown letters pick an option
   const letter = key.toLowerCase();
-  const tabKey = { c: 'company', e: 'employees', o: 'other' }[letter];
+  const tabKey = { c: 'company', e: 'employees', o: 'other', r: 'report' }[letter];
   if (tabKey) { event.preventDefault(); if (docCenter.employee && tabKey === 'employees') closeDcEmployee(); else dcShowTab(tabKey, true); return true; }
   if (key === '/') { event.preventDefault(); if (docCenter.tab === 'employees' && docCenter.employee) closeDcEmployee(); search.focus(); return true; }
   if (letter === 'a' && docCenter.tab === 'employees' && docCenter.employee && canDo(DOC_CENTER_ROUTE, 'create')) { event.preventDefault(); if (!event.repeat) openDcStore('employee'); return true; }
   if (letter === 'u' && fileTab && canDo(DOC_CENTER_ROUTE, 'create')) { event.preventDefault(); if (!event.repeat) openDcStore(fileTab); return true; }
-  if (letter === 'f' && !(docCenter.tab === 'employees' && docCenter.employee)) { event.preventDefault(); if (!event.repeat) openDcFilter(fileTab || 'employees'); return true; }
+  if (letter === 'f' && !onReport && !(docCenter.tab === 'employees' && docCenter.employee)) { event.preventDefault(); if (!event.repeat) openDcFilter(fileTab || 'employees'); return true; }
   return false;
 }
 
@@ -5838,7 +6089,11 @@ function initDocCenterPage() {
       dcEl('emp-sub').textContent = '';
       dcEl('emp-showing').replaceChildren();
       dcSyncTotals();
-      dcShowTab(dcIsFileTab(docCenter.tab) ? docCenter.tab : 'employees', true);
+      Object.assign(docCenter.report, { rows: [], loaded: false });
+      clearDcReportFilters();
+      dcEl('report-rows').replaceChildren();
+      dcEl('report-showing').replaceChildren();
+      dcShowTab(docCenter.tab, true);
       // The tab cards show every tab's total: the file tabs not shown are loaded too.
       for (const kind of DC_FILE_TABS) if (kind !== docCenter.tab) loadDcFiles(kind);
       if (docCenter.tab !== 'employees') loadDcEmployees();
@@ -5870,6 +6125,9 @@ function initDocCenterPage() {
     // A file dropped anywhere on the tab opens Store Doc with it (the tab is outlined while it is dragged over it).
     enableFileDrop(dcEl(kind), files => { if (files.length && canDo(DOC_CENTER_ROUTE, 'create')) openDcStore(kind, files[0]); });
   }
+  // Report
+  dcEl('report-form').addEventListener('submit', event => { event.preventDefault(); runDcReport(); });
+  dcEl('report-reset').addEventListener('click', () => { clearDcReportFilters(); loadDcReport(); });
   // Store Doc
   dcEl('store-drop').addEventListener('click', () => dcEl('store-input').click());
   dcEl('store-input').addEventListener('change', event => { const [file] = event.target.files; event.target.value = ''; if (file) { setDcStoreFile(file); if (dcStore.file) dcEl('store-expiry').focus(); } });
@@ -23899,8 +24157,9 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
       [{ sr: 'Total Refund', prt: 'Total Return Amount' }[spec.key] || 'Grand Total', doc.grandTotal, true],
       // A sales order's advance (left out when none) and what is still due.
       ...(['so', 'pi', 'ti', 'souq'].includes(spec.key) && pbNum(doc.advancePayment) ? [['Advance Payment', doc.advancePayment], ['Balance Due', pbNum(doc.grandTotal) - pbNum(doc.advancePayment)]] : []),
-      // A POS invoice: what was paid, the change given and (on credit) what is still due; each left out when none.
-      ...(spec.key === 'pos' ? [['Advance Payment', doc.advancePayment], ['Amount Received', doc.amountReceived], ['Change Due', doc.changeDue], ['Balance Due', doc.balanceDue]] : [])]) {
+      // A POS invoice: the advance and (on credit) what is still due, each left out when none. Not the amount received
+      // or the change.
+      ...(spec.key === 'pos' ? [['Advance Payment', doc.advancePayment], ['Balance Due', doc.balanceDue]] : [])]) {
       if (!strong && !pbNum(value) && !label.startsWith('Subtotal') && !label.includes('VAT')) continue;   // a zero discount / shipping is left out
       if ((spec.key === 'pe' || spec.key === 'se' || (spec.key === 'so' && !proforma)) && label.includes('VAT')) continue;   // no VAT on a sales order / purchase or sales entry
       const discount = label === 'Discount' || label === 'Restocking Fee' || label === 'Supplier Deduction';
