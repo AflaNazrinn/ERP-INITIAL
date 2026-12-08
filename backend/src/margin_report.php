@@ -4,13 +4,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/sales_book.php';     // sb_rate(): another currency in the company's own
 
 /*
- * The Margin Report (Transaction Entry › Margin Report): what each sale earned over the average buying cost.
+ * The Margin Report (Transaction Entry › Margin Report): what each sale earned over its buying cost.
  *
  *   A sale         a POS invoice (Shop), Souq invoice or tax invoice (Corporate), and a delivery note as far as it is not
  *                  invoiced yet (margin_uninvoiced()): once its tax invoice is made, the invoice takes its place.
  *                  Proforma invoices are not sales; a sales entry books an invoice again, so it is not counted twice.
  *   Sales value    before VAT, after the line's and the invoice's discounts (stock_sale_value()), without shipping
- *   Cost           quantity × the item's Avg Buying Cost. Free goods have no sales value but do cost.
+ *   Cost           quantity × the item's buying cost (margin_costs()): the GRN's, else the one set on the item. Free goods have no sales value but do cost.
  *   Margin profit  sales value − cost; margin % = profit ÷ sales value
  *
  * Money is in the company's base currency: a tax invoice in the customer's currency, and goods bought in the supplier's
@@ -83,12 +83,15 @@ function margin_uninvoiced(): array
 }
 
 /*
- * Each item's Avg Buying Cost: [item id => cost], only items with one. The Stock Ledger's and Item Report's rule
- * (dashboard.js stkRates(); keep the two the same): the cost of all opening stock and goods received ÷ their quantity;
- * nothing received with a cost yet: the average of the costs set on the item, else its buying rate. Each receipt's
- * rate is in its purchase's currency (a GRN: its purchase order's), so it is turned into the base currency first.
+ * Each item's buying cost: [item id => cost], only items with one. The first of these that there is, never mixed:
+ *   1. GRN      the unit costs typed on its GRNs, averaged by accepted quantity. A GRN line with no cost (0) is passed over.
+ *   2. Item     only when no GRN has a cost: the cost set on the item. With several suppliers' costs: averaged by their
+ *               opening stock, else the plain average; with none of those, its buying rate.
+ *   3. Others   only when the item has no cost either: purchase entries without a GRN, and purchase replacements.
+ * The Stock Ledger's and Item Report's Avg Buying Cost (dashboard.js stkRates()) averages all of these together, so it
+ * can differ. A receipt's rate is in its purchase's currency (a GRN: its purchase order's): turned into the base currency.
  */
-function margin_average_costs(): array
+function margin_costs(): array
 {
     $base = company_base_currency();
     $currency = ['grn' => [], 'pe' => [], 'prp' => []];          // [document => [id => currency]]; opening stock: base
@@ -100,33 +103,34 @@ function margin_average_costs(): array
             $currency[$doc][(int) $r['id']] = (string) $r['currency'];
         }
     }
-    $costs = [];
+    $costs = [];                                                  // set on the item
     foreach (stk_rows('SELECT id, buying_rate FROM items WHERE buying_rate > 0') as $r) {
         $costs[(int) $r['id']] = (float) $r['buying_rate'];
     }
     foreach (stk_rows('SELECT item_id, AVG(price_per_unit) AS cost FROM item_brands WHERE price_per_unit > 0 GROUP BY item_id') as $r) {
         $costs[(int) $r['item_id']] = (float) $r['cost'];
     }
-    $bought = [];
+    $sources = ['Stock In (GRN)' => 'grn', 'Opening Stock' => 'item', 'Stock In (Purchase)' => 'other', 'Stock In (Replacement)' => 'other'];
+    $bought = ['grn' => [], 'item' => [], 'other' => []];        // [source => [item id => [quantity, value]]]
     foreach (stock_ledger()[0] as $m) {
-        if ($m['rate'] > 0 && in_array($m['type'], ['Opening Stock', 'Stock In (GRN)', 'Stock In (Purchase)', 'Stock In (Replacement)'], true)) {
-            $bought[$m['itemId']] ??= [0.0, 0.0];
-            $bought[$m['itemId']][0] += $m['qty'];
+        $source = $sources[$m['type']] ?? null;
+        if ($source !== null && $m['rate'] > 0) {
             $from = $currency[$m['doc']][$m['docId']] ?? '';
-            $bought[$m['itemId']][1] += $m['qty'] * $m['rate'] * ($from !== '' ? sb_rate(strtoupper($from), $base) : 1.0);
+            $bought[$source][$m['itemId']] ??= [0.0, 0.0];
+            $bought[$source][$m['itemId']][0] += $m['qty'];
+            $bought[$source][$m['itemId']][1] += $m['qty'] * $m['rate'] * ($from !== '' ? sb_rate(strtoupper($from), $base) : 1.0);
         }
     }
-    foreach ($bought as $itemId => [$qty, $value]) {
-        $costs[$itemId] = $value / $qty;
-    }
-    return $costs;
+    $average = static fn (array $sum): float => $sum[1] / $sum[0];
+    // + keeps the first one found: the GRN's, the item's (by opening stock, else as set on it), then the others.
+    return array_map($average, $bought['grn']) + array_map($average, $bought['item']) + $costs + array_map($average, $bought['other']);
 }
 
 /* { generatedAt, sales: [{ key, channel, ref, date, customer, salesman, partInvoiced, lines: [{ code, name, unit, qty, free, value, unitCost }] }] }, newest first.
    partInvoiced: a delivery note with some of its goods on a tax invoice already; its lines are the rest. */
 function margin_report(): array
 {
-    $costs = margin_average_costs();
+    $costs = margin_costs();
     $base = company_base_currency();
     $uninvoiced = margin_uninvoiced();
     $sales = [];

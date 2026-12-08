@@ -20001,8 +20001,8 @@ function itrInit() {
 }
 
 /* ---------- Margin Report (Transaction Entry › Margin Report, #/entry/margin-report) ----------
-   One row per sale (POS, Souq and Tax Invoices, and what is on a delivery note but not invoiced yet): sales value − quantity × Avg Buying Cost = margin profit. The server
-   sends every line with its value and its item's average buying cost (api/margin-report.php, src/margin_report.php).
+   One row per sale (POS, Souq and Tax Invoices, and what is on a delivery note but not invoiced yet): sales value − quantity × buying cost = margin profit. The server
+   sends every line with its value and its item's buying cost: the GRN's, else the one set on the item (api/margin-report.php, src/margin_report.php).
    An item with no buying cost is left out of the profit and the margin % (not counted as all profit): the row and the
    cards say so. The cards add up the sales the filters show. View: the sale item by item. */
 const MRG_PAGE_SIZE = 12;
@@ -20159,7 +20159,7 @@ function mrgOpenView(key) {
     qty.append(stkUnitQty(itrQty(line.qty), line.unit));
     const price = line.free ? el('td', 'num stk-money', 'Free') : mrgMoneyCell(line.value / line.qty);
     const cost = mrgMoneyCell(line.unitCost);
-    if (line.unitCost === null) cost.title = 'No buying cost: never bought with a price, and none set on the item';
+    if (line.unitCost === null) cost.title = 'No buying cost: none typed on a GRN, and none set on the item';
     tr.append(item, qty, price, cost, ...mrgFigureCells(mrgSum([line])));
     return tr;
   }));
@@ -20204,7 +20204,7 @@ function mrgPrint() {
     table { width: 100%; border-collapse: collapse; } th, td { padding: 4px 5px; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
     th { border-color: #dbe4ef; background: #eaf2fc; font-size: 8px; text-transform: uppercase; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .num { text-align: right; } .total td { font-weight: 700; } thead { display: table-header-group; } tr { break-inside: avoid; }</style></head><body>
-    <h1>${esc(company)} · ${esc(title)}</h1><p>${rows.length} sale${rows.length === 1 ? '' : 's'} · ${esc(dates)} · values before VAT, in ${esc(BASE_CURRENCY)} · cost at the average buying cost${total.missing ? ` · profit leaves out ${esc(mrgMoney(total.value - total.costedValue))} sold without a buying cost` : ''} · printed ${esc(new Date().toLocaleString('en-GB'))}</p>
+    <h1>${esc(company)} · ${esc(title)}</h1><p>${rows.length} sale${rows.length === 1 ? '' : 's'} · ${esc(dates)} · values before VAT, in ${esc(BASE_CURRENCY)} · buying cost from the GRN, else from the item${total.missing ? ` · profit leaves out ${esc(mrgMoney(total.value - total.costedValue))} sold without a buying cost` : ''} · printed ${esc(new Date().toLocaleString('en-GB'))}</p>
     <table><thead><tr>${head.map((h, i) => cell('th', h, i)).join('')}</tr></thead>
     <tbody>${rows.map(row => `<tr>${row.map((v, i) => cell('td', v, i)).join('')}</tr>`).join('') || `<tr><td colspan="${head.length}">Nothing to show.</td></tr>`}
     ${rows.length ? `<tr class="total"><td colspan="7">Total</td>${[mrgMoney(total.value), mrgMoney(total.cost), mrgMoney(total.profit), mrgPct(total).replace('%', ''), total.missing || ''].map(v => cell('td', v, 7)).join('')}</tr>` : ''}</tbody></table>
