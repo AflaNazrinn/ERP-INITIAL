@@ -3497,7 +3497,7 @@ body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"],
 .emp-btn-danger:hover { background: #fff1f2; border-color: #fda4af; }
 .emp-card { cursor: default; }
 .emp-card:focus { outline: none; }
-.emp-card:focus-visible { background: #e2e8f0; border-color: var(--ink-900); box-shadow: 0 0 0 1px var(--ink-900); }
+.emp-card:focus-visible { background: var(--accent-soft); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .emp-keys { flex-basis: 100%; justify-content: flex-end; order: -1; }
 .emp-btn:focus-visible, .emp-icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(91, 33, 182, .35); }
 .emp-icon-btn {
@@ -4480,7 +4480,7 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 }
 .dc-card:hover { border-color: var(--accent-line); box-shadow: 0 8px 22px rgba(15, 23, 42, .06); }
 .dc-card:focus { outline: none; }
-.dc-card:focus-visible { background: #e2e8f0; border-color: var(--ink-900); box-shadow: 0 0 0 1px var(--ink-900); }
+.dc-card:focus-visible { background: var(--accent-soft); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .dc-card-resigned { filter: grayscale(1); }
 .dc-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .dc-card .emp-avatar { width: 56px; height: 56px; font-size: 20px; }
@@ -4670,6 +4670,16 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .ln-stage-icon svg { width: 44px; height: 44px; stroke-width: 1.6; }
 .ln-stage .ln-tab-count { grid-area: count; justify-self: start; min-width: 0; height: auto; padding: 0; border-radius: 0; background: none; color: #fff; font-size: 34px; font-weight: 700; line-height: 1.1; text-align: left; }
 .ln-stage .ln-tab-count.is-zero, .ln-stage[aria-selected="true"] .ln-tab-count { background: none; color: #fff; }
+/* As the Document page's cards: white with a violet icon; the open one filled violet (no dark ring) */
+.ln-stage { background: var(--surface); color: var(--ink-900); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(15, 23, 42, .04); }
+.ln-stage .ln-stage-icon { color: var(--accent); opacity: .85; }
+.ln-stage .ln-tab-count, .ln-stage .ln-tab-count.is-zero { color: var(--ink-900); }
+.ln-stage:not([aria-selected="true"]):hover { background: var(--accent-soft); border-color: var(--accent-line); transform: translateY(-1px); box-shadow: 0 4px 14px rgba(15, 23, 42, .06); }
+.ln-stage[aria-selected="true"] { border-color: transparent; background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 100%); color: #fff; box-shadow: 0 12px 28px rgba(76, 29, 149, .34); }
+.ln-stage[aria-selected="true"] .ln-stage-icon { color: #fff; opacity: .6; }
+.ln-stage[aria-selected="true"] .ln-tab-count { color: #fff; }
+.ln-stage:focus-visible { outline: none; box-shadow: 0 4px 14px rgba(15, 23, 42, .04); }   /* no ring: the open card's fill shows where the keys are */
+.ln-stage[aria-selected="true"]:focus-visible { box-shadow: 0 12px 28px rgba(76, 29, 149, .34); }
 
 /* The list under the cards: one white card with its title, number and search, the status filters and the table */
 .ln-list-card { margin-top: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 10px 30px -20px rgba(15, 23, 42, .3); overflow: hidden; }
@@ -5218,7 +5228,8 @@ button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-
 /* The open one: filled violet, the others white */
 #doc-center-page .dc-tabs-row .dc-tab.dc-tab[aria-selected="true"] { border-color: transparent; background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 100%); color: #fff; box-shadow: 0 12px 28px rgba(76, 29, 149, .34); }
 #doc-center-page .dc-tab[aria-selected="true"] .dc-stat-icon { color: #fff; }
-#doc-center-page .dc-tabs-row .dc-tab.dc-tab:focus-visible { outline: none; box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink-900); }   /* the keys are here (← →) */
+#doc-center-page .dc-tabs-row .dc-tab.dc-tab:focus-visible { outline: none; box-shadow: 0 4px 14px rgba(15, 23, 42, .04); }   /* no ring: the open card's fill shows where the keys are (← →) */
+#doc-center-page .dc-tabs-row .dc-tab.dc-tab[aria-selected="true"]:focus-visible { box-shadow: 0 12px 28px rgba(76, 29, 149, .34); }
 .dc-stat-text { display: flex; flex-direction: column; min-width: 0; }
 .dc-stat-label { font-size: 14px; font-weight: 600; opacity: .92; }
 .dc-stat-num { margin-top: 4px; font-size: 28px; font-weight: 800; line-height: 1.1; }
