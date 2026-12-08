@@ -9003,7 +9003,7 @@ const STAFF_OPEN_PAGES = ['employee/employee', 'employee/document'];
 const staffOpenRoute = route => STAFF_OPEN_PAGES.some(page => route === page || route.startsWith(`${page}/`));
 const adminOnlyRoute = route => ADMIN_ONLY_PAGES.some(page => route === page || route.startsWith(`${page}/`));
 // An employee's own pages (Employee Management › Leave Request, Loan Request): open to every login linked to an
-// employee, staff too (for staff they are all of Employee Management), whatever User Setting gives them.
+// employee, whatever User Setting gives them. Staff have each as a section of its own, beside the modules (staffOwnSections).
 const SELF_SERVICE_PAGES = ['employee/leave-request', 'employee/loan-request'];
 const selfServicePage = route => SELF_SERVICE_PAGES.find(page => route === page || route.startsWith(`${page}/`)) || null;
 const selfServiceRoute = route => selfServicePage(route) !== null;
@@ -9071,6 +9071,23 @@ function removeMenuEntry(link) {
   if (heading?.classList.contains('qm-section') && !(link.nextElementSibling && !link.nextElementSibling.classList.contains('qm-section'))) heading.remove();
   link.remove();
 }
+// Staff: Leave Request and Loan Request leave Employee Management for the main menu, so each is a section of its own there
+// and on the home page's cards (moduleCatalog). Letters: V and N (the modules have M P T E R S L).
+function staffOwnSections(menu) {
+  const list = menu.querySelector('.qm-view[data-view="main"] .qm-list');
+  for (const [page, before, letter, after] of [['employee/leave-request', 'Lea', 'v', 'e Request'], ['employee/loan-request', 'Loa', 'n', ' Request']]) {
+    const link = menu.querySelector(`.qm-view[data-view="employee"] a.qm-item[href="#/${page}"]`);
+    if (!link) continue;                   // a login without an employee
+    link.classList.remove('qm-item-sm');
+    link.querySelector('.qm-icon').classList.remove('qm-icon-sm');
+    link.dataset.key = letter;
+    link.setAttribute('aria-keyshortcuts', letter.toUpperCase());
+    link.querySelector('.qm-kbd').textContent = letter.toUpperCase();
+    link.querySelector('.qm-name').replaceChildren(before, el('span', 'qm-key', letter), after);
+    list.append(link);
+  }
+  for (const id of ['leave-request-page', 'loan-page']) byId(id).querySelector('.emp-kicker').hidden = true;   // "Employee Management"
+}
 function applyUserAccess() {
   const menu = byId('quick-menu');
   // Leave Request and Loan Request are an employee's own (Leave Request the approvers' too, Loan Request whoever may
@@ -9078,15 +9095,16 @@ function applyUserAccess() {
   for (const page of SELF_SERVICE_PAGES) {
     if (!selfServiceAllowed(page)) for (const link of menu.querySelectorAll(`a.qm-item[href="#/${page}"]`)) removeMenuEntry(link);
   }
-  // Not an admin: User Setting leaves the menu (with its heading); staff also lose Employee Management altogether, so no
-  // entry, letter or arrow stop reaches them.
+  // Not an admin: User Setting leaves the menu (with its heading); staff also lose Employee Management, unless they were
+  // given Employee or Document, so no entry, letter or arrow stop reaches them.
   if (!userAccess.admin) {
     for (const page of ADMIN_ONLY_PAGES) {
       for (const link of menu.querySelectorAll(`a.qm-item[href="#/${page}"], a.qm-item[href^="#/${page}/"]`)) removeMenuEntry(link);
     }
     if (userAccess.landing === 'modules') {
-      // Staff: Employee Management holds only what they may open: their Leave Request and the pages given to them on
-      // User Setting (none at all when neither).
+      // Staff: Leave Request and Loan Request are sections of their own; Employee Management holds only the pages given to
+      // them on User Setting (none: it is not there at all).
+      staffOwnSections(menu);
       const views = [...menu.querySelectorAll('.qm-view[data-view="employee"], .qm-view[data-view^="employee-"]')];
       for (const view of views) {
         for (const link of view.querySelectorAll('a.qm-item[href^="#/"]')) if (!routeAllowed(link.getAttribute('href').slice(2))) removeMenuEntry(link);
@@ -9175,8 +9193,12 @@ function moduleCatalog() {
     }
     return subs;
   };
-  moduleCatalogCache = [...menu.querySelectorAll('.qm-view[data-view="main"] [data-qm-open]')].map(button => {
+  moduleCatalogCache = [...menu.querySelectorAll('.qm-view[data-view="main"] :is([data-qm-open], a.qm-item[href^="#/"])')].map(button => {
     const key = button.dataset.qmOpen;
+    if (!key) {                            // a page that is a section of its own (staff's Leave Request, Loan Request)
+      const page = { ...read(button), route: button.getAttribute('href').slice(2) };
+      return { ...page, key: page.route, subs: [page] };
+    }
     return { ...read(button), key, subs: distinct(pagesOf(key)) };
   });
   return moduleCatalogCache;
@@ -9231,11 +9253,11 @@ function renderModuleHome(moduleKey) {
     const modules = allowedModules();
     head.hidden = true;
     grid.className = 'mh-grid mh-grid-home';
-    // Up to four in one row, more in two even rows (7: four and three), so no card is left alone on a row.
-    grid.style.setProperty('--mh-cols', String(modules.length > 4 ? Math.min(4, Math.ceil(modules.length / 2)) : Math.max(1, modules.length)));
+    // Up to four in one row, more in two even rows (7: four and three; 9: five and four), so no card is left alone on a row.
+    grid.style.setProperty('--mh-cols', String(modules.length > 4 ? Math.ceil(modules.length / 2) : Math.max(1, modules.length)));
     grid.replaceChildren(...modules.map(entry => moduleCard({
-      href: `#/modules/${entry.key}`, letter: entry.letter, icon: entry.icon, nameHtml: entry.nameHtml, name: entry.name, desc: entry.desc,
-      foot: 'Open module', module: entry.key,
+      href: entry.route ? `#/${entry.route}` : `#/modules/${entry.key}`, letter: entry.letter, icon: entry.icon, nameHtml: entry.nameHtml,
+      name: entry.name, desc: entry.desc, foot: entry.route ? 'Open' : 'Open module', module: entry.key.split('/')[0],
     })));
     byId('module-home-empty').hidden = modules.length > 0;
     return;
@@ -15540,6 +15562,7 @@ function renderRoute() {
   byId('dashboard-view').classList.toggle('mh-sub', Boolean(moduleRoute));   // a module's pages: no header
   if (cards) {
     renderModuleHome(moduleRoute?.[1] || null);
+    if (!moduleHomeShown) byId('dashboard-view').classList.remove('mh-sub');   // a module this user does not have: the home page
     focusModuleHome(cameFrom);
     pageOriginView = null;
     pendingMenuReturn = null;
