@@ -21,11 +21,11 @@ const SR_CONDITIONS = ['Good – Restock', 'Opened – Inspect', 'Damaged – Sc
 function sr_format(array $row): array
 {
     $lines = pb_line_totals('sales_return_items', 'sales_return_id', (int) $row['id']);
-    $customer = $row['customer_id'] === null ? null : query('SELECT customer_code, customer_name FROM customers WHERE id = ?', [$row['customer_id']])->fetch();
-    $dn = $row['delivery_note_id'] === null ? '' : (string) query('SELECT dn_code FROM delivery_notes WHERE id = ?', [$row['delivery_note_id']])->fetchColumn();
-    $se = $row['sales_entry_id'] === null ? '' : (string) query('SELECT se_code FROM sales_entries WHERE id = ?', [$row['sales_entry_id']])->fetchColumn();
+    $customer = $row['customer_id'] === null ? null : pb_row('customer_code, customer_name', 'customers', $row['customer_id']);
+    $dn = $row['delivery_note_id'] === null ? '' : (string) pb_value('dn_code', 'delivery_notes', $row['delivery_note_id']);
+    $se = $row['sales_entry_id'] === null ? '' : (string) pb_value('se_code', 'sales_entries', $row['sales_entry_id']);
     $warehouse = $row['warehouse_id'] === null ? null
-        : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$row['warehouse_id']])->fetch();
+        : pb_row('warehouse_code, warehouse_name', 'warehouses', $row['warehouse_id']);
     return pb_common($row) + rr_list_extras($row, '') + [
         'code' => $row['sr_code'], 'returnDate' => $row['sr_date'], 'date' => $row['sr_date'],
         'itemCount' => $lines[0], 'totalQty' => $lines[1], 'name' => $customer ? $customer['customer_name'] : 'No customer',
@@ -52,7 +52,7 @@ function sales_returns_list(string $search = '', bool $all = false): array
         $sql .= ' WHERE sr_code LIKE ? OR customer_po LIKE ? OR customer_id IN (SELECT id FROM customers WHERE customer_name LIKE ?)';
         $params = [like($search), like($search), like($search)];
     }
-    return array_map('sr_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('sr_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function sales_return_find(int $id): array

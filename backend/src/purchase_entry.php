@@ -14,14 +14,14 @@ require_once __DIR__ . '/stock_report.php';      // stock_safe_transaction(): st
 function pe_format(array $row): array
 {
     $lines = pb_line_totals('purchase_entry_items', 'purchase_entry_id', (int) $row['id']);
-    $supplier = $row['supplier_id'] === null ? null : query('SELECT supplier_code, supplier_name FROM suppliers WHERE id = ?', [$row['supplier_id']])->fetch();
-    $po = $row['purchase_order_id'] === null ? '' : (string) query('SELECT po_code FROM purchase_orders WHERE id = ?', [$row['purchase_order_id']])->fetchColumn();
-    $grn = $row['grn_id'] === null ? '' : (string) query('SELECT grn_code FROM grns WHERE id = ?', [$row['grn_id']])->fetchColumn();
+    $supplier = $row['supplier_id'] === null ? null : pb_row('supplier_code, supplier_name', 'suppliers', $row['supplier_id']);
+    $po = $row['purchase_order_id'] === null ? '' : (string) pb_value('po_code', 'purchase_orders', $row['purchase_order_id']);
+    $grn = $row['grn_id'] === null ? '' : (string) pb_value('grn_code', 'grns', $row['grn_id']);
     // The list Filter's Employee: a purchase entry has no person of its own, so the Created By of its purchase order,
     // else of its GRN's purchase order.
     $poId = $row['purchase_order_id'] ?? ($row['grn_id'] === null ? null
-        : query('SELECT purchase_order_id FROM grns WHERE id = ?', [$row['grn_id']])->fetchColumn());
-    $createdBy = $poId ? (string) query('SELECT salesman FROM purchase_orders WHERE id = ?', [$poId])->fetchColumn() : '';
+        : pb_value('purchase_order_id', 'grns', $row['grn_id']));
+    $createdBy = $poId ? (string) pb_value('salesman', 'purchase_orders', $poId) : '';
     return pb_common($row) + [
         'code' => $row['pe_code'], 'purchaseDate' => $row['pe_date'], 'date' => $row['pe_date'],
         'itemCount' => $lines[0], 'totalQty' => $lines[1], 'name' => $supplier ? $supplier['supplier_name'] : 'No supplier',
@@ -43,7 +43,7 @@ function purchase_entries_list(string $search = '', bool $all = false): array
         $sql .= ' WHERE pe_code LIKE ? OR supplier_invoice_no LIKE ? OR supplier_id IN (SELECT id FROM suppliers WHERE supplier_name LIKE ?)';
         $params = [like($search), like($search), like($search)];
     }
-    return array_map('pe_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('pe_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function purchase_entry_find(int $id): array

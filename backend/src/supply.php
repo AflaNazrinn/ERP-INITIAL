@@ -182,7 +182,7 @@ function sm_header_common(Input $in, array $data): array
 
 function sm_warehouse(?int $id): array
 {
-    $w = $id === null ? false : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$id])->fetch();
+    $w = $id === null ? false : pb_row('warehouse_code, warehouse_name', 'warehouses', $id);
     return $w ? ['code' => $w['warehouse_code'], 'name' => $w['warehouse_name']] : ['code' => '', 'name' => ''];
 }
 
@@ -202,7 +202,7 @@ const SA_EXTRAS = [
 
 function sa_format(array $row): array
 {
-    $count = (int) query('SELECT COUNT(*) FROM stock_adjustment_items WHERE stock_adjustment_id = ?', [$row['id']])->fetchColumn();
+    $count = pb_line_totals('stock_adjustment_items', 'stock_adjustment_id', (int) $row['id'], 'count')[0];
     $w = sm_warehouse($row['warehouse_id'] === null ? null : (int) $row['warehouse_id']);
     return pb_common($row) + rr_list_extras($row, (string) ($row['requested_by'] ?? '')) + [
         'code' => $row['sa_code'], 'adjustmentDate' => $row['sa_date'], 'date' => $row['sa_date'],
@@ -221,7 +221,7 @@ function stock_adjustments_list(string $search = '', bool $all = false): array
         $sql .= ' WHERE sa_code LIKE ? OR reason LIKE ? OR warehouse_id IN (SELECT id FROM warehouses WHERE warehouse_name LIKE ?)';
         $params = [like($search), like($search), like($search)];
     }
-    return array_map('sa_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('sa_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function stock_adjustment_find(int $id): array
@@ -310,7 +310,7 @@ function stock_transfers_list(string $search = '', bool $all = false): array
                   OR to_warehouse_id IN (SELECT id FROM warehouses WHERE warehouse_name LIKE ?)';
         $params = [like($search), like($search), like($search), like($search)];
     }
-    return array_map('st_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('st_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function stock_transfer_find(int $id): array
@@ -381,7 +381,7 @@ function sr_format(array $row): array
 {
     [$count, $qty] = pb_line_totals('stock_reservation_items', 'stock_reservation_id', (int) $row['id']);
     $w = sm_warehouse($row['warehouse_id'] === null ? null : (int) $row['warehouse_id']);
-    $customer = $row['customer_id'] === null ? null : query('SELECT customer_code, customer_name FROM customers WHERE id = ?', [$row['customer_id']])->fetch();
+    $customer = $row['customer_id'] === null ? null : pb_row('customer_code, customer_name', 'customers', $row['customer_id']);
     return pb_common($row) + rr_list_extras($row, (string) ($row['created_by'] ?? '')) + [
         'code' => $row['sr_code'], 'reservationDate' => $row['sr_date'], 'date' => $row['sr_date'],
         'reservationType' => $row['reservation_type'], 'referenceNo' => $row['reference_no'],
@@ -403,7 +403,7 @@ function stock_reservations_list(string $search = '', bool $all = false): array
                   OR customer_id IN (SELECT id FROM customers WHERE customer_name LIKE ?)';
         $params = [like($search), like($search), like($search), like($search)];
     }
-    return array_map('sr_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('sr_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function stock_reservation_find(int $id): array

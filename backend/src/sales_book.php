@@ -75,7 +75,7 @@ function sb_creator(string $kind, ?int $id): string
         return '';
     }
     $d = SB_DOCS[$kind];
-    $row = query("SELECT * FROM `{$d['table']}` WHERE id = ?", [$id])->fetch();
+    $row = pb_row('*', $d['table'], $id);
     if (!$row) {
         return '';
     }
@@ -98,7 +98,7 @@ function sb_format(string $kind, array $row): array
     $d = SB_DOCS[$kind];
     $lines = pb_line_totals($d['items'], $d['owner'], (int) $row['id']);
     $customer = $row['customer_id'] === null ? null
-        : query('SELECT customer_code, customer_name FROM customers WHERE id = ?', [$row['customer_id']])->fetch();
+        : pb_row('customer_code, customer_name', 'customers', $row['customer_id']);
     $doc = pb_common($row) + [
         'code' => $row[$d['code']], $d['dateKey'] => $row[$d['date']], 'date' => $row[$d['date']],
         'itemCount' => $lines[0], 'totalQty' => $lines[1], 'name' => $customer ? $customer['customer_name'] : 'No customer',
@@ -118,12 +118,12 @@ function sb_format(string $kind, array $row): array
             'loyaltyMemberId' => $row['loyalty_member_id'], 'roundOff' => $row['round_off'],
             'certifications' => $row['certifications'] === '' ? [] : explode(', ', $row['certifications'])];
     } elseif ($kind === 'so') {
-        $qt = $row['quotation_id'] === null ? '' : (string) query('SELECT qt_code FROM quotations WHERE id = ?', [$row['quotation_id']])->fetchColumn();
+        $qt = $row['quotation_id'] === null ? '' : (string) pb_value('qt_code', 'quotations', $row['quotation_id']);
         // The list Filter: Disc % (the whole discount, lines' and the order's, over the gross) and Employee: the order's
         // salesman, else the Created By of the quotation it came from (the order form has no salesman field).
         $doc['discountPct'] = pb_discount_pct($d['items'], $d['owner'], (int) $row['id'], 'CASE WHEN foc = 1 THEN 0 ELSE quantity * price END', $row);
         $doc['createdBy'] = sb_creator('so', (int) $row['id']);
-        $supplier = $row['supplier_id'] === null ? null : query('SELECT supplier_name FROM suppliers WHERE id = ?', [$row['supplier_id']])->fetch();
+        $supplier = $row['supplier_id'] === null ? null : pb_row('supplier_name', 'suppliers', $row['supplier_id']);
         $doc += ['quotationId' => $row['quotation_id'] === null ? null : (int) $row['quotation_id'], 'quotationCode' => $qt,
             'customerPo' => $row['customer_po'], 'advancePayment' => $row['advance_payment'],
             'documentTitle' => $row['document_title'], 'supplierMode' => $row['supplier_mode'],
@@ -134,7 +134,7 @@ function sb_format(string $kind, array $row): array
             'profitPercent' => (float) $row['subtotal'] > 0 ? number_format((float) $row['total_profit'] / (float) $row['subtotal'] * 100, 2, '.', '') : '0.00',
             'sendForApproval' => (bool) $row['send_for_approval'], 'status' => $row['status']];
     } elseif (in_array($kind, SB_INVOICES, true)) {
-        $code = static fn (string $table, string $column, $id) => $id === null ? '' : (string) query("SELECT `$column` FROM `$table` WHERE id = ?", [$id])->fetchColumn();
+        $code = static fn (string $table, string $column, $id) => $id === null ? '' : (string) pb_value($column, $table, $id);
         $qt = $code('quotations', 'qt_code', $row['quotation_id']);
         $so = $code('sales_orders', 'so_code', $row['sales_order_id']);
         $dn = $code('delivery_notes', 'dn_code', $row['delivery_note_id']);
@@ -155,7 +155,7 @@ function sb_format(string $kind, array $row): array
         $doc['vatEnabled'] = pb_vat_enabled($d['items'], $d['owner'], (int) $row['id']);
         $doc['discountPct'] = pb_discount_pct($d['items'], $d['owner'], (int) $row['id'], 'CASE WHEN foc = 1 THEN 0 ELSE quantity * price END', $row);
         $warehouse = $row['warehouse_id'] === null ? null       // none: each item left its own stock point
-            : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$row['warehouse_id']])->fetch();
+            : pb_row('warehouse_code, warehouse_name', 'warehouses', $row['warehouse_id']);
         $doc += ['documentTitle' => $row['document_title'], 'dueDate' => $row['due_date'], 'customerContact' => $row['customer_contact'],
             'createdBy' => $row['salesman'], 'warehouseId' => $warehouse ? (int) $row['warehouse_id'] : null, 'warehouseCode' => $warehouse ? $warehouse['warehouse_code'] : '',
             'warehouseName' => $warehouse ? $warehouse['warehouse_name'] : '', 'advancePayment' => $row['advance_payment'],
@@ -167,7 +167,7 @@ function sb_format(string $kind, array $row): array
         $doc['vatEnabled'] = pb_vat_enabled($d['items'], $d['owner'], (int) $row['id']);
         $doc['discountPct'] = pb_discount_pct($d['items'], $d['owner'], (int) $row['id'], 'CASE WHEN foc = 1 THEN 0 ELSE quantity * price END', $row);
         $warehouse = $row['warehouse_id'] === null ? null       // none: each item left its own stock point
-            : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$row['warehouse_id']])->fetch();
+            : pb_row('warehouse_code, warehouse_name', 'warehouses', $row['warehouse_id']);
         $doc += ['documentTitle' => $row['document_title'], 'referenceNo' => $row['reference_no'], 'createdBy' => $row['salesman'],
             'warehouseId' => $warehouse ? (int) $row['warehouse_id'] : null, 'warehouseCode' => $warehouse ? $warehouse['warehouse_code'] : '',
             'warehouseName' => $warehouse ? $warehouse['warehouse_name'] : '',
@@ -177,10 +177,10 @@ function sb_format(string $kind, array $row): array
         // The list Filter (as the quotation's): VAT In / VAT Out and Disc %.
         $doc['vatEnabled'] = pb_vat_enabled($d['items'], $d['owner'], (int) $row['id']);
         $doc['discountPct'] = pb_discount_pct($d['items'], $d['owner'], (int) $row['id'], 'CASE WHEN foc = 1 THEN 0 ELSE quantity * price END', $row);
-        $so = $row['sales_order_id'] === null ? '' : (string) query('SELECT so_code FROM sales_orders WHERE id = ?', [$row['sales_order_id']])->fetchColumn();
+        $so = $row['sales_order_id'] === null ? '' : (string) pb_value('so_code', 'sales_orders', $row['sales_order_id']);
         $warehouse = $row['warehouse_id'] === null ? null
-            : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$row['warehouse_id']])->fetch();
-        $qt = $row['quotation_id'] === null ? '' : (string) query('SELECT qt_code FROM quotations WHERE id = ?', [$row['quotation_id']])->fetchColumn();
+            : pb_row('warehouse_code, warehouse_name', 'warehouses', $row['warehouse_id']);
+        $qt = $row['quotation_id'] === null ? '' : (string) pb_value('qt_code', 'quotations', $row['quotation_id']);
         $doc += ['referenceNo' => $row['reference_no'] !== '' ? $row['reference_no'] : ($so !== '' ? $so : $qt),
             'quotationId' => $row['quotation_id'] === null ? null : (int) $row['quotation_id'], 'quotationCode' => $qt,
             'salesOrderId' => $row['sales_order_id'] === null ? null : (int) $row['sales_order_id'], 'salesOrderCode' => $so,
@@ -200,7 +200,7 @@ function sb_list(string $kind, string $search = ''): array
         $sql .= " WHERE `{$d['code']}` LIKE ? OR customer_id IN (SELECT id FROM customers WHERE customer_name LIKE ?)";
         $params = [like($search), like($search)];
     }
-    return array_map(static fn ($row) => sb_format($kind, $row), query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all(static fn ($row) => sb_format($kind, $row), query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function sb_find(string $kind, int $id): array

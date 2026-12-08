@@ -20,9 +20,11 @@
    This browser's own writes come back in X-Data-Version and are not reloaded twice.
 */
 
-const LIVE_POLL_MS = 1000;                  // a change shows on every other open screen within about a second
+const LIVE_POLL_MS = 5000;                  // a change shows on every other open screen within about 5 seconds
+const LIVE_IDLE_MS = 30000;                 // nobody using this screen for LIVE_IDLE_AFTER_MS: asked this often
+const LIVE_IDLE_AFTER_MS = 120000;          // (every request takes a place on a shared server: the pages wait for it)
 // writes: this browser's own saves, counted (with versions, what a list page checks before loading its rows again).
-const live = { versions: null, busy: false, pending: new Set(), writes: 0 };
+const live = { versions: null, busy: false, pending: new Set(), writes: 0, polledAt: 0, usedAt: Date.now() };
 const endpointName = url => url.split('?')[0].split('/').pop().replace(/\.php$/, '');
 
 // "uoms=42" from this browser's own write: when it is the very next version, nobody else changed it meanwhile.
@@ -37,6 +39,7 @@ function noteOwnChange(header) {
 async function pollChanges() {
   if (document.hidden || live.busy) return;
   live.busy = true;
+  live.polledAt = Date.now();
   try {
     const { versions } = await apiRequest('api/changes.php');
     if (live.versions) {
@@ -93,7 +96,17 @@ async function applyLiveChanges() {
 
 function initLiveUpdates() {
   pollChanges();
-  setInterval(pollChanges, LIVE_POLL_MS);
+  setInterval(() => {
+    const idle = Date.now() - live.usedAt > LIVE_IDLE_AFTER_MS;
+    if (!idle || Date.now() - live.polledAt >= LIVE_IDLE_MS) pollChanges();
+  }, LIVE_POLL_MS);
+  // Used again after a pause: up to date at once, not at the next turn.
+  const used = () => {
+    const wasIdle = Date.now() - live.usedAt > LIVE_IDLE_AFTER_MS;
+    live.usedAt = Date.now();
+    if (wasIdle) pollChanges();
+  };
+  for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel']) window.addEventListener(type, used, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollChanges(); });
   window.addEventListener('focus', pollChanges);
 }

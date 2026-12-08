@@ -13,9 +13,9 @@ require_once __DIR__ . '/sales_book.php';
 function se_format(array $row): array
 {
     $lines = pb_line_totals('sales_entry_items', 'sales_entry_id', (int) $row['id']);
-    $customer = $row['customer_id'] === null ? null : query('SELECT customer_code, customer_name FROM customers WHERE id = ?', [$row['customer_id']])->fetch();
-    $ti = $row['tax_invoice_id'] === null ? '' : (string) query('SELECT ti_code FROM tax_invoices WHERE id = ?', [$row['tax_invoice_id']])->fetchColumn();
-    $dn = $row['delivery_note_id'] === null ? '' : (string) query('SELECT dn_code FROM delivery_notes WHERE id = ?', [$row['delivery_note_id']])->fetchColumn();
+    $customer = $row['customer_id'] === null ? null : pb_row('customer_code, customer_name', 'customers', $row['customer_id']);
+    $ti = $row['tax_invoice_id'] === null ? '' : (string) pb_value('ti_code', 'tax_invoices', $row['tax_invoice_id']);
+    $dn = $row['delivery_note_id'] === null ? '' : (string) pb_value('dn_code', 'delivery_notes', $row['delivery_note_id']);
     // The list Filter's Employee: a sales entry has no person of its own, so the Created By of its tax invoice, else of
     // its delivery note (sb_creator()).
     $tiCreator = sb_creator('ti', $row['tax_invoice_id'] === null ? null : (int) $row['tax_invoice_id']);
@@ -41,7 +41,7 @@ function sales_entries_list(string $search = '', bool $all = false): array
         $sql .= ' WHERE se_code LIKE ? OR customer_ref_no LIKE ? OR customer_id IN (SELECT id FROM customers WHERE customer_name LIKE ?)';
         $params = [like($search), like($search), like($search)];
     }
-    return array_map('se_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('se_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function sales_entry_find(int $id): array

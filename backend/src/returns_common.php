@@ -14,6 +14,11 @@ declare(strict_types=1);
  */
 function rr_list_extras(array $row, string $createdBy = ''): array
 {
+    // A list asks once for each person (pb_format_all() in purchase_book.php), not once for each row.
+    $key = 'person|' . (int) ($row['created_user_id'] ?? 0) . '|' . $createdBy;
+    if (isset($GLOBALS['pb_batch'][$key])) {
+        return $GLOBALS['pb_batch'][$key];
+    }
     $employee = false;
     try {
         if (!empty($row['created_user_id'])) {
@@ -28,9 +33,13 @@ function rr_list_extras(array $row, string $createdBy = ''): array
     } catch (PDOException) {
         $employee = false;                       // no employees table yet
     }
-    return [
+    $person = [
         'employeeId' => $employee ? (int) $employee['id'] : null,
         'employeeCode' => $employee ? (string) $employee['emp_code'] : '',
         'employeeName' => $employee ? trim($employee['first_name'] . ' ' . $employee['last_name']) : '',
     ];
+    if (isset($GLOBALS['pb_batch'])) {
+        $GLOBALS['pb_batch'][$key] = $person;
+    }
+    return $person;
 }

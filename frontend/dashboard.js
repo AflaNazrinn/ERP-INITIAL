@@ -67,6 +67,7 @@ async function fetchDashboard({ year, month }, range = null) {
     console.warn('Dashboard figures not loaded:', error);
   }
   return {
+    failed: true,
     kpis: { totalSales: '0.000', totalPurchase: '0.000', pendingPurchase: '0.000', totalItems: 0, totalEmployees: 0, creditors: 0, debtors: 0 },
     profitLoss: { lastMonth: { ...lastMonth, margin: '0.0' }, overall: { margin: '0.0' } },
     chart: { sales: '0.000', purchase: '0.000',
@@ -10959,6 +10960,14 @@ function createMasterList(config) {
       else if (button.dataset.action === 'pdf') config.pdf(row);
       else deleteMasterRow(list, row);
     });
+    // The mouse resting on a PDF button: the document starts loading before the click (not when only passing over it).
+    let warmTimer = null;
+    if (config.warmPdf) $('body').addEventListener('pointerover', event => {
+      clearTimeout(warmTimer);
+      const code = event.target.closest('[data-action="pdf"]')?.closest('tr').dataset.code;
+      const row = code && list.rows.find(entry => entry.code === code);
+      if (row) warmTimer = setTimeout(() => config.warmPdf(row), 80);
+    });
   };
   // After an edit or a delete, focus lands back on that row (or the row now in its place).
   list.focusRow = code => {
@@ -15231,7 +15240,7 @@ function renderRoute() {
     pendingMenuReturn = null;
     return;
   }
-  if (wasElsewhere && state.data) loadDashboard();      // back from a form or list: the figures may have changed
+  if (wasElsewhere && state.data && !dashboardIsCurrent()) loadDashboard();      // back from a form or list: the figures may have changed
   if (route !== '' && route !== 'home') {
     history.replaceState(null, '', '#/home');
     currentRoute = 'home';
@@ -21540,7 +21549,7 @@ function purchaseList(spec) {
   return createMasterList({
     key: spec.key, route: spec.route, newRoute: `#/${spec.route}/new`, noun: spec.noun, nouns: spec.nouns,
     api: spec.api, lookups: spec.lookups || [], formPage: spec.key, edit: id => spec.form.page.edit(id),
-    dateOf: spec.dateOf, pdf: row => printPurchaseDocument(spec, row.id, row), related: purchaseItemsSection(spec.kind), viewTitle: () => spec.noun,
+    dateOf: spec.dateOf, pdf: row => printPurchaseDocument(spec, row.id, row), warmPdf: row => { previewData(spec, row.id).catch(() => {}); warmPreviewParty(spec, row); }, related: purchaseItemsSection(spec.kind), viewTitle: () => spec.noun,
     noView: true,      // only the Masters lists have View; documents: Edit, PDF, Delete (Enter on a row edits it)
     ...spec.listHooks,  // the Return & Replacement and Supply lists: their own Filter and the Export under the list
     docFilter: PB_DOC_FILTERS[spec.key],
@@ -24169,6 +24178,28 @@ function fitPreviewPages(sheet, letterhead) {
   }
 }
 
+/* The document for its PDF preview. Kept for a minute while nothing is saved (here or by anyone: sync.js), so pointing at
+   a row's PDF button starts loading it and opening the same one again shows at once. */
+const previewCache = new Map();            // url → { stamp, at, promise }
+function previewData(spec, id) {
+  const url = `${spec.api}?id=${id}`;
+  const stamp = typeof liveStamp === 'function' ? liveStamp() : null;
+  const kept = previewCache.get(url);
+  if (!kept || stamp === null || kept.stamp !== stamp || Date.now() - kept.at > 60000) {
+    const promise = apiRequest(url);
+    promise.catch(() => previewCache.delete(url));      // a failed load is tried again
+    if (previewCache.size > 20) previewCache.clear();
+    previewCache.set(url, { stamp, at: Date.now(), promise });
+  }
+  return previewCache.get(url).promise.then(doc => structuredClone(doc));
+}
+
+// The list row's supplier / customer, for the same documents as fillPurchaseSheet asks for them (kept once fetched).
+function warmPreviewParty(spec, row) {
+  if (row?.supplierId && ['grn', 'po', 'pe', 'prt', 'prp'].includes(spec.key)) pbSupplier(String(row.supplierId)).catch(() => {});
+  if (row?.customerId && SALES_KEYS.includes(spec.key)) pbCustomer(String(row.customerId)).catch(() => {});
+}
+
 let previewDoc = null;           // { spec, doc } on the preview page
 async function printPurchaseDocument(spec, id, row = null) {
   // What the page needs besides the document starts loading alongside it, not after it (each is kept once fetched,
@@ -24176,10 +24207,9 @@ async function printPurchaseDocument(spec, id, row = null) {
   // supplier / customer, asked for on the same documents as fillPurchaseSheet asks for them.
   companyProfile();
   companyLetterhead();
-  if (row?.supplierId && ['grn', 'po', 'pe', 'prt', 'prp'].includes(spec.key)) pbSupplier(String(row.supplierId)).catch(() => {});
-  if (row?.customerId && SALES_KEYS.includes(spec.key)) pbCustomer(String(row.customerId)).catch(() => {});
+  warmPreviewParty(spec, row);
   let doc;
-  try { doc = await apiRequest(`${spec.api}?id=${id}`); } catch (error) { showToast('The document could not be opened', error.message, true); return; }
+  try { doc = await previewData(spec, id); } catch (error) { showToast('The document could not be opened', error.message, true); return; }
   const dialog = byId('pb-preview');
   // A Quotation Request: the Supplier switch shows All Suppliers (one copy naming them all, the first choice) or
   // the copy for one supplier, with that supplier's details. With a single supplier it is addressed to it.
@@ -24332,6 +24362,7 @@ function initPurchasePreview() {
 // shown, so the first preview opens at once instead of after a blank pause.
 function warmUpPreview() {
   const warm = async () => {
+    for (const font of ['Plus Jakarta Sans', 'JetBrains Mono']) document.fonts?.load(`12px "${font}"`).catch(() => {});      // the PDF's own fonts
     const letterhead = await companyLetterhead();
     if (!letterhead) await drawnLetterhead(byId('app')?.querySelector('.brand-name')?.textContent);   // the GRN's drawn one
   };
@@ -24363,12 +24394,22 @@ function initPurchaseBook() {
    ===================================================================== */
 
 let loadSeq = 0;
+/* Back on the dashboard with nothing saved since its figures were loaded (here or by anyone: sync.js): they are shown as
+   they are. Loaded again after 5 minutes all the same, and for other dates. */
+let dashboardLoaded = null;                // { key, at }
+const dashboardKey = () => {
+  const stamp = typeof liveStamp === 'function' ? liveStamp() : null;
+  return stamp === null ? null : JSON.stringify([stamp, currentPeriod, state.range, new Date().toDateString()]);
+};
+const dashboardIsCurrent = () => dashboardLoaded !== null && dashboardLoaded.key === dashboardKey() && Date.now() - dashboardLoaded.at < 300000;
 // pending: the figures already on their way (asked for together with the sign-in check, at start-up).
 async function loadDashboard(pending) {
   const seq = ++loadSeq;
+  const key = pending ? null : dashboardKey();      // as the request leaves: a change made meanwhile still counts
   renderChartMonths();
   const data = await (pending || fetchDashboard(currentPeriod, state.range));
   if (seq !== loadSeq) return;            // a newer load is already under way
+  dashboardLoaded = key !== null && !data.failed ? { key, at: Date.now() } : null;
   state.data = data;
   renderKpis(data.kpis);
   renderProfitLoss(data.profitLoss);

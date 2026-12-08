@@ -28,12 +28,12 @@ const PRT_CONDITIONS = ['Damaged', 'Defective', 'Wrong Item', 'Excess', 'Expired
 function prt_format(array $row): array
 {
     $lines = pb_line_totals('purchase_return_items', 'purchase_return_id', (int) $row['id']);
-    $supplier = $row['supplier_id'] === null ? null : query('SELECT supplier_code, supplier_name FROM suppliers WHERE id = ?', [$row['supplier_id']])->fetch();
-    $po = $row['purchase_order_id'] === null ? '' : (string) query('SELECT po_code FROM purchase_orders WHERE id = ?', [$row['purchase_order_id']])->fetchColumn();
-    $grn = $row['grn_id'] === null ? '' : (string) query('SELECT grn_code FROM grns WHERE id = ?', [$row['grn_id']])->fetchColumn();
-    $sr = $row['sales_return_id'] === null ? '' : (string) query('SELECT sr_code FROM sales_returns WHERE id = ?', [$row['sales_return_id']])->fetchColumn();
+    $supplier = $row['supplier_id'] === null ? null : pb_row('supplier_code, supplier_name', 'suppliers', $row['supplier_id']);
+    $po = $row['purchase_order_id'] === null ? '' : (string) pb_value('po_code', 'purchase_orders', $row['purchase_order_id']);
+    $grn = $row['grn_id'] === null ? '' : (string) pb_value('grn_code', 'grns', $row['grn_id']);
+    $sr = $row['sales_return_id'] === null ? '' : (string) pb_value('sr_code', 'sales_returns', $row['sales_return_id']);
     $warehouse = $row['warehouse_id'] === null ? null
-        : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$row['warehouse_id']])->fetch();
+        : pb_row('warehouse_code, warehouse_name', 'warehouses', $row['warehouse_id']);
     return pb_common($row) + rr_list_extras($row, (string) ($row['created_by'] ?? '')) + [
         'code' => $row['prt_code'], 'returnDate' => $row['prt_date'], 'date' => $row['prt_date'],
         'itemCount' => $lines[0], 'totalQty' => $lines[1], 'name' => $supplier ? $supplier['supplier_name'] : 'No supplier',
@@ -62,7 +62,7 @@ function purchase_returns_list(string $search = '', bool $all = false): array
         $sql .= ' WHERE prt_code LIKE ? OR supplier_invoice_no LIKE ? OR supplier_id IN (SELECT id FROM suppliers WHERE supplier_name LIKE ?)';
         $params = [like($search), like($search), like($search)];
     }
-    return array_map('prt_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('prt_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function purchase_return_find(int $id): array

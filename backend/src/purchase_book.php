@@ -461,19 +461,75 @@ function pb_common(array $row): array
         'attachSeal' => (bool) $row['attach_seal'], 'createdAt' => date_only($row['created_at'])];
 }
 
+/*
+ * List pages without a query per row. A document's *_format() reads its customer, supplier, source document and line
+ * totals one by one with pb_row(), pb_value() and pb_lines_row(). Inside pb_format_all() each of those is read once
+ * for all the documents and kept until the list is done: a list of 500 takes the same few queries as a list of 10.
+ * Anywhere else (one document, a save) they ask the database each time, so a save never sees an old value.
+ */
+const PB_BATCH_FROM = 6;                         // a shorter list is quicker row by row than reading whole tables
+$GLOBALS['pb_batch'] = null;                     // null: ask each time; an array: what this list has read
+
+function pb_format_all(callable $format, array $rows): array
+{
+    if (count($rows) < PB_BATCH_FROM) {
+        return array_map($format, $rows);
+    }
+    $GLOBALS['pb_batch'] = [];
+    try {
+        return array_map($format, $rows);
+    } finally {
+        $GLOBALS['pb_batch'] = null;
+    }
+}
+
+/* $load(?int $id): [id => value], for one id or (null) for every id. Returns $id's value, or null. */
+function pb_batched(string $key, int $id, callable $load): mixed
+{
+    if ($GLOBALS['pb_batch'] === null) {
+        return $load($id)[$id] ?? null;
+    }
+    $GLOBALS['pb_batch'][$key] ??= $load(null);
+    return $GLOBALS['pb_batch'][$key][$id] ?? null;
+}
+
+/* The record's columns by id, or false. $columns and $table come from the code, never from a request. */
+function pb_row(string $columns, string $table, int|string|null $id): array|false
+{
+    return pb_batched("$table|$columns", (int) $id, static function (?int $id) use ($columns, $table): array {
+        $rows = query("SELECT `$table`.id AS owner_key, " . ($columns === '*' ? "`$table`.*" : $columns) . " FROM `$table`" . ($id === null ? '' : ' WHERE id = ?'), $id === null ? [] : [$id])->fetchAll();
+        return array_column($rows, null, 'owner_key');
+    }) ?? false;
+}
+
+/* One column of the record, or false. */
+function pb_value(string $column, string $table, int|string|null $id): mixed
+{
+    return pb_row($column, $table, $id)[$column] ?? false;
+}
+
+/* Totals ($select) over a document's lines, or null without lines. */
+function pb_lines_row(string $select, string $table, string $owner, int $docId): ?array
+{
+    return pb_batched("$table|$select", $docId, static function (?int $id) use ($select, $table, $owner): array {
+        $rows = query("SELECT `$owner` AS owner_key, $select FROM `$table`" . ($id === null ? '' : " WHERE `$owner` = ?") . " GROUP BY `$owner`", $id === null ? [] : [$id])->fetchAll();
+        return array_column($rows, null, 'owner_key');
+    });
+}
+
 /* How many lines a document has and its quantity totals, for the list pages: [itemCount, totalQty(, acceptedQty)]. */
 function pb_line_totals(string $table, string $owner, int $docId, string $kind = 'qty'): array
 {
-    $sums = $kind === 'grn' ? 'COALESCE(SUM(received_qty), 0), COALESCE(SUM(accepted_qty), 0)' : 'COALESCE(SUM(quantity), 0)';
-    $row = query("SELECT COUNT(*), $sums FROM `$table` WHERE `$owner` = ?", [$docId])->fetch(PDO::FETCH_NUM);
-    return [(int) $row[0], pb_qty((string) $row[1]), ...($kind === 'grn' ? [pb_qty((string) $row[2])] : [])];
+    $sums = ['grn' => ['received_qty', 'accepted_qty'], 'qty' => ['quantity'], 'count' => []][$kind];
+    $row = pb_lines_row(implode(', ', ['COUNT(*) AS n', ...array_map(static fn ($column) => "SUM($column) AS $column", $sums)]), $table, $owner, $docId);
+    return [(int) ($row['n'] ?? 0), ...array_map(static fn ($column) => pb_qty((string) ($row[$column] ?? '0')), $sums)];
 }
 
 /* The document's whole discount (its lines' and the header's) as a % of its gross value (quantity × price before any
    discount), for the list Filter's Disc %. $gross is the SQL for one line's gross value; $row is the header row. */
 function pb_discount_pct(string $table, string $owner, int $docId, string $gross, array $row): string
 {
-    $grossValue = (float) query("SELECT COALESCE(SUM($gross), 0) FROM `$table` WHERE `$owner` = ?", [$docId])->fetchColumn();
+    $grossValue = (float) (pb_lines_row("SUM($gross) AS gross", $table, $owner, $docId)['gross'] ?? 0);
     if ($grossValue <= 0) {
         return '0';
     }
@@ -485,7 +541,7 @@ function pb_discount_pct(string $table, string $owner, int $docId, string $gross
    (the switch sets every line's VAT % to 5 or to 0). The list Filter's VAT In / VAT Out. */
 function pb_vat_enabled(string $table, string $owner, int $docId): bool
 {
-    return (bool) query("SELECT EXISTS (SELECT 1 FROM `$table` WHERE `$owner` = ? AND vat_rate > 0)", [$docId])->fetchColumn();
+    return (float) (pb_lines_row('MAX(vat_rate) AS vat', $table, $owner, $docId)['vat'] ?? 0) > 0;
 }
 
 /* A quantity without trailing zeros: "12.500" → "12.5", "40.000" → "40". */
@@ -515,7 +571,7 @@ function pr_format(array $row): array
     [$count, $qty] = pb_line_totals('purchase_request_items', 'purchase_request_id', (int) $row['id']);
     // The Stock Point: a warehouse (its name also kept in delivery_location); older requests have typed text only.
     $warehouseId = isset($row['warehouse_id']) ? (int) $row['warehouse_id'] : null;
-    $warehouse = $warehouseId === null ? null : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$warehouseId])->fetch();
+    $warehouse = $warehouseId === null ? null : pb_row('warehouse_code, warehouse_name', 'warehouses', $warehouseId);
     return pb_common($row) + [
         'warehouseId' => $warehouse ? $warehouseId : null, 'warehouseCode' => $warehouse ? $warehouse['warehouse_code'] : '',
         'code' => $row['pr_code'], 'name' => $row['purchase_type'] . ' · ' . "$count item" . ($count === 1 ? '' : 's'), 'referenceNo' => $row['reference_no'],
@@ -533,7 +589,7 @@ function purchase_requests_list(string $search = '', bool $all = false): array
         $sql .= ' WHERE pr_code LIKE ? OR reference_no LIKE ?';
         $params = [like($search), like($search)];
     }
-    return array_map('pr_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('pr_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function purchase_request_find(int $id): array
@@ -617,13 +673,17 @@ function pb_write_header(string $table, string $codeColumn, ?int $id, array $val
 function rfq_format(array $row): array
 {
     $lines = pb_line_totals('quotation_request_items', 'quotation_request_id', (int) $row['id']);
-    $suppliers = query(
-        'SELECT s.id, s.supplier_code, s.supplier_name FROM quotation_request_suppliers qs JOIN suppliers s ON s.id = qs.supplier_id
-         WHERE qs.quotation_request_id = ? ORDER BY qs.sort_order, qs.id',
-        [$row['id']]
-    )->fetchAll();
+    $suppliers = pb_batched('rfq-suppliers', (int) $row['id'], static function (?int $id): array {
+        $found = [];
+        foreach (query('SELECT qs.quotation_request_id AS owner_key, s.id, s.supplier_code, s.supplier_name
+                        FROM quotation_request_suppliers qs JOIN suppliers s ON s.id = qs.supplier_id'
+                        . ($id === null ? '' : ' WHERE qs.quotation_request_id = ?') . ' ORDER BY qs.sort_order, qs.id', $id === null ? [] : [$id])->fetchAll() as $r) {
+            $found[(int) $r['owner_key']][] = $r;
+        }
+        return $found;
+    }) ?? [];
     $prRow = $row['purchase_request_id'] === null ? null
-        : query('SELECT pr_code, requested_by FROM purchase_requests WHERE id = ?', [$row['purchase_request_id']])->fetch();
+        : pb_row('pr_code, requested_by', 'purchase_requests', $row['purchase_request_id']);
     $pr = $prRow ? (string) $prRow['pr_code'] : '';
     $names = array_column($suppliers, 'supplier_name');
     return pb_common($row) + [
@@ -645,7 +705,7 @@ function quotation_requests_list(string $search = '', bool $all = false): array
         $sql .= ' WHERE rfq_code LIKE ?';
         $params = [like($search)];
     }
-    return array_map('rfq_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('rfq_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function quotation_request_find(int $id): array
@@ -712,9 +772,9 @@ function quotation_request_delete(int $id): void
 function po_format(array $row): array
 {
     $lines = pb_line_totals('purchase_order_items', 'purchase_order_id', (int) $row['id']);
-    $supplier = $row['supplier_id'] === null ? null : query('SELECT supplier_code, supplier_name FROM suppliers WHERE id = ?', [$row['supplier_id']])->fetch();
-    $pr = $row['purchase_request_id'] === null ? '' : (string) query('SELECT pr_code FROM purchase_requests WHERE id = ?', [$row['purchase_request_id']])->fetchColumn();
-    $rfq = $row['quotation_request_id'] === null ? '' : (string) query('SELECT rfq_code FROM quotation_requests WHERE id = ?', [$row['quotation_request_id']])->fetchColumn();
+    $supplier = $row['supplier_id'] === null ? null : pb_row('supplier_code, supplier_name', 'suppliers', $row['supplier_id']);
+    $pr = $row['purchase_request_id'] === null ? '' : (string) pb_value('pr_code', 'purchase_requests', $row['purchase_request_id']);
+    $rfq = $row['quotation_request_id'] === null ? '' : (string) pb_value('rfq_code', 'quotation_requests', $row['quotation_request_id']);
     return pb_common($row) + [
         'code' => $row['po_code'], 'itemCount' => $lines[0], 'totalQty' => $lines[1], 'name' => $supplier ? $supplier['supplier_name'] : 'No supplier', 'poDate' => $row['po_date'],
         'purchaseRequestId' => $row['purchase_request_id'] === null ? null : (int) $row['purchase_request_id'], 'purchaseRequestCode' => $pr,
@@ -741,7 +801,7 @@ function purchase_orders_list(string $search = '', bool $all = false): array
         $sql .= ' WHERE po_code LIKE ? OR quotation_number LIKE ?';
         $params = [like($search), like($search)];
     }
-    return array_map('po_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('po_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function purchase_order_find(int $id): array
@@ -864,11 +924,11 @@ function purchase_order_delete(int $id): void
 function grn_format(array $row): array
 {
     $lines = pb_line_totals('grn_items', 'grn_id', (int) $row['id'], 'grn');
-    $supplier = $row['supplier_id'] === null ? null : query('SELECT supplier_code, supplier_name FROM suppliers WHERE id = ?', [$row['supplier_id']])->fetch();
-    $warehouse = $row['warehouse_id'] === null ? null : query('SELECT warehouse_code, warehouse_name FROM warehouses WHERE id = ?', [$row['warehouse_id']])->fetch();
+    $supplier = $row['supplier_id'] === null ? null : pb_row('supplier_code, supplier_name', 'suppliers', $row['supplier_id']);
+    $warehouse = $row['warehouse_id'] === null ? null : pb_row('warehouse_code, warehouse_name', 'warehouses', $row['warehouse_id']);
     // The list Filter's Employee: a GRN has no person of its own, so the Created By of its purchase order.
     $createdBy = $row['purchase_order_id'] === null ? ''
-        : (string) query('SELECT salesman FROM purchase_orders WHERE id = ?', [$row['purchase_order_id']])->fetchColumn();
+        : (string) pb_value('salesman', 'purchase_orders', $row['purchase_order_id']);
     return pb_common($row) + [
         'createdBy' => $createdBy,
         'code' => $row['grn_code'], 'itemCount' => $lines[0], 'totalQty' => $lines[1], 'acceptedQty' => $lines[2], 'name' => $supplier ? $supplier['supplier_name'] : 'No supplier', 'grnDate' => $row['grn_date'],
@@ -891,7 +951,7 @@ function grns_list(string $search = '', bool $all = false): array
         $sql .= ' WHERE grn_code LIKE ? OR po_number LIKE ?';
         $params = [like($search), like($search)];
     }
-    return array_map('grn_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
+    return pb_format_all('grn_format', query($sql . ' ORDER BY id DESC', $params)->fetchAll());
 }
 
 function grn_find(int $id): array
