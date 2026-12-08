@@ -1682,12 +1682,13 @@
   <div id="employee-list-empty" class="emp-empty" hidden></div>
 </section>
 
-<!-- DOCUMENT STORAGE CENTER  (#/employee/document · Employee Management › Document). Three tabs:
+<!-- DOCUMENT STORAGE CENTER  (#/employee/document · Employee Management › Document). Four tabs:
      Employee Docs  every employee as a card with the number of documents on their record; a card opens that employee's
                     documents (View / Download / Delete) and Add documents (Store Doc: name, file, expiry date, remarks):
                     both on the employee's record, so Employee › Edit and the profile show the same documents.
-     Company Docs   the company's own files: Upload documents (or drop files on the list) and the list (View / Download / Delete).
-     Other Docs     any other files, kept apart from the company's: the same Upload and list. -->
+     Company Docs   the required company documents (CR, VAT …; Upload File on a missing one), then the company's other files: Upload documents (or drop files on the list) and the list (View / Download / Delete).
+     Other Docs     any other files, kept apart from the company's: the same Upload and list.
+     Report         every stored document by expiry: totals, filters and the list (Download / Edit / Delete). -->
 <section id="doc-center-page" class="form-page form-page-auto emp-theme" aria-labelledby="dc-title" hidden>
   <header class="emp-head dc-head">
     <div class="emp-brand">
@@ -1703,7 +1704,7 @@
       <span>Back</span>
     </button>
   </header>
-  <!-- Company Docs, Employee Docs, Other Docs: below the header -->
+  <!-- Company Docs, Employee Docs, Other Docs, Report: below the header -->
   <div class="dc-tools dc-tabs-row">
     <div class="dc-tabs" role="tablist" aria-label="Documents">
       <button type="button" id="dc-tab-company" class="dc-tab" role="tab" data-dc-tab="company" aria-controls="dc-company" aria-selected="false" aria-keyshortcuts="C">
@@ -1717,6 +1718,10 @@
       <button type="button" id="dc-tab-other" class="dc-tab" role="tab" data-dc-tab="other" aria-controls="dc-other" aria-selected="false" aria-keyshortcuts="O">
         <span class="dc-stat-text"><span class="dc-stat-label">Other Docs</span><strong id="dc-total-other" class="dc-stat-num">–</strong><span class="dc-stat-sub">Total documents</span></span>
         <svg class="dc-stat-icon" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg>
+      </button>
+      <button type="button" id="dc-tab-report" class="dc-tab" role="tab" data-dc-tab="report" aria-controls="dc-report" aria-selected="false" aria-keyshortcuts="R">
+        <span class="dc-stat-text"><span class="dc-stat-label">Report</span><strong id="dc-total-report" class="dc-stat-num">–</strong><span class="dc-stat-sub">All documents by expiry</span></span>
+        <svg class="dc-stat-icon" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 18v-3M12 18v-6M16 18v-2"></path></svg>
       </button>
     </div>
   </div>
@@ -1800,9 +1805,10 @@
         </button>
       </div>
     </div>
+    <!-- The documents every company needs first (DC_REQUIRED in dashboard.js: the stored one of that name, or Upload File), then the others -->
     <div class="dc-table-wrap">
-      <table class="dc-table">
-        <thead><tr><th class="dc-col-no">#</th><th>Document</th><th>Expiry</th><th>Remarks</th><th>Uploaded</th><th class="dc-col-act">Actions</th></tr></thead>
+      <table class="dc-table dc-req-table">
+        <thead><tr><th>Document Type</th><th>Uploaded File</th><th>Expiry Date</th><th>Status</th><th>Remarks</th><th class="dc-col-act">Action</th></tr></thead>
         <tbody id="dc-company-rows"></tbody>
       </table>
     </div>
@@ -1835,6 +1841,69 @@
       </table>
     </div>
     <div id="dc-other-empty" class="emp-empty" hidden></div>
+  </div>
+  <!-- Report: every stored document by expiry. The filters apply on Run Report (or Enter in the search). -->
+  <div id="dc-report" class="dc-panel" role="tabpanel" aria-labelledby="dc-tab-report" hidden>
+    <div class="dc-rep-stats">
+      <div class="dc-rep-stat">
+        <div><p class="dc-rep-stat-label">Total Stored</p><strong id="dc-report-total" class="dc-rep-stat-num">–</strong></div>
+        <span class="dc-rep-stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="13" height="16" rx="2"></rect><path d="M16 18v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3"></path></svg></span>
+      </div>
+      <div class="dc-rep-stat is-expired">
+        <div><p class="dc-rep-stat-label">Already Expired</p><strong id="dc-report-expired" class="dc-rep-stat-num">–</strong></div>
+        <span class="dc-rep-stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m15 9-6 6M9 9l6 6"></path></svg></span>
+      </div>
+      <div class="dc-rep-stat is-soon">
+        <div><p class="dc-rep-stat-label">Expiring within 10 days</p><strong id="dc-report-soon" class="dc-rep-stat-num">–</strong></div>
+        <span class="dc-rep-stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"></path></svg></span>
+      </div>
+      <div class="dc-rep-stat is-safe">
+        <div><p class="dc-rep-stat-label">Safe &amp; Active</p><strong id="dc-report-safe" class="dc-rep-stat-num">–</strong></div>
+        <span class="dc-rep-stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg></span>
+      </div>
+    </div>
+    <form id="dc-report-form" class="dc-bar dc-rep-form" novalidate>
+      <div class="dc-rep-field">
+        <label class="dc-store-label" for="dc-report-expiry">Expiry Date Threshold</label>
+        <select id="dc-report-expiry" class="fp-input fp-select">
+          <option value="all">All Documents</option>
+          <option value="expired">Already Expired</option>
+          <option value="10">Expiring within 10 days</option>
+          <option value="30">Expiring within 30 days</option>
+          <option value="60">Expiring within 60 days</option>
+          <option value="90">Expiring within 90 days</option>
+          <option value="safe">Safe &amp; Active</option>
+        </select>
+      </div>
+      <div class="dc-rep-field">
+        <label class="dc-store-label" for="dc-report-category">Document Category</label>
+        <select id="dc-report-category" class="fp-input fp-select">
+          <option value="all">All Categories</option>
+          <option value="company">Company</option>
+          <option value="employee">Employee</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+      <div class="dc-rep-field">
+        <label class="dc-store-label" for="dc-report-search">Search Query</label>
+        <input id="dc-report-search" class="fp-input" type="search" placeholder="Search name, company, employee..." autocomplete="off" aria-keyshortcuts="/">
+      </div>
+      <div class="dc-rep-buttons">
+        <button type="submit" id="dc-report-run" class="emp-btn emp-btn-primary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.5V19l4 2v-8.5z"></path></svg>
+          <span>Run Report</span>
+        </button>
+        <button type="button" id="dc-report-reset" class="emp-btn emp-btn-plain">Reset</button>
+      </div>
+      <p id="dc-report-showing" class="dc-bar-foot" aria-live="polite"></p>
+    </form>
+    <div class="dc-table-wrap">
+      <table class="dc-table">
+        <thead><tr><th>Document Name</th><th>Category</th><th>Associated Node</th><th>Uploaded File</th><th>Expiry Date</th><th>Status</th><th class="dc-col-act">Action</th></tr></thead>
+        <tbody id="dc-report-rows"></tbody>
+      </table>
+    </div>
+    <div id="dc-report-empty" class="emp-empty" hidden></div>
   </div>
 </section>
 
@@ -9083,7 +9152,7 @@
       <input id="dc-store-name" class="fp-input" type="text" maxlength="150" autocomplete="off" placeholder="e.g. Trading Licence, Passport Copy" required>
       <p class="dc-store-error" id="dc-store-name-error" hidden></p>
     </div>
-    <div class="dc-store-field">
+    <div id="dc-store-file-field" class="dc-store-field">
       <span class="dc-store-label" id="dc-store-file-label">Upload File <span aria-hidden="true">*</span></span>
       <button type="button" id="dc-store-drop" class="dc-store-drop" aria-describedby="dc-store-file-label">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"></path><path d="M12 12v9M8 16l4-4 4 4"></path></svg>
@@ -9094,7 +9163,7 @@
       <p class="dc-store-error" id="dc-store-file-error" hidden></p>
     </div>
     <div class="dc-store-field">
-      <label class="dc-store-label" for="dc-store-expiry">Expiry Date <span aria-hidden="true">*</span></label>
+      <label class="dc-store-label" for="dc-store-expiry">Expiry Date <span id="dc-store-expiry-req" aria-hidden="true">*</span></label>
       <input id="dc-store-expiry" class="fp-input" type="date" required>
       <p class="dc-store-error" id="dc-store-expiry-error" hidden></p>
     </div>

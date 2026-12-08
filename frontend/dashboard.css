@@ -3446,7 +3446,7 @@ body:is([data-page="sa"], [data-page="sa-list"], [data-page="st"], [data-page="s
    in the Employees violet.
    ===================================================================== */
 .emp-theme,
-body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"]) {
+body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"], [data-page="doc-center"]) {
   /* The menu's Employee Management colour (#5b21b6, violet 800), as dark as the other modules' colours. */
   --accent: #5b21b6;
   --accent-hover: #4c1d95;
@@ -3674,18 +3674,18 @@ body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"],
 
 /* Dropdowns on the Employee pages: the app's list (.fp-select-menu, opened by a click or Enter) and the
    Department / Designation suggestions, in the Employees violet; the current choice is ticked. */
-body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"]) .fp-select-menu {
+body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"], [data-page="doc-center"]) .fp-select-menu {
   padding: 6px; border-color: var(--accent-line); border-radius: 10px; box-shadow: 0 16px 32px -12px rgba(76, 29, 149, .35);
 }
-body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"]) .fp-select-menu .fp-suggest-item { padding: 9px 12px; font-size: 14px; border-radius: 7px; }
-body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"]) .fp-suggest-item:hover { background: var(--accent-soft); color: var(--accent-ink); }
-body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"]) .fp-suggest-item.is-active { background: var(--accent-soft-2); color: var(--accent-ink-deep); font-weight: 700; box-shadow: inset 4px 0 0 var(--accent); }
-body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"]) .fp-select-menu .fp-suggest-item.is-current::after {
+body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"], [data-page="doc-center"]) .fp-select-menu .fp-suggest-item { padding: 9px 12px; font-size: 14px; border-radius: 7px; }
+body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"], [data-page="doc-center"]) .fp-suggest-item:hover { background: var(--accent-soft); color: var(--accent-ink); }
+body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"], [data-page="doc-center"]) .fp-suggest-item.is-active { background: var(--accent-soft-2); color: var(--accent-ink-deep); font-weight: 700; box-shadow: inset 4px 0 0 var(--accent); }
+body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"], [data-page="doc-center"]) .fp-select-menu .fp-suggest-item.is-current::after {
   content: ''; flex: none; width: 16px; height: 16px; background: var(--accent);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
           mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"]) .fp-select[aria-expanded="true"] { border-color: var(--accent); box-shadow: var(--entry-ring); }
+body:is([data-page="employee"], [data-page="employee-list"], [data-page="user"], [data-page="user-list"], [data-page="doc-center"]) .fp-select[aria-expanded="true"] { border-color: var(--accent); box-shadow: var(--entry-ring); }
 
 /* =====================================================================
    User Setting (#/employee/user-setting): the picked user, their login and details, and the module permissions
@@ -5198,24 +5198,27 @@ button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-
 #lr-list-view > .lr-bar { padding: 14px 18px 14px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px rgba(15, 23, 42, .04); }
 
 /* =====================================================================
-   Document Storage Center, new look: the three tabs as violet total cards (the open one ringed), the Select Employee
+   Document Storage Center, new look: the four tabs as total cards (the open one filled violet, the others white), the Select Employee
    box with its subtitle and "Showing n of n", and the employee cards (Employee ID, Documents, Open files).
    Scoped to #doc-center-page: Leave Approval's cards (.dc-card) keep their look.
    ===================================================================== */
 #doc-center-page .dc-tabs-row { margin-top: 18px; }
 #doc-center-page .dc-tabs-row .dc-tabs {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; width: 100%; padding: 4px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; width: 100%; padding: 4px;
   background: transparent; border: 0; box-shadow: none;
 }
 #doc-center-page .dc-tabs-row .dc-tab.dc-tab {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; height: auto; min-height: 96px; padding: 18px 20px;
-  border-radius: 14px; background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 100%); color: #fff;
-  text-transform: none; letter-spacing: 0; text-align: left; box-shadow: 0 10px 24px rgba(76, 29, 149, .22);
-  transition: transform .12s, box-shadow .12s, filter .12s;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink-900);
+  text-transform: none; letter-spacing: 0; text-align: left; box-shadow: 0 4px 14px rgba(15, 23, 42, .04);
+  transition: transform .12s, box-shadow .12s, background .12s;
 }
-#doc-center-page .dc-tabs-row .dc-tab:not([aria-selected="true"]):hover { background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 100%); filter: brightness(1.08); transform: translateY(-1px); }
-#doc-center-page .dc-tabs-row .dc-tab[aria-selected="true"] { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #6d28d9, 0 12px 28px rgba(76, 29, 149, .3); }
-#doc-center-page .dc-tabs-row .dc-tab:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #a78bfa; }
+#doc-center-page .dc-tab .dc-stat-icon { color: var(--accent); }
+#doc-center-page .dc-tabs-row .dc-tab.dc-tab:not([aria-selected="true"]):hover { background: var(--accent-soft); border-color: var(--accent-line); transform: translateY(-1px); }
+/* The open one: filled violet, the others white */
+#doc-center-page .dc-tabs-row .dc-tab.dc-tab[aria-selected="true"] { border-color: transparent; background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 100%); color: #fff; box-shadow: 0 12px 28px rgba(76, 29, 149, .34); }
+#doc-center-page .dc-tab[aria-selected="true"] .dc-stat-icon { color: #fff; }
+#doc-center-page .dc-tabs-row .dc-tab.dc-tab:focus-visible { outline: none; box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink-900); }   /* the keys are here (← →) */
 .dc-stat-text { display: flex; flex-direction: column; min-width: 0; }
 .dc-stat-label { font-size: 14px; font-weight: 600; opacity: .92; }
 .dc-stat-num { margin-top: 4px; font-size: 28px; font-weight: 800; line-height: 1.1; }
@@ -5259,6 +5262,43 @@ button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-
 #doc-center-page .dc-card:hover .dc-card-open svg { transform: translateX(2px); }
 .dc-card-open svg { transition: transform .12s; }
 
+/* Company Docs: the required documents (a missing one greyed), then the others */
+.dc-req-table td { height: 58px; }
+.dc-req-type { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 700; color: var(--ink-900); }
+.dc-req-table tr.is-missing .dc-req-type { color: var(--ink-500); }
+.dc-req-table tr.is-missing .dc-rep-cat { background: var(--surface-muted); border-color: var(--line); color: var(--ink-500); }
+.dc-req-pending { font-style: italic; color: var(--ink-600); white-space: nowrap; }
+.dc-req-table .emp-btn { height: 34px; padding: 0 14px; font-size: 13px; }
+
+/* Report: the totals, the filters (Run Report, Reset) and every document by expiry */
+.dc-rep-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 22px; padding: 0 4px; }
+.dc-rep-stat {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 4px 14px rgba(15, 23, 42, .04);
+}
+.dc-rep-stat-label { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-500); }
+.dc-rep-stat-num { display: block; margin-top: 4px; font-size: 26px; font-weight: 800; line-height: 1.1; color: var(--ink-900); }
+.dc-rep-stat-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 12px; background: var(--accent-soft-2); color: var(--accent-hover); }
+.dc-rep-stat.is-expired .dc-rep-stat-icon { background: var(--danger-soft); color: var(--danger); }
+.dc-rep-stat.is-soon .dc-rep-stat-icon { background: var(--tone-amber-bg); color: var(--tone-amber-ink); }
+.dc-rep-stat.is-safe .dc-rep-stat-icon { background: var(--tone-green-bg); color: var(--tone-green-ink); }
+#doc-center-page #dc-report > .dc-rep-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 16px; padding: 18px 18px 0; overflow: hidden; }
+.dc-rep-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dc-rep-field .dc-store-label { font-size: 11px; }
+.dc-rep-field .fp-input { width: 100%; height: 40px; border-radius: 8px; }
+.dc-rep-buttons { display: flex; gap: 10px; }
+.dc-rep-form .dc-bar-foot { grid-column: 1 / -1; }
+.dc-rep-name { font-weight: 700; color: var(--ink-900); overflow-wrap: anywhere; }
+.dc-rep-cat { display: inline-block; padding: 3px 9px; border: 1px solid var(--accent-line); border-radius: 6px; background: var(--accent-soft); color: var(--accent-hover); font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.dc-rep-file { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--accent); text-decoration: none; white-space: nowrap; }
+.dc-rep-file:hover { color: var(--accent-hover); text-decoration: underline; }
+.dc-rep-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.dc-rep-date { white-space: nowrap; }
+@media (max-width: 1100px) {
+  #doc-center-page .dc-tabs-row .dc-tabs, .dc-rep-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #doc-center-page #dc-report > .dc-rep-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 720px) {
-  #doc-center-page .dc-tabs-row .dc-tabs { grid-template-columns: 1fr; }
+  #doc-center-page .dc-tabs-row .dc-tabs, #doc-center-page #dc-report > .dc-rep-form { grid-template-columns: 1fr; }
 }
