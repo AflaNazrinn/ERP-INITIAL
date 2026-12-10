@@ -8809,7 +8809,9 @@ function handleLoanKeys(event) {
     event.preventDefault();
     const tabs = [...document.querySelectorAll('#loan-page [data-ln-tab]:not([hidden])')].map(button => button.dataset.lnTab);
     const next = tabs[(tabs.indexOf(target.dataset.lnTab) + (key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-    lnEl(`tab-${next}`).click();
+    // As the Document page: the card opens and keeps the focus (its ring), so ← → go on along the cards.
+    if (lnIsCreateRoute(currentRoute)) lnEl(`tab-${next}`).click();
+    else { loanState.creating = false; lnShowTab(next); }
     lnEl(`tab-${next}`).focus();
     return true;
   }
