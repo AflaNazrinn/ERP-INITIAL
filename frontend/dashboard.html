@@ -979,6 +979,512 @@
   </div>
 </section>
 
+<!-- ACCOUNT NAME MASTER  (#/masters/account-name · Masters › Account Name): every account in the chart of accounts -->
+<section id="account-name-list-page" class="form-page form-page-auto" aria-labelledby="account-name-list-title" hidden>
+
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M9 8h6M9 12h6M9 16h4"></path></svg></div>
+      <div class="fp-brand-text">
+        <h1 id="account-name-list-title" class="fp-title">Account Name</h1>
+        <p class="fp-subtitle">Every account in your chart of accounts</p>
+      </div>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>Shift+N</kbd> New Account</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" id="account-name-list-back" class="fp-undo">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- One card per account type: how many accounts it has. A click shows only that type (again: all types). -->
+  <div id="account-name-list-stats" class="acc-stats" role="group" aria-label="Accounts by type">
+    <button type="button" class="acc-stat acc-tone-asset" data-type="asset" aria-pressed="false">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Assets</span><span class="acc-stat-value"><b data-count>0</b> <span data-noun>accounts</span></span></span>
+    </button>
+    <button type="button" class="acc-stat acc-tone-liability" data-type="liability" aria-pressed="false">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Liabilities</span><span class="acc-stat-value"><b data-count>0</b> <span data-noun>accounts</span></span></span>
+    </button>
+    <button type="button" class="acc-stat acc-tone-equity" data-type="equity" aria-pressed="false">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.2 15.9A10 10 0 1 1 8 2.8"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Equity</span><span class="acc-stat-value"><b data-count>0</b> <span data-noun>accounts</span></span></span>
+    </button>
+    <button type="button" class="acc-stat acc-tone-income" data-type="income" aria-pressed="false">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Income</span><span class="acc-stat-value"><b data-count>0</b> <span data-noun>accounts</span></span></span>
+    </button>
+    <button type="button" class="acc-stat acc-tone-expense" data-type="expense" aria-pressed="false">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 8v9H8"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Expenses</span><span class="acc-stat-value"><b data-count>0</b> <span data-noun>accounts</span></span></span>
+    </button>
+  </div>
+
+  <div class="fp-card ml-card">
+    <div class="ml-toolbar">
+      <div class="ml-tools">
+        <label class="ml-search acc-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="account-name-list-search" type="search" placeholder="Search account name or code..." autocomplete="off" aria-label="Search accounts" aria-keyshortcuts="/">
+        </label>
+        <label class="acc-tool-field"><span>Group</span>
+          <select id="account-name-list-group" class="fp-input fp-select acc-tool-select" aria-label="Group"><option value="">All groups</option></select>
+        </label>
+        <label class="acc-tool-field"><span>Type</span>
+          <select id="account-name-list-type" class="fp-input fp-select acc-tool-select" aria-label="Type">
+            <option value="">All</option><option value="asset">Asset</option><option value="liability">Liability</option>
+            <option value="equity">Equity</option><option value="income">Income</option><option value="expense">Expense</option>
+          </select>
+        </label>
+      </div>
+      <div class="ml-tools">
+        <button type="button" id="account-name-list-filter" class="ml-btn ml-btn-soft" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="account-name-list-filter-label">Filter</span>
+        </button>
+        <a class="ml-btn ml-btn-primary" href="#/masters/account-name/new" aria-keyshortcuts="Shift+N">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span>New Account</span>
+        </a>
+        <button type="button" id="account-name-list-import" class="ml-btn ml-btn-green" aria-haspopup="dialog" aria-keyshortcuts="I">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5"></path><path d="M12 3v12"></path></svg>
+          <span>Import</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="ml-table-wrap">
+      <table class="ml-table">
+        <thead><tr id="account-name-list-head"></tr></thead>
+        <tbody id="account-name-list-body"></tbody>
+      </table>
+      <div id="account-name-list-empty" class="table-state" hidden>No accounts match your search.</div>
+    </div>
+
+    <div class="ml-foot">
+      <span id="account-name-list-count"></span>
+      <div class="ml-pager">
+        <button type="button" class="ml-page" disabled>Previous</button>
+        <button type="button" class="ml-page ml-page-current" aria-current="page">1</button>
+        <button type="button" class="ml-page" disabled>Next</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ACCOUNT NAME CREATION  (#/masters/account-name/new · Masters › Create › Account Name). Ids: account-*. -->
+<section id="account-page" class="form-page form-page-auto" aria-labelledby="account-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M9 8h6M9 12h6M9 16h4"></path></svg></div>
+      <div class="fp-brand-text">
+        <h1 id="account-title" class="fp-title">Account Name Creation</h1>
+        <p class="fp-subtitle">Add an account to your chart of accounts</p>
+      </div>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>Enter</kbd> Next Field</span>
+        <span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Shift+Enter</kbd> Save</span>
+        <span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" id="account-undo" class="fp-undo" title="Clear all fields" disabled><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg><span>Clear All</span></button>
+    </div>
+  </header>
+
+  <form id="account-form" class="fp-form" novalidate>
+    <section class="fp-card">
+      <h2 class="fp-section-title">1. Account Details</h2>
+      <div class="fp-grid-12">
+        <div class="fp-field fp-span-3">
+          <label class="fp-label" for="account-code">Account Code</label>
+          <input id="account-code" class="fp-input fp-input-code" type="text" readonly tabindex="-1" title="Assigned automatically when the account is saved">
+        </div>
+        <div class="fp-field fp-span-9">
+          <label class="fp-label" for="account-name">Account Name <span class="fp-req">*</span></label>
+          <input id="account-name" class="fp-input" type="text" autocomplete="off" maxlength="150" data-upper required placeholder="e.g. Cash in Hand">
+        </div>
+        <div class="fp-field fp-span-6">
+          <label class="fp-label" for="account-group">Group <span class="fp-req">*</span></label>
+          <!-- account_groups (Masters › Account Group): the active groups under a heading per type; picking one fills Type -->
+          <select id="account-group" class="fp-input fp-select" data-menu-groups required><option value="" hidden>Select group</option></select>
+        </div>
+        <div class="fp-field fp-span-6">
+          <span class="fp-label" id="account-type-label">Type</span>
+          <!-- Not a field: the type is the group's (Asset, Liability, Equity, Income, Expense), shown here locked. -->
+          <div id="account-type" class="acc-type-box" aria-labelledby="account-type-label" aria-live="polite">
+            <span class="acc-type-lock" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></span>
+            <span id="account-type-text" class="acc-type-text">Select a group</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="fp-footer fp-footer-end">
+      <div class="fp-actions">
+        <button type="button" id="account-back" class="fp-btn fp-btn-secondary">Back to Dashboard</button>
+        <button type="button" id="account-save" class="fp-btn fp-btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg><span id="account-save-label">Save Account Record</span></button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<!-- ACCOUNT GROUP MASTER  (#/masters/account-group · Masters › Account Group): the groups that sort the accounts -->
+<section id="account-group-list-page" class="form-page form-page-auto" aria-labelledby="account-group-list-title" hidden>
+
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7z"></path><path d="m2 12 10 5 10-5"></path><path d="m2 17 10 5 10-5"></path></svg></div>
+      <div class="fp-brand-text">
+        <h1 id="account-group-list-title" class="fp-title">Account Group</h1>
+        <p class="fp-subtitle">Groups that sort your accounts</p>
+      </div>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>Shift+N</kbd> New Group</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" id="account-group-list-back" class="fp-undo">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- One card per account type: how many groups it has. A click shows only that type (again: all types). -->
+  <div id="account-group-list-stats" class="acc-stats" role="group" aria-label="Groups by type">
+    <button type="button" class="acc-stat acc-tone-asset" data-type="asset" aria-pressed="false">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Assets</span><span class="acc-stat-value"><b data-count>0</b> <span data-noun>groups</span></span></span>
+    </button>
+    <button type="button" class="acc-stat acc-tone-liability" data-type="liability" aria-pressed="false">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Liabilities</span><span class="acc-stat-value"><b data-count>0</b> <span data-noun>groups</span></span></span>
+    </button>
+    <button type="button" class="acc-stat acc-tone-equity" data-type="equity" aria-pressed="false">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.2 15.9A10 10 0 1 1 8 2.8"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Equity</span><span class="acc-stat-value"><b data-count>0</b> <span data-noun>groups</span></span></span>
+    </button>
+    <button type="button" class="acc-stat acc-tone-income" data-type="income" aria-pressed="false">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Income</span><span class="acc-stat-value"><b data-count>0</b> <span data-noun>groups</span></span></span>
+    </button>
+    <button type="button" class="acc-stat acc-tone-expense" data-type="expense" aria-pressed="false">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 8v9H8"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Expenses</span><span class="acc-stat-value"><b data-count>0</b> <span data-noun>groups</span></span></span>
+    </button>
+  </div>
+
+  <div class="fp-card ml-card">
+    <div class="ml-toolbar">
+      <div class="ml-tools">
+        <label class="ml-search acc-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="account-group-list-search" type="search" placeholder="Search group name or code..." autocomplete="off" aria-label="Search account groups" aria-keyshortcuts="/">
+        </label>
+        <label class="acc-tool-field"><span>Type</span>
+          <select id="account-group-list-type" class="fp-input fp-select acc-tool-select" aria-label="Type">
+            <option value="">All</option><option value="asset">Asset</option><option value="liability">Liability</option>
+            <option value="equity">Equity</option><option value="income">Income</option><option value="expense">Expense</option>
+          </select>
+        </label>
+      </div>
+      <div class="ml-tools">
+        <button type="button" id="account-group-list-filter" class="ml-btn ml-btn-soft" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="account-group-list-filter-label">Filter</span>
+        </button>
+        <a class="ml-btn ml-btn-primary" href="#/masters/account-group/new" aria-keyshortcuts="Shift+N">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span>New Group</span>
+        </a>
+        <button type="button" id="account-group-list-import" class="ml-btn ml-btn-green" aria-haspopup="dialog" aria-keyshortcuts="I">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5"></path><path d="M12 3v12"></path></svg>
+          <span>Import</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="ml-table-wrap">
+      <table class="ml-table">
+        <thead><tr id="account-group-list-head"></tr></thead>
+        <tbody id="account-group-list-body"></tbody>
+      </table>
+      <div id="account-group-list-empty" class="table-state" hidden>No account groups match your search.</div>
+    </div>
+
+    <div class="ml-foot">
+      <span id="account-group-list-count"></span>
+      <div class="ml-pager">
+        <button type="button" class="ml-page" disabled>Previous</button>
+        <button type="button" class="ml-page ml-page-current" aria-current="page">1</button>
+        <button type="button" class="ml-page" disabled>Next</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ACCOUNT GROUP CREATION  (#/masters/account-group/new · Masters › Create › Account Group). Ids: agroup-*. -->
+<section id="agroup-page" class="form-page form-page-auto" aria-labelledby="agroup-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7z"></path><path d="m2 12 10 5 10-5"></path><path d="m2 17 10 5 10-5"></path></svg></div>
+      <div class="fp-brand-text">
+        <h1 id="agroup-title" class="fp-title">Account Group Creation</h1>
+        <p class="fp-subtitle">Add a group to sort your accounts</p>
+      </div>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>Enter</kbd> Next Field</span>
+        <span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>←/→</kbd> Type</span>
+        <span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Shift+Enter</kbd> Save</span>
+        <span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" id="agroup-undo" class="fp-undo" title="Clear all fields" disabled><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg><span>Clear All</span></button>
+    </div>
+  </header>
+
+  <form id="agroup-form" class="fp-form" novalidate>
+    <section class="fp-card">
+      <h2 class="fp-section-title">1. Group Details</h2>
+      <div class="fp-grid-12">
+        <div class="fp-field fp-span-3">
+          <label class="fp-label" for="agroup-code">Group Code</label>
+          <input id="agroup-code" class="fp-input fp-input-code" type="text" readonly tabindex="-1" title="Assigned automatically when the group is saved">
+        </div>
+        <div class="fp-field fp-span-9">
+          <label class="fp-label" for="agroup-name">Group Name <span class="fp-req">*</span></label>
+          <input id="agroup-name" class="fp-input" type="text" autocomplete="off" maxlength="120" data-upper required placeholder="e.g. Current Asset">
+        </div>
+        <div class="fp-field fp-span-12">
+          <span class="fp-label" id="agroup-type-label">Type <span class="fp-req">*</span></span>
+          <!-- account_groups.account_type, held in the hidden input; the tiles are a radio group (←/→ move, Enter picks and moves on). -->
+          <input id="agroup-type" type="hidden">
+          <div id="agroup-tiles" class="acc-tiles" role="radiogroup" tabindex="-1" aria-labelledby="agroup-type-label" aria-required="true">
+            <button type="button" class="acc-tile acc-tone-asset" role="radio" aria-checked="false" tabindex="-1" data-type="asset">
+              <span class="acc-tile-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></span><span class="acc-tile-name">Asset</span>
+            </button>
+            <button type="button" class="acc-tile acc-tone-liability" role="radio" aria-checked="false" tabindex="-1" data-type="liability">
+              <span class="acc-tile-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"></path></svg></span><span class="acc-tile-name">Liability</span>
+            </button>
+            <button type="button" class="acc-tile acc-tone-equity" role="radio" aria-checked="false" tabindex="-1" data-type="equity">
+              <span class="acc-tile-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.2 15.9A10 10 0 1 1 8 2.8"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg></span><span class="acc-tile-name">Equity</span>
+            </button>
+            <button type="button" class="acc-tile acc-tone-income" role="radio" aria-checked="false" tabindex="-1" data-type="income">
+              <span class="acc-tile-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"></path></svg></span><span class="acc-tile-name">Income</span>
+            </button>
+            <button type="button" class="acc-tile acc-tone-expense" role="radio" aria-checked="false" tabindex="-1" data-type="expense">
+              <span class="acc-tile-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 8v9H8"></path></svg></span><span class="acc-tile-name">Expense</span>
+            </button>
+          </div>
+          <p id="agroup-locked" class="acc-locked-note" hidden>A standard group: its name and type are fixed.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="fp-footer fp-footer-end">
+      <div class="fp-actions">
+        <button type="button" id="agroup-back" class="fp-btn fp-btn-secondary">Back to Dashboard</button>
+        <button type="button" id="agroup-save" class="fp-btn fp-btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg><span id="agroup-save-label">Save Group Record</span></button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<!-- BANK MASTER  (#/masters/bank · Masters › Bank): the company's bank accounts. Ids: bank-list-*. -->
+<section id="bank-list-page" class="form-page form-page-auto" aria-labelledby="bank-list-title" hidden>
+
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M4 10h16M12 3 3 8v2h18V8z"></path><path d="M6 10v8M10 10v8M14 10v8M18 10v8"></path></svg></div>
+      <div class="fp-brand-text">
+        <h1 id="bank-list-title" class="fp-title">Bank</h1>
+        <p class="fp-subtitle">Bank accounts of your company</p>
+      </div>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>Shift+N</kbd> New Bank</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" id="bank-list-back" class="fp-undo">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Totals of the rows shown (search, Currency and Filter apply): accounts, opening balance in the company's
+       currency (accounts in other currencies are left out of it, and said so), currencies. -->
+  <div id="bank-list-stats" class="acc-stats bank-stats" aria-live="polite">
+    <div class="acc-stat bank-tone">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M4 10h16M12 3 3 8v2h18V8z"></path><path d="M6 10v8M10 10v8M14 10v8M18 10v8"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Banks</span><span class="acc-stat-value"><b id="bank-list-stat-count">0</b> <span id="bank-list-stat-count-noun">banks</span></span></span>
+    </div>
+    <div class="acc-stat bank-tone">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6 12h.01M18 12h.01"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Opening Balance</span><span class="acc-stat-value"><span id="bank-list-stat-currency" class="bank-stat-currency">OMR</span> <b id="bank-list-stat-balance" class="bank-stat-money">0.000</b></span><span id="bank-list-stat-note" class="bank-stat-note" hidden></span></span>
+    </div>
+    <div class="acc-stat bank-tone">
+      <span class="acc-stat-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg></span>
+      <span class="acc-stat-text"><span class="acc-stat-label">Currencies</span><span class="acc-stat-value"><b id="bank-list-stat-currencies">0</b> <span id="bank-list-stat-currencies-noun">currencies</span></span></span>
+    </div>
+  </div>
+
+  <div class="fp-card ml-card">
+    <div class="ml-toolbar">
+      <div class="ml-tools">
+        <label class="ml-search acc-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="bank-list-search" type="search" placeholder="Search bank, branch or account number" autocomplete="off" aria-label="Search banks" aria-keyshortcuts="/">
+        </label>
+        <label class="acc-tool-field"><span>Currency</span>
+          <!-- The currencies the saved accounts are in (dashboard.js: syncBankCurrencyFilter) -->
+          <select id="bank-list-currency" class="fp-input fp-select acc-tool-select bank-tool-select" aria-label="Currency"><option value="">All</option></select>
+        </label>
+      </div>
+      <div class="ml-tools">
+        <button type="button" id="bank-list-filter" class="ml-btn ml-btn-soft" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="bank-list-filter-label">Filter</span>
+        </button>
+        <a class="ml-btn ml-btn-primary" href="#/masters/bank/new" aria-keyshortcuts="Shift+N">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span>New Bank</span>
+        </a>
+        <button type="button" id="bank-list-import" class="ml-btn ml-btn-green" aria-haspopup="dialog" aria-keyshortcuts="I">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5"></path><path d="M12 3v12"></path></svg>
+          <span>Import</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="ml-table-wrap">
+      <table class="ml-table">
+        <thead><tr id="bank-list-head"></tr></thead>
+        <tbody id="bank-list-body"></tbody>
+      </table>
+      <div id="bank-list-empty" class="table-state" hidden>No banks match your search.</div>
+    </div>
+
+    <div class="ml-foot">
+      <span id="bank-list-count"></span>
+      <div class="ml-pager">
+        <button type="button" class="ml-page" disabled>Previous</button>
+        <button type="button" class="ml-page ml-page-current" aria-current="page">1</button>
+        <button type="button" class="ml-page" disabled>Next</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- BANK CREATION  (#/masters/bank/new · Masters › Create › Bank). Ids: bank-*. -->
+<section id="bank-page" class="form-page form-page-auto" aria-labelledby="bank-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M4 10h16M12 3 3 8v2h18V8z"></path><path d="M6 10v8M10 10v8M14 10v8M18 10v8"></path></svg></div>
+      <h1 id="bank-title" class="fp-title">Bank Creation</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>Enter</kbd> Next Field</span>
+        <span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Shift+Enter</kbd> Save</span>
+        <span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" id="bank-undo" class="fp-undo" title="Clear all fields" disabled><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg><span>Clear All</span></button>
+    </div>
+  </header>
+
+  <form id="bank-form" class="fp-form" novalidate>
+    <section class="fp-card">
+      <h2 class="fp-section-title">1. Bank Details</h2>
+      <div class="fp-grid-12">
+        <div class="fp-field fp-span-2">
+          <label class="fp-label" for="bank-code">Bank Code</label>
+          <input id="bank-code" class="fp-input fp-input-code" type="text" readonly tabindex="-1" title="Assigned automatically when the bank is saved">
+        </div>
+        <div class="fp-field fp-span-6">
+          <label class="fp-label" for="bank-name">Bank Name <span class="fp-req">*</span></label>
+          <input id="bank-name" class="fp-input" type="text" autocomplete="off" maxlength="150" data-upper required placeholder="Enter full bank name (e.g. Bank Muscat, State Bank of India)">
+        </div>
+        <div class="fp-field fp-span-4">
+          <label class="fp-label" for="bank-branch">Branch</label>
+          <input id="bank-branch" class="fp-input" type="text" autocomplete="off" maxlength="120" placeholder="e.g. Ruwi">
+        </div>
+      </div>
+    </section>
+
+    <section class="fp-card">
+      <h2 class="fp-section-title">2. Account Details</h2>
+      <div class="fp-grid-12">
+        <div class="fp-field fp-span-3">
+          <label class="fp-label" for="bank-account">Account Number <span class="fp-req">*</span></label>
+          <input id="bank-account" class="fp-input fp-mono" type="text" autocomplete="off" maxlength="40" required placeholder="e.g. 0412 0000 1234">
+        </div>
+        <div class="fp-field fp-span-4">
+          <label class="fp-label" for="bank-holder">Account Holder Name <span class="fp-req">*</span></label>
+          <input id="bank-holder" class="fp-input" type="text" autocomplete="off" maxlength="150" required placeholder="e.g. BlueSun International LLC">
+        </div>
+        <div class="fp-field fp-span-2">
+          <label class="fp-label" for="bank-currency">Currency</label>
+          <!-- The company's currency first (dashboard.js: fillBankCurrencies); the opening balance is in it -->
+          <select id="bank-currency" class="fp-input fp-select"></select>
+        </div>
+        <div class="fp-field fp-span-3">
+          <label class="fp-label" for="bank-opening">Opening Balance</label>
+          <div class="bank-money">
+            <span id="bank-opening-currency" class="bank-money-currency" aria-hidden="true">OMR</span>
+            <input id="bank-opening" class="fp-input fp-input-num fp-mono" type="text" autocomplete="off" inputmode="decimal" placeholder="0.000">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="fp-card">
+      <h2 class="fp-section-title">3. Bank Codes</h2>
+      <div class="fp-grid-12">
+        <div class="fp-field fp-span-3">
+          <label class="fp-label" for="bank-ifsc">IFSC Code</label>
+          <input id="bank-ifsc" class="fp-input fp-mono" type="text" autocomplete="off" maxlength="20" data-upper placeholder="e.g. SBIN0001234">
+        </div>
+        <div class="fp-field fp-span-6">
+          <label class="fp-label" for="bank-iban">IBAN</label>
+          <input id="bank-iban" class="fp-input fp-mono" type="text" autocomplete="off" maxlength="40" data-upper placeholder="e.g. OM81 0270 0412 0000 1234 567">
+        </div>
+        <div class="fp-field fp-span-3">
+          <label class="fp-label" for="bank-swift">SWIFT / BIC</label>
+          <input id="bank-swift" class="fp-input fp-mono" type="text" autocomplete="off" maxlength="20" data-upper placeholder="e.g. BMUSOMRX">
+        </div>
+      </div>
+    </section>
+
+    <div class="fp-footer fp-footer-end">
+      <div class="fp-actions">
+        <button type="button" id="bank-back" class="fp-btn fp-btn-secondary">Back to Dashboard</button>
+        <button type="button" id="bank-save" class="fp-btn fp-btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg><span id="bank-save-label">Save Bank Record</span></button>
+      </div>
+    </div>
+  </form>
+</section>
+
 <!-- PARTY CREATION  (#/masters/party/new · Masters › Create › Parties) -->
 <section id="party-page" class="form-page form-page-auto" aria-labelledby="party-title" hidden>
   <header class="fp-header">
@@ -8397,6 +8903,25 @@
         <kbd class="qm-kbd">P</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
+      <h3 class="qm-section">Accounts</h3>
+      <a class="qm-item qm-item-sm" href="#/masters/account-name" data-key="n" aria-keyshortcuts="N">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path><path d="M8 7h8M8 11h6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Account <span class="qm-key">N</span>ame</span><span class="qm-desc">Ledger accounts used in entries</span></span>
+        <kbd class="qm-kbd">N</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/masters/account-group" data-key="g" aria-keyshortcuts="G">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path><path d="M8 13h8M8 16h5"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Account <span class="qm-key">G</span>roup</span><span class="qm-desc">Groups the accounts roll up into</span></span>
+        <kbd class="qm-kbd">G</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/masters/bank" data-key="k" aria-keyshortcuts="K">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M3 10h18M5 6l7-3 7 3"></path><path d="M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Ban<span class="qm-key">k</span></span><span class="qm-desc">Bank accounts of the company</span></span>
+        <kbd class="qm-kbd">K</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
     </nav>
     <div class="qm-foot">
       <button type="button" class="qm-quit" data-qm="close" data-key="q" aria-keyshortcuts="Q">
@@ -8452,6 +8977,24 @@
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"></path><path d="M7 21v-9h10v9M7 15h10M7 18h10"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">S</span>tock Point</span><span class="qm-desc">Add an office, warehouse or shop</span></span>
         <kbd class="qm-kbd">S</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/masters/account-name/new" data-key="n" aria-keyshortcuts="Alt+N N">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path><path d="M8 7h8M8 11h6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Account <span class="qm-key">N</span>ame</span><span class="qm-desc">Add a ledger account</span></span>
+        <kbd class="qm-kbd">N</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/masters/account-group/new" data-key="g" aria-keyshortcuts="Alt+G G">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path><path d="M8 13h8M8 16h5"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Account <span class="qm-key">G</span>roup</span><span class="qm-desc">Add an account group</span></span>
+        <kbd class="qm-kbd">G</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/masters/bank/new" data-key="k" aria-keyshortcuts="Alt+K K">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M3 10h18M5 6l7-3 7 3"></path><path d="M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Ban<span class="qm-key">k</span></span><span class="qm-desc">Add a bank account</span></span>
+        <kbd class="qm-kbd">K</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
     </nav>

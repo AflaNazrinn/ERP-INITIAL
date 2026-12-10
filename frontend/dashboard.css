@@ -600,6 +600,8 @@ kbd {
 .fp-suggest-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: var(--ink-800); cursor: pointer; }
 .fp-suggest-item:hover { background: var(--surface-muted); }
 .fp-suggest-item.is-active { background: var(--accent-line); color: var(--ink-900); font-weight: 600; box-shadow: inset 4px 0 0 var(--accent-hover); }
+.fp-select-menu-heading { padding: 8px 10px 3px; font-size: 13px; font-weight: 800; color: var(--ink-900); cursor: default; }
+.fp-select-menu-sub { padding-left: 22px; }
 .fp-suggest-code { font-family: var(--font-mono); font-size: 11px; color: var(--ink-500); }
 .fp-suggest-empty { padding: 8px 10px; font-size: 13px; color: var(--ink-500); }
 .fp-row .fp-suggest { right: auto; min-width: 240px; }   /* in a narrow table cell (quotation Unit) the list is wider than the cell */
@@ -5301,4 +5303,109 @@ button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-
 
 @media (max-width: 720px) {
   #doc-center-page .dc-tabs-row .dc-tabs, #doc-center-page #dc-report > .dc-rep-form { grid-template-columns: 1fr; }
+}
+
+/* ---------- Masters › Account Name (#account-name-list-page, #account-page) ---------- */
+.fp-brand-text { display: flex; flex-direction: column; gap: 2px; }
+.fp-subtitle { margin: 0; font-size: 13px; font-weight: 500; color: var(--ink-500); }
+
+/* The account types' colours: cards, pills and the form's Type box. */
+.acc-tone-asset     { --acc-bg: #eff6ff; --acc-line: #bfdbfe; --acc-ink: #1d4ed8; }
+.acc-tone-liability { --acc-bg: #fff1f2; --acc-line: #fecdd3; --acc-ink: #e11d48; }
+.acc-tone-equity    { --acc-bg: #f5f3ff; --acc-line: #ddd6fe; --acc-ink: #7c3aed; }
+.acc-tone-income    { --acc-bg: #ecfdf5; --acc-line: #a7f3d0; --acc-ink: #047857; }
+.acc-tone-expense   { --acc-bg: #fff7ed; --acc-line: #fed7aa; --acc-ink: #ea580c; }
+
+.acc-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.acc-stat {
+  display: flex; align-items: center; gap: 14px; padding: 16px 18px; text-align: left; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-xs);
+  font: inherit; color: var(--ink-700); transition: border-color .15s, box-shadow .15s;
+}
+.acc-stat:hover { border-color: var(--acc-line); }
+.acc-stat:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.acc-stat[aria-pressed="true"] { border-color: var(--acc-ink); box-shadow: 0 0 0 3px var(--acc-bg); }
+.acc-stat-icon {
+  flex: none; width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  background: var(--acc-bg); color: var(--acc-ink);
+}
+.acc-stat-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.acc-stat-label { font-size: 13px; font-weight: 600; color: var(--ink-500); }
+.acc-stat-value { font-size: 13px; color: var(--ink-500); }
+.acc-stat-value b { font-size: 22px; font-weight: 800; color: var(--ink-900); }
+
+.acc-search { width: 300px; }
+.acc-tool-field { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink-500); }
+.acc-tool-select { width: 180px; height: 34px; padding-left: 12px; font-size: 13px; }
+
+.ml-pill.acc-pill-asset, .ml-pill.acc-pill-liability, .ml-pill.acc-pill-equity, .ml-pill.acc-pill-income, .ml-pill.acc-pill-expense {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; background: var(--acc-bg); border-color: var(--acc-line); color: var(--acc-ink);
+}
+.ml-pill[class*="acc-pill-"]::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.acc-pill-asset     { --acc-bg: #eff6ff; --acc-line: #bfdbfe; --acc-ink: #1d4ed8; }
+.acc-pill-liability { --acc-bg: #fff1f2; --acc-line: #fecdd3; --acc-ink: #e11d48; }
+.acc-pill-equity    { --acc-bg: #f5f3ff; --acc-line: #ddd6fe; --acc-ink: #7c3aed; }
+.acc-pill-income    { --acc-bg: #ecfdf5; --acc-line: #a7f3d0; --acc-ink: #047857; }
+.acc-pill-expense   { --acc-bg: #fff7ed; --acc-line: #fed7aa; --acc-ink: #ea580c; }
+
+/* Type on the form: locked, the group's type (dashed and empty until a group is chosen). */
+.acc-type-box {
+  display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 12px;
+  border: 1px dashed var(--input-line, var(--line)); border-radius: 8px; background: var(--surface-muted); color: var(--ink-500); font-size: 14px;
+}
+.acc-type-box.is-set { border-style: solid; }
+.acc-type-lock {
+  flex: none; width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  background: var(--surface-sunk); color: var(--ink-500);
+}
+.acc-type-text { display: inline-flex; align-items: center; gap: 10px; }
+.acc-type-text .ml-pill { font-size: 12px; }
+.acc-type-note { font-size: 12px; color: var(--ink-500); }
+
+/* Account Group form: Type as five tiles (a radio group); the picked tile takes its type's colour. */
+.acc-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; border-radius: 12px; outline: none; }
+.acc-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 10px; cursor: pointer;
+  background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; font: inherit; color: var(--ink-700);
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.acc-tile-icon {
+  width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  background: var(--surface-sunk); color: var(--ink-500); transition: background .15s, color .15s;
+}
+.acc-tile-name { font-size: 14px; font-weight: 700; }
+.acc-tile:hover:not(:disabled) { border-color: var(--acc-line); }
+.acc-tile:hover:not(:disabled) .acc-tile-icon { background: var(--acc-bg); color: var(--acc-ink); }
+.acc-tile[aria-checked="true"] { border-color: var(--acc-ink); background: var(--acc-bg); color: var(--acc-ink); }
+.acc-tile[aria-checked="true"] .acc-tile-icon { background: var(--surface); color: var(--acc-ink); }
+.acc-tile:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--acc-line); }
+.acc-tile:disabled { cursor: not-allowed; opacity: .55; }
+.acc-tile:disabled[aria-checked="true"] { opacity: 1; }
+.acc-tiles.is-invalid { box-shadow: 0 0 0 3px rgba(225, 29, 72, .18); }
+.acc-tiles.is-invalid .acc-tile { border-color: var(--danger); }
+.acc-locked-note { margin: 10px 0 0; font-size: 12px; color: var(--ink-500); }
+
+/* Bank (Masters › Bank): three information cards (not buttons) in the amber of the design. */
+.bank-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bank-tone { --acc-bg: #fff7e6; --acc-line: #fde3b0; --acc-ink: #d97706; cursor: default; }
+.bank-tone:hover { border-color: var(--line); }
+.bank-stat-currency { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--ink-500); }
+.bank-stat-money { font-family: var(--font-mono); }
+.bank-stat-note { font-size: 11px; color: var(--ink-500); }
+.bank-tool-select { width: 140px; }
+/* Opening Balance: the account's currency inside the field, on the left. */
+.bank-money { position: relative; }
+.bank-money-currency {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none;
+  font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--ink-500);
+}
+.bank-money .fp-input { padding-left: 56px; }
+
+@media (max-width: 1100px) {
+  .acc-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .acc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .acc-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .acc-search, .acc-tool-select { width: 100%; }
 }

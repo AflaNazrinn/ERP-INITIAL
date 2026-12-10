@@ -56,6 +56,8 @@ async function pollChanges() {
 const LIVE_DEPENDS = {
   'api/items.php': ['uoms', 'categories', 'sub-categories', 'brands', 'warehouses', 'rack-bins', 'suppliers', 'grns'],
   'api/suppliers.php': ['brands'],
+  'api/accounts.php': ['account-groups'],            // an account row shows its group and type
+  'api/account-groups.php': ['accounts'],            // a group row shows how many accounts it has
 };
 
 /* What the data looks like now, as far as this browser knows: every endpoint's version and its own saves. A list page

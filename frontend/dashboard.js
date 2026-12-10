@@ -1463,12 +1463,22 @@ function openSelectMenu(select) {
   node.className = 'fp-suggest fp-select-menu';
   node.id = 'select-menu';
   node.setAttribute('role', 'listbox');
-  node.replaceChildren(...options.map((option, index) => {
-    const item = el('li', 'fp-suggest-item', option.textContent.trim() || option.value);
+  // A select with data-menu-groups shows its <optgroup> labels as headings (Account Name › Group: Assets, Liabilities …).
+  // A heading has no data-index: the keys and clicks pass it by.
+  const headed = select.dataset.menuGroups !== undefined;
+  let group = null;
+  node.replaceChildren(...options.flatMap((option, index) => {
+    const item = el('li', `fp-suggest-item${headed && option.parentElement.tagName === 'OPTGROUP' ? ' fp-select-menu-sub' : ''}`, option.textContent.trim() || option.value);
     item.id = `select-menu-option-${index}`;
     item.dataset.index = String(index);
     item.setAttribute('role', 'option');
-    return item;
+    const parent = option.parentElement.tagName === 'OPTGROUP' ? option.parentElement : null;
+    if (!headed || parent === group) return [item];
+    group = parent;
+    if (!parent) return [item];
+    const heading = el('li', 'fp-select-menu-heading', parent.label);
+    heading.setAttribute('role', 'presentation');
+    return [heading, item];
   }));
   // Keep focus on the select: mousedown would move it to the list.
   node.addEventListener('mousedown', event => {
@@ -2056,6 +2066,13 @@ const LOOKUPS = {
     columns: [['name', 'Sub-category Name'], ['categoryName', 'Category']], plainFirst: true, display: row => row.name, parentKey: 'categoryId' },
   brand: { title: 'Select Brand', letter: 'B', list: 'Brand List', plural: 'brands', api: 'api/brands.php',
     columns: [['code', 'Code'], ['name', 'Brand Name']], display: row => row.name },
+  // The chart of accounts: account groups (each of one type) and the accounts under them.
+  accountGroup: { title: 'Select Account Group', letter: 'G', list: 'Account Group List', plural: 'account groups', api: 'api/account-groups.php',
+    columns: [['code', 'Code'], ['name', 'Group Name'], ['typeName', 'Type']], display: row => row.name },
+  account: { title: 'Select Account', letter: 'A', list: 'Account List', plural: 'accounts', api: 'api/accounts.php',
+    columns: [['code', 'Code'], ['name', 'Account Name'], ['groupName', 'Group']], display: row => row.name },
+  bank: { title: 'Select Bank', letter: 'K', list: 'Bank List', plural: 'banks', api: 'api/banks.php',
+    columns: [['code', 'Code'], ['name', 'Bank Name'], ['accountNumber', 'Account Number']], display: row => row.name },
   supplier: { title: 'Select Supplier', letter: 'S', list: 'Supplier List', plural: 'suppliers', api: 'api/suppliers.php',
     columns: [['code', 'Code'], ['name', 'Supplier Name'], ['country', 'Country']], display: row => row.name,
     // The card style (a field with data-lookup-cards: the Purchase Order's Supplier Name).
@@ -10842,7 +10859,268 @@ function fillPartyForm(party) {
   })));
 }
 
-/* ---------- Master list pages  (#/masters/supplier, customer, item, uom, brand, category, stock-point) ----------
+/* ---------- Account Name Creation  (#/masters/account-name/new). Ids: account-*. ----------
+   Account Name and Group; the Type is the group's (account_groups.account_type), shown locked beside it. The Group
+   dropdown lists the active groups (LOOKUPS.accountGroup), by type; an account saved under a group made inactive since
+   keeps it on Edit. */
+
+const ACCOUNT_TYPE_NAMES = { asset: 'Asset', liability: 'Liability', equity: 'Equity', income: 'Income', expense: 'Expense' };
+const accountEl = suffix => byId(`account-${suffix}`);
+const accountTone = type => `acc-pill-${String(type).toLowerCase()}`;
+
+// The Group dropdown's options, under a heading per type (Assets, Liabilities, Equity, Income, Expenses: <optgroup>s,
+// shown by the app's dropdown through data-menu-groups): the groups given, plus the one chosen now when it is not among
+// them (an inactive group on a saved account). The choice is kept.
+const ACCOUNT_TYPE_HEADINGS = { asset: 'Assets', liability: 'Liabilities', equity: 'Equity', income: 'Income', expense: 'Expenses' };
+function accountGroupOption(group) {
+  const option = el('option', '', group.name);
+  option.value = String(group.id);
+  option.dataset.type = group.accountType;
+  return option;
+}
+// The option into its type's heading (made when the type has none yet), headings in the types' order.
+function addAccountGroupOption(select, group) {
+  const order = Object.keys(ACCOUNT_TYPE_HEADINGS);
+  let heading = [...select.querySelectorAll('optgroup')].find(node => node.dataset.type === group.accountType);
+  if (!heading) {
+    heading = document.createElement('optgroup');
+    heading.label = ACCOUNT_TYPE_HEADINGS[group.accountType] || 'Other';
+    heading.dataset.type = group.accountType;
+    const after = [...select.querySelectorAll('optgroup')].find(node => order.indexOf(node.dataset.type) > order.indexOf(group.accountType));
+    select.insertBefore(heading, after || null);
+  }
+  heading.append(accountGroupOption(group));
+}
+function fillAccountGroupOptions(groups) {
+  const select = accountEl('group');
+  const value = select.value;
+  const current = select.selectedOptions[0];
+  const keep = value && !groups.some(group => String(group.id) === value)
+    ? [{ id: value, name: current?.textContent || '', accountType: current?.dataset.type || '' }] : [];
+  const placeholder = el('option', '', 'Select group');
+  placeholder.value = '';
+  placeholder.hidden = true;
+  select.replaceChildren(placeholder);
+  for (const group of [...groups, ...keep]) addAccountGroupOption(select, group);
+  select.value = value;
+  showAccountType();
+}
+
+// The locked Type box: the chosen group's type as a coloured pill, or "Select a group".
+function showAccountType() {
+  const type = accountEl('group').selectedOptions[0]?.dataset.type || '';
+  const text = accountEl('type-text');
+  accountEl('type').classList.toggle('is-set', Boolean(type));
+  if (!type) { text.replaceChildren('Select a group'); return; }
+  text.replaceChildren(el('span', `ml-pill ${accountTone(type)}`, ACCOUNT_TYPE_NAMES[type] || type), el('span', 'acc-type-note', 'Set by the group'));
+}
+
+async function loadAccountGroupOptions() {
+  fillAccountGroupOptions(await loadLookup('accountGroup'));
+  accountForm.absorb();                    // the options arriving is not an edit
+}
+
+const accountForm = createFormPage({
+  key: 'account', route: 'masters/account-name/new', listRoute: 'masters/account-name', noun: 'Account', api: 'api/accounts.php',
+  lookups: ['account', 'accountGroup'],
+  firstField: () => accountEl('name'),
+  setCode: () => { showNextCode(accountEl('code'), 'api/accounts.php'); loadAccountGroupOptions(); },
+  fieldNodes: { accountName: () => accountEl('name'), groupId: () => accountEl('group') },
+  onReset: showAccountType,
+  afterRestore: showAccountType,
+  read() {
+    const check = formChecks(accountEl);
+    check.required('name', 'Account name');
+    check.required('group', 'Group');
+    return { errors: check.errors, payload: { accountName: check.text('name'), groupId: check.text('group') ? Number(check.text('group')) : null } };
+  },
+  fill(account) {
+    showRecordCode(accountEl('code'), account.code);
+    accountEl('name').value = account.name;
+    const select = accountEl('group');
+    if (![...select.options].some(option => option.value === String(account.groupId))) {
+      addAccountGroupOption(select, { id: account.groupId, name: account.groupName, accountType: account.accountType });
+    }
+    select.value = String(account.groupId);
+    showAccountType();
+  },
+  init() {
+    accountEl('group').addEventListener('change', showAccountType);
+  },
+});
+
+
+/* ---------- Account Group Creation  (#/masters/account-group/new). Ids: agroup-*. ----------
+   Group Name and Type. The type is picked on five tiles (a radio group) and kept in the hidden #agroup-type, so Clear
+   All and the undo snapshot carry it. Enter on Group Name goes to the tiles; ←/→ (↑/↓) move the pick; Enter picks and
+   goes on to Save; Space picks and stays. A standard group (is_system) opens locked: its name and type stay as they are. */
+
+const agroupEl = suffix => byId(`agroup-${suffix}`);
+const agroupTiles = () => [...agroupEl('tiles').querySelectorAll('[data-type]')];
+
+// The tiles follow #agroup-type: the picked one is checked and is the group's one Tab stop (the first when none is).
+function showAgroupType() {
+  const type = agroupEl('type').value;
+  const tiles = agroupTiles();
+  for (const tile of tiles) {
+    const on = tile.dataset.type === type;
+    tile.setAttribute('aria-checked', String(on));
+    tile.tabIndex = on || (!type && tile === tiles[0]) ? 0 : -1;
+  }
+}
+function pickAgroupType(type) {
+  clearFieldError(agroupEl('tiles'));
+  if (agroupEl('type').value === type) return;
+  agroupEl('type').value = type;
+  showAgroupType();
+  agroupForm.record();
+}
+function lockAgroup(locked) {
+  agroupEl('name').readOnly = locked;
+  agroupEl('name').title = locked ? 'A standard group: the name cannot be changed.' : '';
+  for (const tile of agroupTiles()) tile.disabled = locked;
+  agroupEl('locked').hidden = !locked;
+}
+const agroupTileToFocus = () => agroupTiles().find(tile => tile.tabIndex === 0 && !tile.disabled);
+
+const agroupForm = createFormPage({
+  key: 'agroup', route: 'masters/account-group/new', listRoute: 'masters/account-group', noun: 'Account Group', api: 'api/account-groups.php',
+  lookups: ['accountGroup', 'account'],
+  firstField: () => agroupEl('name'),
+  setCode: () => showNextCode(agroupEl('code'), 'api/account-groups.php'),
+  fieldNodes: { groupName: () => agroupEl('name'), accountType: () => agroupEl('tiles') },
+  onReset() {
+    agroupEl('type').value = '';           // a hidden input keeps its value through form.reset()
+    lockAgroup(false);
+    showAgroupType();
+  },
+  afterRestore: showAgroupType,
+  read() {
+    const check = formChecks(agroupEl);
+    check.required('name', 'Group name');
+    if (!agroupEl('type').value) check.fail(agroupEl('tiles'), 'Type is required.');
+    return { errors: check.errors, payload: { groupName: check.text('name'), accountType: agroupEl('type').value } };
+  },
+  fill(group) {
+    showRecordCode(agroupEl('code'), group.code);
+    agroupEl('name').value = group.name;
+    agroupEl('type').value = group.accountType;
+    lockAgroup(Boolean(group.isSystem));
+    showAgroupType();
+  },
+  // Enter on Group Name: on to the Type tiles (Save when they are locked).
+  onEnter(event) {
+    if (event.target !== agroupEl('name')) return false;
+    const tile = agroupTileToFocus();
+    (tile || agroupEl('save')).focus();
+    return true;
+  },
+  onKey(event) {
+    const tile = event.target.closest?.('[data-type]');
+    if (!agroupEl('tiles').contains(event.target) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+    const tiles = agroupTiles().filter(node => !node.disabled);
+    if (event.key === 'Enter' && tile) {
+      event.preventDefault();
+      if (!event.repeat) { pickAgroupType(tile.dataset.type); agroupEl('save').focus(); }
+      return true;
+    }
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step || !tiles.length) return false;
+    event.preventDefault();
+    const at = tile ? tiles.indexOf(tile) : (step > 0 ? -1 : 0);
+    const next = tiles[(at + step + tiles.length) % tiles.length];
+    pickAgroupType(next.dataset.type);
+    next.focus();
+    return true;
+  },
+  init() {
+    agroupEl('tiles').addEventListener('click', event => {
+      const tile = event.target.closest('[data-type]');
+      if (tile && !tile.disabled) pickAgroupType(tile.dataset.type);
+    });
+  },
+});
+
+/* ---------- Bank Creation  (#/masters/bank/new). Ids: bank-*. ----------
+   One of the company's bank accounts: the bank and branch, the account (number, holder, currency, opening balance in
+   that currency) and its codes (IFSC, IBAN, SWIFT / BIC). The opening balance field shows the chosen currency. */
+
+const bankEl = suffix => byId(`bank-${suffix}`);
+const BANK_ACCOUNT_NO = /^[A-Za-z0-9][A-Za-z0-9 /-]*$/;
+const bankCompact = value => value.replace(/\s+/g, '').toUpperCase();
+
+// The Currency dropdown: the company's currency first, then the others (PO_CURRENCIES). The choice is kept.
+function fillBankCurrencies() {
+  const select = bankEl('currency');
+  const value = select.value || BASE_CURRENCY;
+  const codes = [BASE_CURRENCY, ...PO_CURRENCIES.map(row => row.code).filter(code => code !== BASE_CURRENCY)];
+  select.replaceChildren(...codes.map(code => {
+    const option = new Option(code, code, code === BASE_CURRENCY);
+    option.title = PO_CURRENCIES.find(row => row.code === code)?.name || code;
+    return option;
+  }));
+  select.value = codes.includes(value) ? value : BASE_CURRENCY;
+  showBankCurrency();
+}
+const showBankCurrency = () => { bankEl('opening-currency').textContent = bankEl('currency').value || BASE_CURRENCY; };
+
+const bankForm = createFormPage({
+  key: 'bank', route: 'masters/bank/new', listRoute: 'masters/bank', noun: 'Bank', api: 'api/banks.php', lookups: ['bank'],
+  firstField: () => bankEl('name'),
+  setCode: () => showNextCode(bankEl('code'), 'api/banks.php'),
+  fieldNodes: {
+    bankName: () => bankEl('name'), branch: () => bankEl('branch'), accountNumber: () => bankEl('account'), accountHolder: () => bankEl('holder'),
+    currency: () => bankEl('currency'), openingBalance: () => bankEl('opening'), ifscCode: () => bankEl('ifsc'), iban: () => bankEl('iban'),
+    swiftCode: () => bankEl('swift'),
+  },
+  onReset() {
+    bankEl('currency').value = '';         // a new bank starts in the company's currency
+    fillBankCurrencies();
+  },
+  afterRestore: showBankCurrency,
+  read() {
+    const check = formChecks(bankEl);
+    check.required('name', 'Bank name');
+    check.required('account', 'Account number');
+    check.matches('account', BANK_ACCOUNT_NO, 'Use only letters, digits, spaces, - and /.');
+    check.required('holder', 'Account holder name');
+    check.matches('opening', MONEY_3, 'Enter an amount of 0 or more, with up to 3 decimals.');
+    if (check.text('ifsc') && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(bankCompact(check.text('ifsc')))) check.fail(bankEl('ifsc'), 'IFSC is 11 characters: 4 letters, 0, then 6 letters or digits.');
+    if (check.text('iban') && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(bankCompact(check.text('iban')))) check.fail(bankEl('iban'), 'IBAN starts with a country code and 2 digits (OM81 …).');
+    if (check.text('swift') && !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(bankCompact(check.text('swift')))) check.fail(bankEl('swift'), 'SWIFT / BIC is 8 or 11 letters or digits.');
+    return {
+      errors: check.errors,
+      payload: {
+        bankName: check.text('name'), branch: check.text('branch'), accountNumber: check.text('account'), accountHolder: check.text('holder'),
+        currency: bankEl('currency').value, openingBalance: check.text('opening'), ifscCode: check.text('ifsc'), iban: check.text('iban'),
+        swiftCode: check.text('swift'),
+      },
+    };
+  },
+  fill(bank) {
+    showRecordCode(bankEl('code'), bank.code);
+    bankEl('name').value = bank.name;
+    bankEl('branch').value = bank.branch;
+    bankEl('account').value = bank.accountNumber;
+    bankEl('holder').value = bank.accountHolder;
+    bankEl('currency').value = bank.currency;
+    fillBankCurrencies();
+    bankEl('opening').value = bank.openingBalance;
+    bankEl('ifsc').value = bank.ifscCode;
+    bankEl('iban').value = bank.iban;
+    bankEl('swift').value = bank.swiftCode;
+  },
+  init() {
+    bankEl('currency').addEventListener('change', showBankCurrency);
+    // The amount as money once typed (18400.5 → 18400.500); a wrong entry is left for Save to point out.
+    bankEl('opening').addEventListener('blur', () => {
+      const input = bankEl('opening');
+      if (MONEY_3.test(input.value.trim())) input.value = Number(input.value).toFixed(3);
+    });
+  },
+});
+
+/* ---------- Master list pages  (#/masters/supplier, customer, item, uom, brand, category, stock-point, account-name, account-group, bank) ----------
    One builder for every "<Noun> Master" list: table, search, Filter popup, Import popup, CSV export.
    Each page declares its columns and reads its rows from the API (GET ?all=1, inactive records too)
    every time it is opened. View shows the record in sections; Edit opens the creation form with the
@@ -10866,7 +11144,7 @@ const ML_CELL_CLASS = { code: 'ml-code', name: 'ml-name', upper: 'ml-email', mon
 function masterValue(column, value) {
   const text = ['mono', 'qty', 'qty-ok'].includes(column.type) ? groupDigits(value) : String(value ?? '');   // 1,061,720.000
   if (!text) return document.createTextNode('—');
-  if (column.type === 'pill') return el('span', 'ml-pill', text);
+  if (column.type === 'pill') return el('span', ['ml-pill', column.tone?.(text)].filter(Boolean).join(' '), text);   // tone: a colour class
   if (column.type === 'status') return el('span', `ml-status${/^active/i.test(text) ? '' : ' ml-status-off'}`, text);
   return document.createTextNode(text);
 }
@@ -11000,6 +11278,7 @@ function createMasterList(config) {
     $('filter-label').textContent = active ? `Filter (${active})` : 'Filter';
     $('filter').classList.toggle('is-on', active > 0);
     syncListExport(list);                          // the Export bar under every list
+    config.afterRender?.(list);                    // e.g. the Account Name page's cards by type
   }
 
   // Previous, the page numbers (1 … 4 5 6 … 12 when there are many) and Next.
@@ -15406,7 +15685,186 @@ const stockPointList = createMasterList({
   sample: { name: 'SOHAR PORT STORE', type: 'Warehouse', city: 'Sohar', country: 'Oman', address: 'Sohar Port, Gate 3', contactPerson: 'Store Keeper', phone: '+968 2685 0000', status: 'active' },
 });
 
-const MASTER_LISTS = [supplierList, customerList, itemList, uomList, brandList, categoryList, stockPointList];
+
+/* Account Name (#/masters/account-name): the accounts, with a card per type (its count; a click shows only that type)
+   and Group / Type dropdowns beside the search. The dropdowns are the list's extra Filter conditions (list.extra), so
+   Clear Filter clears them too; picking a Type narrows the Group dropdown to that type's groups. */
+const accountListEl = suffix => byId(`account-name-list-${suffix}`);
+function applyAccountListFilter(list) {
+  const group = accountListEl('group').value;
+  const type = accountListEl('type').value;
+  list.extra = group || type ? row => (!group || String(row.groupId) === group) && (!type || row.accountType === type) : null;
+  list.extraKey = `${group}|${type}`;
+  list.extraCount = (group ? 1 : 0) + (type ? 1 : 0);
+  list.render();
+}
+// The Group dropdown: every group an account is under, and every active group; only the chosen type's when there is one.
+let accountListGroups = [];
+function syncAccountGroupFilter(list) {
+  const select = accountListEl('group');
+  const type = accountListEl('type').value;
+  const groupsById = new Map(accountListGroups.map(group => [String(group.id), group]));
+  for (const row of list.rows) if (!groupsById.has(String(row.groupId))) groupsById.set(String(row.groupId), { id: row.groupId, name: row.groupName, accountType: row.accountType });
+  const groups = [...groupsById.values()].filter(group => !type || group.accountType === type).sort((a, b) => a.name.localeCompare(b.name));
+  const key = `${type}|${groups.map(group => group.id).join(',')}`;
+  if (select.dataset.key === key) return;
+  select.dataset.key = key;
+  const value = select.value;
+  const all = el('option', '', 'All groups');
+  all.value = '';
+  select.replaceChildren(all, ...groups.map(group => { const option = el('option', '', group.name); option.value = String(group.id); return option; }));
+  select.value = groups.some(group => String(group.id) === value) ? value : '';
+}
+// The cards by account type (Account Name, Account Group): each type's count of the list's rows; the card of the type the
+// Type dropdown shows is pressed. A click on a card shows only that type; on the pressed card, every type again.
+function renderTypeStats(list, one, many) {
+  const type = list.$('type').value;
+  for (const card of list.$('stats').querySelectorAll('[data-type]')) {
+    const count = list.rows.filter(row => row.accountType === card.dataset.type).length;
+    card.querySelector('[data-count]').textContent = String(count);
+    card.querySelector('[data-noun]').textContent = count === 1 ? one : many;
+    card.setAttribute('aria-pressed', String(card.dataset.type === type));
+  }
+}
+function bindTypeStats(list, apply) {
+  list.$('stats').addEventListener('click', event => {
+    const card = event.target.closest('[data-type]');
+    if (!card) return;
+    const select = list.$('type');
+    select.value = select.value === card.dataset.type ? '' : card.dataset.type;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  list.$('type').addEventListener('change', apply);
+}
+
+const accountNameList = createMasterList({
+  key: 'account-name', route: 'masters/account-name', newRoute: '#/masters/account-name/new', noun: 'Account', nouns: 'Accounts',
+  api: 'api/accounts.php', lookups: ['account', 'accountGroup'], formPage: 'account', edit: id => accountForm.edit(id),
+  columns: [codeColumn('account code', 'ledger code'),
+    nameColumn('Account', 'account', 'ledger', 'ledger name'),
+    { key: 'groupName', label: 'Group', group: 'Classification', headers: ['account group', 'group name', 'under', 'parent group'] },
+    { key: 'typeName', label: 'Type', type: 'pill', tone: accountTone, group: 'Classification', headers: ['account type', 'nature'] }],
+  fromApi: record => ({ ...record }),
+  toPayload: async row => ({ accountName: row.name, groupId: await importLookupId('accountGroup', row.groupName) }),
+  sample: { name: 'PETTY CASH', groupName: 'CASH IN HAND' },
+  onReset: () => {
+    accountListEl('group').value = '';
+    accountListEl('type').value = '';
+    accountNameList.extra = null;
+    accountNameList.extraKey = '';
+    accountNameList.extraCount = 0;
+    loadLookup('accountGroup').then(groups => { accountListGroups = groups; syncAccountGroupFilter(accountNameList); }).catch(() => {});
+  },
+  afterRender: list => { syncAccountGroupFilter(list); renderTypeStats(list, 'account', 'accounts'); },
+});
+// The type comes with the group: an import names the group only.
+accountNameList.config.importColumns = accountNameList.config.columns.filter(column => column.key !== 'typeName');
+accountListEl('group').addEventListener('change', () => applyAccountListFilter(accountNameList));
+bindTypeStats(accountNameList, () => { syncAccountGroupFilter(accountNameList); applyAccountListFilter(accountNameList); });
+
+/* Account Group (#/masters/account-group): the groups, with a card per type (its count of groups) and a Type dropdown
+   beside the search (an extra Filter condition, cleared by Clear Filter). The standard groups have no Delete. */
+const accountGroupList = createMasterList({
+  key: 'account-group', route: 'masters/account-group', newRoute: '#/masters/account-group/new', noun: 'Account Group', nouns: 'Account Groups',
+  api: 'api/account-groups.php', lookups: ['accountGroup', 'account'], formPage: 'agroup', edit: id => agroupForm.edit(id),
+  locked: row => Boolean(row.isSystem),
+  columns: [codeColumn('group code', 'account group code'),
+    nameColumn('Group', 'group', 'account group', 'ledger group'),
+    { key: 'typeName', label: 'Type', type: 'pill', tone: accountTone, group: 'Classification', headers: ['account type', 'nature', 'group type'],
+      read: readChoice('type', Object.values(ACCOUNT_TYPE_NAMES)) },
+    { key: 'accountCount', label: 'Accounts', type: 'qty', group: 'Classification', headers: ['accounts', 'account count'] },
+    statusColumn()],
+  fromApi: record => ({ ...record, accountCount: String(record.accountCount) }),
+  toPayload: row => ({ groupName: row.name, accountType: String(row.typeName).toLowerCase(), ...(row.status ? { status: row.status } : {}) }),
+  sample: { name: 'PREPAID EXPENSES', typeName: 'Asset', status: 'active' },
+  onReset: list => {
+    list.$('type').value = '';
+    list.extra = null;
+    list.extraKey = '';
+    list.extraCount = 0;
+  },
+  afterRender: list => renderTypeStats(list, 'group', 'groups'),
+});
+// The count of accounts is the server's: an import does not set it.
+accountGroupList.config.importColumns = accountGroupList.config.columns.filter(column => column.key !== 'accountCount');
+bindTypeStats(accountGroupList, () => {
+  const type = accountGroupList.$('type').value;
+  accountGroupList.extra = type ? row => row.accountType === type : null;
+  accountGroupList.extraKey = type;
+  accountGroupList.extraCount = type ? 1 : 0;
+  accountGroupList.render();
+});
+
+/* Bank (#/masters/bank): the bank accounts, with cards for their count, their opening balance in the company's
+   currency (accounts in other currencies are not added in, and the card says how many) and their currencies, and
+   a Currency dropdown beside the search (an extra Filter condition, cleared by Clear Filter). The cards count the
+   rows shown. An import matches a saved bank by account number: one bank may have several accounts. */
+const bankListEl = suffix => byId(`bank-list-${suffix}`);
+const BANK_CURRENCY_CODES = PO_CURRENCIES.map(row => row.code);
+function syncBankCurrencyFilter(list) {
+  const select = bankListEl('currency');
+  const codes = [...new Set(list.rows.map(row => row.currency))].sort((a, b) => (a === BASE_CURRENCY ? -1 : b === BASE_CURRENCY ? 1 : a.localeCompare(b)));
+  const value = select.value;
+  if (value && !codes.includes(value)) codes.push(value);
+  if (select.dataset.key === codes.join(',')) return;
+  select.dataset.key = codes.join(',');
+  select.replaceChildren(new Option('All', ''), ...codes.map(code => new Option(code, code)));
+  select.value = value;
+}
+function renderBankStats(list) {
+  const rows = list.shown;
+  const plural = (count, one, many) => (count === 1 ? one : many);
+  bankListEl('stat-count').textContent = String(rows.length);
+  bankListEl('stat-count-noun').textContent = plural(rows.length, 'bank', 'banks');
+  const base = rows.filter(row => row.currency === BASE_CURRENCY);
+  bankListEl('stat-currency').textContent = BASE_CURRENCY;
+  bankListEl('stat-balance').textContent = formatAmount(base.reduce((sum, row) => sum + (Number(row.openingBalance) || 0), 0));
+  const others = rows.length - base.length;
+  bankListEl('stat-note').hidden = others === 0;
+  bankListEl('stat-note').textContent = others ? `${others} ${plural(others, 'account', 'accounts')} in other currencies not added` : '';
+  const currencies = new Set(rows.map(row => row.currency)).size;
+  bankListEl('stat-currencies').textContent = String(currencies);
+  bankListEl('stat-currencies-noun').textContent = plural(currencies, 'currency', 'currencies');
+}
+
+const bankList = createMasterList({
+  key: 'bank', route: 'masters/bank', newRoute: '#/masters/bank/new', noun: 'Bank', nouns: 'Banks',
+  api: 'api/banks.php', lookups: ['bank'], formPage: 'bank', edit: id => bankForm.edit(id),
+  columns: [codeColumn('bank code'),
+    nameColumn('Bank', 'bank', 'bank name'),
+    { key: 'branch', label: 'Branch', group: 'Bank Details', headers: ['branch name'] },
+    { key: 'accountNumber', label: 'Account Number', type: 'mono', group: 'Account Details', headers: ['account no', 'a/c no', 'ac no', 'account', 'bank account'] },
+    detail({ key: 'accountHolder', label: 'Account Holder Name', group: 'Account Details', headers: ['account holder', 'holder', 'account name', 'beneficiary'] }),
+    { key: 'ifscCode', label: 'IFSC Code', type: 'mono', group: 'Bank Codes', headers: ['ifsc'], read: value => value.toUpperCase() },
+    { key: 'currency', label: 'Currency', type: 'pill', group: 'Account Details', headers: ['ccy', 'curr'], read: readChoice('currency', BANK_CURRENCY_CODES) },
+    { key: 'openingBalance', label: 'Opening Balance', type: 'qty', group: 'Account Details', headers: ['opening', 'balance'], read: readAmount('opening balance') },
+    detail({ key: 'iban', label: 'IBAN', type: 'mono', group: 'Bank Codes', headers: ['iban no', 'iban number'], read: value => value.toUpperCase() }),
+    detail({ key: 'swiftCode', label: 'SWIFT / BIC', type: 'mono', group: 'Bank Codes', headers: ['swift', 'bic', 'swift code', 'bic code'], read: value => value.toUpperCase() })],
+  fromApi: record => ({ ...record }),
+  toPayload: row => ({
+    bankName: row.name, branch: row.branch, accountNumber: row.accountNumber, accountHolder: row.accountHolder, currency: row.currency,
+    openingBalance: row.openingBalance, ifscCode: row.ifscCode, iban: row.iban, swiftCode: row.swiftCode,
+  }),
+  matchRow: (rows, row) => (row.accountNumber ? rows.find(existing => squash(existing.accountNumber) === squash(row.accountNumber)) : undefined),
+  sample: { name: 'BANK MUSCAT', branch: 'Ruwi', accountNumber: '0412 0000 1234', accountHolder: 'BlueSun International LLC', currency: 'OMR',
+    openingBalance: '18400.500', iban: 'OM81 0270 0412 0000 1234 567', swiftCode: 'BMUSOMRX' },
+  onReset: list => {
+    list.$('currency').value = '';
+    list.extra = null;
+    list.extraKey = '';
+    list.extraCount = 0;
+  },
+  afterRender: list => { syncBankCurrencyFilter(list); renderBankStats(list); },
+});
+bankListEl('currency').addEventListener('change', () => {
+  const currency = bankListEl('currency').value;
+  bankList.extra = currency ? row => row.currency === currency : null;
+  bankList.extraKey = currency;
+  bankList.extraCount = currency ? 1 : 0;
+  bankList.render();
+});
+
+const MASTER_LISTS = [supplierList, customerList, itemList, uomList, brandList, categoryList, stockPointList, accountNameList, accountGroupList, bankList];
 
 // Edit Supplier / Edit Customer: Under is set for the record and locked (a supplier cannot become a customer).
 function preparePartyEdit(under) {
@@ -15433,7 +15891,7 @@ for (const [route, under] of [['masters/supplier/new', 'creditors'], ['masters/c
   };
 }
 
-const MASTER_FORMS = [uomForm, brandForm, categoryForm, warehouseForm, partyForm];
+const MASTER_FORMS = [uomForm, brandForm, categoryForm, warehouseForm, partyForm, accountForm, agroupForm, bankForm];
 
 /* =====================================================================
    Hash router: #/home (dashboard), the form pages in FORM_PAGES and the
