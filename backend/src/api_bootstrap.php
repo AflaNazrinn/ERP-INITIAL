@@ -199,8 +199,8 @@ const MASTER_UNIQUE = [
 /*
  * The saved record (other than $exceptId) with this name, as [id, code]; null when there is none. By code only for a
  * record without a name (documents: their number). A code alone is not the same record: an import's codes come from
- * another program (ITM-2026-0144 there is another item here) and are never saved, so a row with another record's code
- * and its own name is a new record, not a duplicate to leave out.
+ * another program (ITM-2026-0144 there may be another item here), so a row with another record's code and its own name
+ * is a new record, not a duplicate to leave out: it is saved under the next code (a free code is kept: bulk_kept_code()).
  */
 function find_existing(string $endpoint, string $code, string $name, int $exceptId = 0): ?array
 {
@@ -291,7 +291,9 @@ function serve_bulk_save(callable $save): array
         }
         try {
             refuse_duplicate_name($endpoint, $data, $id);
-            import_document_code($id === null ? bulk_kept_code($endpoint, $entry['keepCode'] ?? null) : null);
+            $kept = $id === null ? bulk_kept_code($endpoint, $entry['keepCode'] ?? null) : null;
+            import_document_code($kept);
+            import_code_table($kept === null ? null : MASTER_UNIQUE[$endpoint][0]);
             $results[] = ['ok' => true, 'record' => $save($data, $id)];
         } catch (ValidationError $e) {
             $results[] = ['ok' => false, 'error' => $e->getMessage(), 'fields' => $e->fields];
@@ -309,25 +311,38 @@ function serve_bulk_save(callable $save): array
             }];
         } finally {
             import_document_code(null);
+            import_code_table(null);
         }
     }
     return $results;
 }
 
 /*
- * The number a document import asks to keep (keepCode: the sheet's Document No), when it is a document number: letters
- * or signs and digits, no spaces, at most 20 characters ("QUO-946182", "SO-20254", "PO/24/117"). A bare "1" or a
- * label ("Order 1") only groups the sheet's rows: the document gets the next number. Documents only (no name column).
+ * The code an import asks to keep (keepCode) for a new record, so it is saved under the sheet's own code and not the
+ * next one of the series: a master's Code ("ITM 1234", "CUS-0042"), or a document's Document No when that is a
+ * document number ("QUO-946182", "SO-20254", "PO/24/117"). A Document No of digits only ("1", "12": the sheet's
+ * Sl No) only groups the sheet's rows: the document gets the next number. Spaces inside are kept, runs of them made
+ * one. Not for employees (their form takes the code itself) or users (the username is the code).
+ * ValidationError when the code is too long for its column or another record already has it.
  */
 function bulk_kept_code(string $endpoint, mixed $code): ?string
 {
-    [$table, , $nameColumn] = MASTER_UNIQUE[$endpoint] ?? [null, null, null];
-    if ($table === null || $nameColumn !== null || in_array($endpoint, ['employees', 'users'], true) || !is_string($code)) {
+    [$table, $codeColumn, $nameColumn] = MASTER_UNIQUE[$endpoint] ?? [null, null, null];
+    if ($table === null || in_array($endpoint, ['employees', 'users'], true) || !is_string($code)) {
         return null;
     }
-    $code = trim($code);
-    return mb_strlen($code) <= 20 && preg_match('~^[A-Za-z0-9][A-Za-z0-9/._#-]*$~', $code) && preg_match('~\d~', $code) && preg_match('~\D~', $code)
-        ? $code : null;
+    $code = trim((string) preg_replace('/\s+/u', ' ', $code));
+    if ($code === '' || preg_match('/[\x00-\x1F\x7F]/', $code) || ($nameColumn === null && !preg_match('~\D~', $code))) {
+        return null;
+    }
+    $max = $table === 'items' ? 30 : 20;
+    if (mb_strlen($code) > $max) {
+        throw new ValidationError(['code' => "Code \"$code\" is longer than $max characters."]);
+    }
+    if (query("SELECT 1 FROM `$table` WHERE `$codeColumn` = ? LIMIT 1", [$code])->fetchColumn()) {
+        throw new ValidationError(['code' => "Code \"$code\" is already used by another record."]);
+    }
+    return $code;
 }
 
 /* What to fix when $e comes from missing settings, a database that cannot be reached, or a schema that is not up to date; null otherwise. */

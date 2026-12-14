@@ -344,7 +344,12 @@
           <label class="fp-label" for="item-subcategory">Subcategory</label>
           <div class="fp-input-wrap fp-lookup-wrap"><input id="item-subcategory" class="fp-input fp-lookup" type="text" data-lookup="subcategory" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select subcategory..." data-lookup-parent="item-category"><input id="item-subcategory-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div>
         </div>
-        <div class="fp-field fp-span-12">
+        <div class="fp-field fp-span-4">
+          <label class="fp-label" for="item-barcode">Barcode</label>
+          <input id="item-barcode" name="barcode" class="fp-input fp-mono" type="text" maxlength="64" autocomplete="off" spellcheck="false"
+                 placeholder="Scan or enter barcode (EAN / UPC)...">
+        </div>
+        <div class="fp-field fp-span-8">
           <label class="fp-label" for="item-comments">Comments</label>
           <input id="item-comments" name="comments" class="fp-input" type="text" autocomplete="off" placeholder="Enter operational comments, technical remarks, or batch notes...">
         </div>
@@ -8461,11 +8466,11 @@
       </legend>
       <div class="si-options">
         <label class="si-option">
-          <input type="radio" name="master-import-mode" value="skip" class="sf-radio" checked>
+          <input type="radio" name="master-import-mode" value="skip" class="sf-radio" autocomplete="off" checked>
           <span><strong>Skip Duplicates <em class="si-rec">(Recommended)</em></strong><span id="master-import-skip-note">Keep existing records if the code or name already exists.</span></span>
         </label>
         <label class="si-option">
-          <input type="radio" name="master-import-mode" value="overwrite" class="sf-radio">
+          <input type="radio" name="master-import-mode" value="overwrite" class="sf-radio" autocomplete="off">
           <span><strong>Update / Overwrite</strong><span>Overwrite matching records with new details from the spreadsheet.</span></span>
         </label>
       </div>

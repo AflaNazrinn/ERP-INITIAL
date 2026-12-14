@@ -277,16 +277,22 @@ function row_exists(string $table, int $id): bool
 }
 
 /*
- * The next code in a series: PREFIX-YYYY-0001 (or PREFIX-0001 without the year).
+ * The next code in a series: PREFIX-YYYY-0001 (or PREFIX-0001 without the year), or the code an import keeps for
+ * this record (the sheet's own, "ITM 1234": see import_document_code()).
  * Call inside the insert's transaction; the row lock keeps two saves from taking one number,
- * and the unique key on the column is the final guard.
+ * and the unique key on the column is the final guard. Only the series' own numbers count (the stem, then digits): a
+ * kept code such as ITM-2026-A7 does not break it.
  */
 function next_code(string $table, string $column, string $prefix, bool $withYear = true): string
 {
+    if (($kept = take_import_code($table)) !== null) {
+        return $kept;
+    }
     $stem = $withYear ? sprintf('%s-%d-', $prefix, (int) date('Y')) : "$prefix-";
     $last = query(
-        "SELECT `$column` FROM `$table` WHERE `$column` LIKE ? ORDER BY `$column` DESC LIMIT 1 FOR UPDATE",
-        [$stem . '%']
+        "SELECT `$column` FROM `$table` WHERE `$column` LIKE ? AND SUBSTRING(`$column`, ?) REGEXP '^[0-9]+$'
+         ORDER BY CAST(SUBSTRING(`$column`, ?) AS UNSIGNED) DESC LIMIT 1 FOR UPDATE",
+        [addcslashes($stem, '%_\\') . '%', strlen($stem) + 1, strlen($stem) + 1]
     )->fetchColumn();
     $number = $last === false ? 1 : ((int) substr((string) $last, strlen($stem))) + 1;
     return $stem . str_pad((string) $number, 4, '0', STR_PAD_LEFT);

@@ -30,10 +30,11 @@ if (!function_exists('record_creator')) {
 }
 
 /*
- * The number an import keeps for the document it is creating: the sheet's Document No when it is another program's
- * document number ("QUO-946182", "SO-20254"), so the document keeps it, and importing the same sheet again finds it
- * as a duplicate. Set by serve_bulk_save() around that one record's save (import_document_code('QUO-946182') … null)
- * and taken once by pb_write_header() in place of the next code. Called with no argument: the number, or null.
+ * The code an import keeps for the record it is creating: the sheet's Code for a master ("ITM 1234"), or its Document
+ * No for a document when that is a document number ("QUO-946182", "SO-20254"), so the record keeps it, and importing
+ * the same sheet again finds it as a duplicate. Set by serve_bulk_save() around that one record's save
+ * (import_document_code('QUO-946182') … null, with import_code_table() naming the record's table) and taken once by
+ * take_import_code() in place of the next code. Called with no argument: the code, or null.
  */
 if (!function_exists('import_document_code')) {
     function import_document_code(string|null|false $set = false): ?string
@@ -42,6 +43,33 @@ if (!function_exists('import_document_code')) {
         if ($set !== false) {
             $code = $set;
         }
+        return $code;
+    }
+}
+
+/* The table the kept code is for (see import_document_code()): a brand or category the save of an item adds on the way
+   gets its own next code, never the item's. */
+if (!function_exists('import_code_table')) {
+    function import_code_table(string|null|false $set = false): ?string
+    {
+        static $table = null;
+        if ($set !== false) {
+            $table = $set;
+        }
+        return $table;
+    }
+}
+
+/* The code an import keeps for a new row of $table, taken once (null: give it the next code of its series). */
+if (!function_exists('take_import_code')) {
+    function take_import_code(string $table): ?string
+    {
+        $code = import_document_code();
+        $for = import_code_table();
+        if ($code === null || ($for !== null && $for !== $table)) {
+            return null;
+        }
+        import_document_code(null);              // this record's only: never a second one its save makes
         return $code;
     }
 }

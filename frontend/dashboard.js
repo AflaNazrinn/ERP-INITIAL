@@ -3402,6 +3402,7 @@ async function editItem(id) {
   if (itemEditing?.id !== id) return;          // another page was opened meanwhile
   showRecordCode(itemEl('code'), item.code);
   itemEl('name').value = item.name;
+  itemEl('barcode').value = item.barcode || '';
   fillLookup(itemEl('uom'), item.uomId && { id: item.uomId, name: item.unit });
   fillLookup(itemEl('category'), item.categoryId && { id: item.categoryId, name: item.category });
   fillLookup(itemEl('subcategory'), item.subCategoryId && { id: item.subCategoryId, name: item.subCategory });
@@ -3444,6 +3445,7 @@ function readItemForm() {
 
   const payload = {
     itemName: text('name'),
+    barcode: text('barcode'),
     uomId: id('uom-id'),
     categoryId: id('category-id'),
     subCategoryId: id('subcategory-id'),
@@ -3475,7 +3477,7 @@ function readItemForm() {
 }
 
 const ITEM_FIELD_NODES = {
-  itemName: 'name', uomId: 'uom', categoryId: 'category', subCategoryId: 'subcategory',
+  itemName: 'name', barcode: 'barcode', uomId: 'uom', categoryId: 'category', subCategoryId: 'subcategory',
   warehouseId: 'rack', rackId: 'rack', status: 'status', comments: 'comments', supplierUrl: 'supplier-url',
 };
 let itemSaving = false;
@@ -12736,7 +12738,8 @@ async function readSpreadsheet(file) {
 
 const masterImport = { list: null, rows: [], entries: [], filter: 'all', columns: [], opener: null, busy: false };
 const miEl = suffix => byId(`master-import-${suffix}`);
-const miMode = () => byId('master-import').querySelector('input[name="master-import-mode"]:checked').value;
+// Skip unless Update / Overwrite is ticked: Firefox may bring the choices back unticked after a reload.
+const miMode = () => byId('master-import').querySelector('input[name="master-import-mode"]:checked')?.value || 'skip';
 // A sheet row that is already a record: by name (the code only for a row without one), or the list's own rule
 // (documents: by number). A code alone is not the same record: the import never saves a sheet's code (each record
 // gets its own), and another program's codes (ITM-2026-0144, CUS-2026-0001) are this one's under other names, so a
@@ -13057,8 +13060,11 @@ function matchColumnsByContent(columns, sheetColumns, headers, body, required) {
     let best = null;
     for (let at = 0; at < width; at++) {
       if (sheetColumns[at]) continue;
+      // Never an amount column ("Grand Total": "0.000 OMR"), whatever its text looks like.
+      if (/\b(total|amount|value|price|cost|balance|qty|quantity|vat|tax)\b/i.test(headers[at] || '')) continue;
       const cells = values(at);
-      const text = share(cells, value => /[a-z]{2}/i.test(value) && !Object.values(looksLike).some(test => test(value)));
+      const text = share(cells, value => /[a-z]{2}/i.test(value) && !/^-?[\d,]*\.?\d+\s*[A-Z]{3}$|^[A-Z]{3}\s*-?[\d,]*\.?\d+$/.test(value)
+        && !Object.values(looksLike).some(test => test(value)));
       const unique = cells.length ? new Set(cells.map(squash)).size / cells.length : 0;
       const score = text * unique;
       if (cells.length && text >= 0.8 && (!best || score > best.score)) best = { at, score };
@@ -13503,7 +13509,8 @@ function flattenVoucherReport(list, sheet) {
     voucher: head.findIndex(cell => VOUCHER_HEADING.test(cell)), particulars: find(/^particulars?$/), date: find(/^(date|voucher date|doc(ument)? date)$/),
     qty: find(/^(qty|quantity)$/), value: find(/^(value|amount|subtotal|value \/ subtotal|net amount|taxable value)$/),
     vat: find(/^(vat|vat amount|tax|tax amount)$/), gross: find(/^(gross total|grand total|total|gross amount|invoice amount)$/),
-    discount: find(/^(discount|discount amount|disc|disc amount)$/), charge: find(/^(delivery charge|shipping|freight|delivery charges)$/),
+    discount: find(/^(discount|discount amount|disc|disc amount)$/), charge: find(/^(delivery charge|shipping|freight|delivery charges|transportation charge)$/),
+    buying: find(/^(total buying cost|buying cost|total cost)$/), duty: find(/^(custom duty|customs duty)$/),
   };
   if (at.particulars < 0 || at.qty < 0) return null;
   const isDocument = cells => Boolean(cells[at.voucher]);
@@ -13511,12 +13518,12 @@ function flattenVoucherReport(list, sheet) {
   const body = rows.slice(headAt + 1);
   if (!body.some(isDocument) || !body.some(isItem)) return null;
   // The document's own cells carried to each of its items: everything but the item columns and the totals.
-  const totals = new Set([at.particulars, at.qty, at.value, at.vat, at.gross, at.discount, at.charge]);
+  const totals = new Set([at.particulars, at.qty, at.value, at.vat, at.gross, at.discount, at.charge, at.buying]);
   const carried = head.map((_, index) => index).filter(index => !totals.has(index) && index !== at.voucher);
   const number = text => { const n = Number(String(text || '').replace(/,/g, '').match(/-?\d*\.?\d+/)?.[0]); return Number.isFinite(n) ? n : 0; };
   const round = (n, places) => String(Math.round(n * 10 ** places) / 10 ** places);
   const out = [['Document No', ...carried.map(index => rows[headAt][index]), party, 'Discount Amount', 'Delivery Charge',
-    'Item Code', 'Item Name', 'Quantity', 'Unit', 'Price', 'VAT Rate']];
+    'Item Code', 'Item Name', 'Quantity', 'Unit', 'Price', 'VAT Rate', ...(at.buying >= 0 ? ['Buying Cost'] : [])]];
   let documentRow = null, items = [];
   const flush = () => {
     if (!documentRow) return;
@@ -13532,7 +13539,15 @@ function flattenVoucherReport(list, sheet) {
     const withVat = vat > 0 && Math.abs(sum - subtotal * (1 + vatRate / 100)) < Math.abs(sum - subtotal);
     const document = [documentRow[at.voucher], ...carried.map(index => documentRow[index]), documentRow[at.particulars],
       at.discount >= 0 ? documentRow[at.discount] : '', at.charge >= 0 ? documentRow[at.charge] : ''];
-    if (!items.length) out.push([...document, '', '', '', '', '', '']);
+    // Buying cost (a sales order register): the document's Total Buying Cost is in the base currency, landing and its own
+    // duty and transport included; an item's is its line's total in its supplier's currency (240.000 AED). Each line's
+    // unit buying cost is its share of the document's items' cost, so the order's Total Buying Cost comes out as the file's.
+    const lineBuying = items.reduce((total, cells) => total + number(cells[at.buying]), 0);
+    const itemsBuying = at.buying >= 0 ? number(documentRow[at.buying]) - (at.duty >= 0 ? number(documentRow[at.duty]) : 0)
+      - (at.charge >= 0 ? number(documentRow[at.charge]) : 0) : 0;
+    const scale = lineBuying > 0 && itemsBuying > 0 ? itemsBuying / lineBuying : 1;
+    const buyingOf = (cells, qty) => (at.buying < 0 ? [] : [qty > 0 && number(cells[at.buying]) > 0 ? round(number(cells[at.buying]) * scale / qty, 6) : '']);
+    if (!items.length) out.push([...document, '', '', '', '', '', '', ...(at.buying >= 0 ? [''] : [])]);
     for (const cells of items) {
       // "ITM-056760 - JUBILEE CLIP 25-35MM": the item code, then its name.
       const text = cells[at.particulars];
@@ -13540,7 +13555,7 @@ function flattenVoucherReport(list, sheet) {
       const [qty, unit] = [number(cells[at.qty]), String(cells[at.qty]).replace(/^[\s\d.,-]+/, '').trim()];
       const amount = number(cells[at.value]);
       const price = qty > 0 ? amount / qty / (withVat ? 1 + vatRate / 100 : 1) : amount;
-      out.push([...document, coded ? coded[1] : '', coded ? coded[2] : text, qty ? round(qty, 3) : '', unit, round(price, 3), String(vatRate)]);
+      out.push([...document, coded ? coded[1] : '', coded ? coded[2] : text, qty ? round(qty, 3) : '', unit, round(price, 3), String(vatRate), ...buyingOf(cells, qty)]);
     }
   };
   for (const cells of body) {
@@ -13548,6 +13563,7 @@ function flattenVoucherReport(list, sheet) {
     else if (isItem(cells) && documentRow) items.push(cells);
   }
   flush();
+  out.voucherHeading = rows[headAt][at.voucher];   // "Voucher No." / "Quotation No": tells whose register it is
   return out;
 }
 
@@ -13557,7 +13573,8 @@ function flattenVoucherReport(list, sheet) {
 // Documents read one item line per sheet row; config.groupRows() then joins the lines into documents.
 // Every row keeps its tidied values (sheetRaw) for the preview; a row that cannot be read becomes an error.
 function masterRowsFromSheet(list, sheet) {
-  if (list.config.groupRows) sheet = flattenVoucherReport(list, sheet) || sheet;
+  let voucherHeading = '';
+  if (list.config.groupRows) { const flat = flattenVoucherReport(list, sheet); if (flat) { sheet = flat; voucherHeading = flat.voucherHeading || ''; } }
   const { noun } = list.config;
   const columns = list.config.importColumns || list.config.columns;
   // A cell exported as HTML ("<span style=…>8” SS BLIND FLANGE</span>", "JUBILEE CLIP&nbsp;38-54MM") is read as its text.
@@ -13603,7 +13620,8 @@ function masterRowsFromSheet(list, sheet) {
     headerAt = data ? -1 : at;
   }
   const headers = headerAt >= 0 ? lines[headerAt].cells : [];
-  const elsewhere = sheetBelongsElsewhere(list, headers);
+  const elsewhere = sheetBelongsElsewhere(list, voucherHeading ? [...headers, voucherHeading] : headers)
+    || (voucherHeading && registerBelongsElsewhere(list, lines.slice(headerAt + 1).map(row => row.cells[0])));
   if (elsewhere) {
     const wrong = new Error(`This sheet looks like ${elsewhere.list.config.noun} data (${elsewhere.hits.slice(0, 4).join(', ')}), not ${noun} data. `
       + `Open ${elsewhere.list.config.noun} ${elsewhere.list.config.groupRows ? 'list' : 'Master'} and import it there.`);
@@ -13638,6 +13656,13 @@ function masterRowsFromSheet(list, sheet) {
     }
   }
   if (!sheetColumns.some(column => column?.key === required)) {
+    // A document list's file with no item column: a register of the documents only (number, date, supplier, total).
+    if (list.config.groupRows && required === 'itemName') {
+      const wrong = new Error(`This file has no item lines (no "Item Name" column). A ${noun} is imported with its items, one item per row; `
+        + `a list of ${list.config.nouns} with only their totals cannot make one. Download Template shows the columns.`);
+      wrong.title = `No items in this ${noun} file`;
+      throw wrong;
+    }
     throw new Error(`No "${requiredLabel}" column was found. Download the template to see the expected columns.`);
   }
   // Lists with contact or address fields (suppliers, customers, stock points): mixed text is taken apart into them.
@@ -13752,6 +13777,22 @@ function masterRowsFromSheet(list, sheet) {
    1 for one containing a word it knows, and 3 more when the heading names the list's own record
    ("Customer Code", "Client Name"; words two lists share, like "company", do not count). Another list
    scoring clearly higher means the file is for that list (customers chosen on the Item page). */
+/* A register's document numbers name its kind when its headings do not ("Voucher No."): QUO-946182 is a quotation's
+   number (sales_book.php's stems). Most numbers with another list's stem, and few with this list's: that list's file. */
+const DOCUMENT_STEMS = { qt: 'QUO-', so: 'SO-', dn: 'DN-', ti: 'INV-', pi: 'PI-', pos: 'POS-', souq: 'SOUQ-' };
+function registerBelongsElsewhere(list, numbers) {
+  const stemOf = no => Object.entries(DOCUMENT_STEMS).filter(([, stem]) => String(no || '').toUpperCase().startsWith(stem))
+    .sort((a, b) => b[1].length - a[1].length)[0]?.[0];
+  const kinds = [...new Set(numbers.filter(Boolean))].map(stemOf);
+  const counts = new Map();
+  kinds.filter(Boolean).forEach(kind => counts.set(kind, (counts.get(kind) || 0) + 1));
+  const [key, count] = [...counts].filter(([kind]) => kind !== list.config.key).sort((a, b) => b[1] - a[1])[0] || [];
+  const other = key && allLists().find(each => each.config.key === key && each.config.groupRows);
+  if (!other || count < kinds.length / 2 || (counts.get(list.config.key) || 0) * 4 > count) return null;
+  const sample = numbers.find(no => stemOf(no) === key);
+  return { list: other, score: count, hits: [`document numbers such as ${sample}`] };
+}
+
 function sheetBelongsElsewhere(list, headers) {
   if (!headers.some(Boolean)) return null;
   const nounsOf = other => {
@@ -13764,22 +13805,37 @@ function sheetBelongsElsewhere(list, headers) {
   const score = other => {
     const match = other === list ? ownMatch : headerMatcher(other.config.importColumns || other.config.columns, other.config.noun);
     const nouns = nounsOf(other).filter(word => counts.get(word) === 1);
-    let total = 0;
+    let total = 0, named = false;
     const hits = [];
     for (const header of headers) {
       if (!header) continue;
       const [, quality] = match(header);
       let points = quality === 3 ? 2 : quality === 2 ? 1 : 0;
       // The record's own noun; not for a heading this list also knows exactly ("Item Name" on a purchase sheet).
-      if (nouns.some(word => normalHeader(header).includes(word)) && (other === list || ownMatch(header)[1] < 3)) points += 3;
+      if (nouns.some(word => normalHeader(header).includes(word)) && (other === list || ownMatch(header)[1] < 3)) { points += 3; named = true; }
       if (points) { total += points; hits.push(header); }
     }
-    return { list: other, score: total, hits };
+    return { list: other, score: total, hits, named };
   };
   const ours = score(list);
-  const best = allLists().filter(other => other !== list).map(score).sort((a, b) => b.score - a.score)[0];
+  // Two documents of one kind (a Quotation and a Sales Order: customer, items, prices, terms) share nearly all their
+  // headings, and one knowing a heading more (Payment Terms) says nothing: a sheet is the other's only when a heading
+  // names it ("Quotation No", "Quotation Date").
+  const sibling = other => Boolean(list.config.groupRows && other.list.config.groupRows) && !other.named;
+  const best = allLists().filter(other => other !== list).map(score).filter(other => !sibling(other)).sort((a, b) => b.score - a.score)[0];
   return best && best.score >= 4 && best.score >= ours.score + 3 ? best : null;
 }
+
+// A row whose name matches a saved record imported from ANOTHER row of the same sheet (another code there): two items
+// of one name with their own codes and barcodes. Only one record per name is kept, so the row is left out, and never
+// updates that record (Update / Overwrite) with its own code's barcode, price or stock.
+function sheetCodeDiffers(row, existing, rows) {
+  return Boolean(row.code && existing?.code && !sameText(row.code, existing.code)
+    && rows.some(other => other !== row && sameText(other.code, existing.code)));
+}
+const importDuplicateDetails = (list, entry) => (entry.otherCode
+  ? `Same name as ${entry.existing.code} (another row of this file, code ${entry.existing.code}): left out, not updated`
+  : `${list.config.noun} already exists${entry.existing.code ? ` (${entry.existing.code})` : ''}`);
 
 // One preview entry per record (a document: its lines joined) and per unreadable row, in sheet order.
 // A duplicate already exists in the list, or repeats an earlier row of the same file; neither is added.
@@ -13800,16 +13856,18 @@ function masterImportEntries(list, { rows, errors }) {
     const line = lines[0].sheetLine;
     const existing = findMasterRow(list.rows, row);
     const taken = existing ? null : codeTakenBy(list.rows, row, list);
+    row.codeTaken = Boolean(taken);          // then saved under the next code of the series, not the sheet's
     if (taken) {
-      const note = `code ${row.code} is ${taken.name} here: added with its own code`;
+      const note = `code ${row.code} is ${taken.name} here: added with the next code`;
       row.sheetNote = row.sheetNote ? `${row.sheetNote} · ${note}` : note;
     }
     const earlier = existing ? null : seen.find(entry => findMasterRow([entry.row], row, list));
     if (!existing && !earlier) seen.push({ row, line });
+    const otherCode = !list.config.groupRows && sheetCodeDiffers(row, existing, rows);
     entries.push({
-      row, raw, line, existing,
+      row, raw, line, existing, otherCode,
       status: existing || earlier ? 'duplicate' : 'new',
-      details: existing ? `${list.config.noun} already exists${existing.code ? ` (${existing.code})` : ''}`
+      details: existing ? importDuplicateDetails(list, { existing, otherCode })
         : earlier ? `Repeats row ${earlier.line} of this file` : `Ready to import${row.sheetNote ? ` · ${row.sheetNote}` : ''}`,
     });
   }
@@ -13831,14 +13889,18 @@ function renderMasterImportPreview(file, sheet, entries) {
   byId('master-import').classList.add('has-preview');
   miEl('file-name').textContent = file.name;
   miEl('file-summary').textContent = `${formatFileSize(file.size)} · ${entries.length} row${entries.length === 1 ? '' : 's'} found`;
-  // How the sheet's columns were read: "User Detail → Email, Mobile", "Nation → Country"; then what was left out.
-  const shown = sheet.mapping.filter(entry => entry.how === 'content' || normalHeader(entry.header) !== normalHeader(entry.labels[0]));
-  miEl('mapping').replaceChildren(...shown.map(entry => {
-    const chip = el('li', `si-map${entry.how === 'content' ? ' si-map-content' : ''}`);
-    chip.append(el('span', '', entry.header), el('b', '', '→'), el('span', '', entry.labels.join(', ')));
-    chip.title = entry.how === 'content' ? 'Matched by what the column holds' : 'Matched by the column heading';
-    return chip;
-  }), ...(sheet.ignored.length ? [el('li', 'si-map si-map-ignored', `Not imported: ${sheet.ignored.join(', ')}`)] : []));
+  // Every field the sheet fills, as the sheet's column goes into it: "Barcode", "User Detail → Email, Mobile",
+  // "Nation → Country" (a column under the field's own name shows the name once); then what was left out.
+  miEl('mapping').replaceChildren(
+    ...(sheet.mapping.length ? [el('li', 'si-map-label', 'Imported:')] : []),
+    ...[...sheet.mapping].sort((x, y) => x.at - y.at).map(entry => {
+      const chip = el('li', `si-map${entry.how === 'content' ? ' si-map-content' : ''}`);
+      if (entry.how !== 'content' && normalHeader(entry.header) === normalHeader(entry.labels.join(' '))) chip.append(el('span', '', entry.labels[0]));
+      else chip.append(el('span', 'si-map-from', entry.header), el('b', '', '→'), el('span', '', entry.labels.join(', ')));
+      chip.title = entry.how === 'content' ? 'Matched by what the column holds' : 'Matched by the column heading';
+      return chip;
+    }),
+    ...(sheet.ignored.length ? [el('li', 'si-map si-map-ignored', `Not imported: ${sheet.ignored.join(', ')}`)] : []));
   renderImportTotals();
   miEl('head').replaceChildren(el('th', 'si-col-row', 'Row'), el('th', '', 'Status'), el('th', '', 'Details'),
     ...masterImport.columns.map(column => el('th', '', column.label)));
@@ -13863,15 +13925,17 @@ function recheckImportDuplicates() {
   const { list, entries } = masterImport;
   if (!list || !entries.length) return;
   const seen = [];
+  const rows = entries.map(entry => entry.row).filter(Boolean);
   for (const entry of entries) {
     if (!entry.row || entry.status === 'error') continue;
     const existing = findMasterRow(list.rows, entry.row);
     const earlier = existing ? null : seen.find(other => findMasterRow([other.row], entry.row, list));
     if (!existing && !earlier) seen.push(entry);
+    const otherCode = !list.config.groupRows && sheetCodeDiffers(entry.row, existing, rows);
     Object.assign(entry, {
-      existing,
+      existing, otherCode,
       status: existing || earlier ? 'duplicate' : 'new',
-      details: existing ? `${list.config.noun} already exists${existing.code ? ` (${existing.code})` : ''}`
+      details: existing ? importDuplicateDetails(list, { existing, otherCode })
         : earlier ? `Repeats row ${earlier.line} of this file` : `Ready to import${entry.row.sheetNote ? ` · ${entry.row.sheetNote}` : ''}`,
     });
   }
@@ -13903,7 +13967,7 @@ function updateMasterImportSummary() {
   const { entries = [], list } = masterImport;
   const overwrite = miMode() === 'overwrite';
   const fresh = entries.filter(entry => entry.status === 'new').length;
-  const updates = overwrite ? entries.filter(entry => entry.status === 'duplicate' && entry.existing && !entry.row?.summaryOnly).length : 0;
+  const updates = overwrite ? entries.filter(entry => entry.status === 'duplicate' && entry.existing && !entry.otherCode && !entry.row?.summaryOnly).length : 0;
   const skipped = entries.filter(entry => entry.status === 'duplicate').length - updates;
   const errors = entries.filter(entry => entry.status === 'error').length;
   const total = fresh + updates;
@@ -14025,8 +14089,8 @@ function openMasterImport(list) {
   miEl('title').textContent = `Import ${list.config.nouns}`;
   miEl('sub').textContent = `Add many ${list.many} at once from a spreadsheet`;
   miEl('icon').replaceChildren(list.$('page').querySelector('.fp-brand-icon svg').cloneNode(true));
-  clearMasterImportFile();
   byId('master-import').querySelector('input[value="skip"]').checked = true;
+  clearMasterImportFile();
   document.documentElement.classList.add('has-modal');
   byId('master-import').showModal();
   miEl('drop').focus();
@@ -14105,7 +14169,7 @@ async function runMasterImport() {
   // The newest list first: rows someone else saved a moment ago count as duplicates here, not as new.
   await list.load({ quiet: true });
   recheckImportDuplicates();
-  if (!masterImport.entries.some(entry => entry.status === 'new' || (overwrite && entry.status === 'duplicate' && entry.existing))) {
+  if (!masterImport.entries.some(entry => entry.status === 'new' || (overwrite && entry.status === 'duplicate' && entry.existing && !entry.otherCode))) {
     masterImport.busy = false;
     updateMasterImportSummary();
     showToast('Nothing new to import', 'Every row of this file is already saved.');
@@ -14122,15 +14186,18 @@ async function runMasterImport() {
   const added_ = [];
   const jobs = [];
   // New records carry what makes them a duplicate: the server checks it again against the saved rows,
-  // so two people importing the same file at once never add a record twice. A new document also asks to keep
-  // its Document No as its number when that is a document number ("QUO-946182"; not "1": see bulk_kept_code()).
+  // so two people importing the same file at once never add a record twice. A new record also asks to keep the
+  // sheet's own code in place of the next one: a master its Code ("ITM 1234"), a document its Document No when that
+  // is a document number ("QUO-946182"; not "1": see bulk_kept_code()).
+  const keepCode = row => (list.config.groupRows ? row.docNo : !row.codeTaken && row.code) || '';
   const newJob = async row => ({ row, id: null, data: await list.config.toPayload(row), dedupe: true,
-    match: { code: row.code || row.docNo || '', name: row.name || '' }, ...(list.config.groupRows && row.docNo ? { keepCode: row.docNo } : {}) });
+    match: { code: row.code || row.docNo || '', name: row.name || '' }, ...(keepCode(row) ? { keepCode: String(keepCode(row)) } : {}) });
   for (const entry of masterImport.entries) {
     if (entry.status === 'error') continue;
     const { row } = entry;
     const existing = findMasterRow(list.rows, row) || findMasterRow(added_, row);
     if (entry.status === 'duplicate' && !entry.existing) { skipped++; continue; }   // repeats a row of this file
+    if (entry.otherCode) { skipped++; continue; }                                   // another row's record: never updated
     if (row.summaryOnly) { skipped++; continue; }                                   // the list's own export: no lines
     if (existing && (!overwrite || !list.rows.includes(existing))) { skipped++; continue; }
     try {
@@ -15273,6 +15340,8 @@ function forgetImportCreated() {
 }
 const createImportUnit = async name => (await apiRequest('api/uoms.php', { method: 'POST', json: { unitName: name } })).id;
 const createImportCustomer = async name => (await apiRequest('api/customers.php', { method: 'POST', json: { customerName: name } })).id;
+const createImportWarehouse = async name => (await apiRequest('api/warehouses.php', { method: 'POST', json: { warehouseName: name } })).id;
+const createImportSupplier = async name => (await apiRequest('api/suppliers.php', { method: 'POST', json: { supplierName: name } })).id;
 const createImportBrand = async name => (await apiRequest('api/brands.php', { method: 'POST', json: { brandName: name } })).id;
 const createImportCategory = async name => (await apiRequest('api/categories.php', { method: 'POST', json: { categoryName: name } })).id;
 // A sub-category is saved on its category: the category's list with the new name added. Without a category
@@ -15567,6 +15636,9 @@ const itemList = createMasterList({
   // No Brand column: an item's brands are its sourcing rows.
   columns: [codeColumn('item code', 'sku', 'part no', 'part number'),
     nameColumn('Item', 'item', 'product', 'product name', 'item description'),
+    // The Item page's Barcode; an import reads it from a Barcode / EAN / UPC column.
+    detail({ key: 'barcode', label: 'Barcode', type: 'mono', group: 'Identification',
+      headers: ['barcode', 'bar code', 'barcode no', 'barcode number', 'item barcode', 'ean', 'ean code', 'ean13', 'ean 13', 'upc', 'upc code', 'gtin'] }),
     { key: 'category', label: 'Category', group: 'Classification', headers: ['item category', 'group', 'item group'] },
     { key: 'subCategory', label: 'Sub Category', group: 'Classification', headers: ['subcategory', 'sub group', 'subgroup'] },
     { key: 'unit', label: 'Unit', type: 'pill', group: 'Classification', headers: ['uom', 'unit name', 'unit of measure'] },
@@ -15584,7 +15656,7 @@ const itemList = createMasterList({
     // A unit, category or sub-category that does not exist yet is created (see importCreate).
     const categoryId = await importLookupId('category', row.category, undefined, createImportCategory);
     return {
-      itemName: row.name, status: row.status, categoryId,
+      itemName: row.name, barcode: row.barcode ?? '', status: row.status, categoryId,
       // No field takes the HSN Code: it is kept in the Comments.
       comments: [row.description, row.hsnCode && `HSN Code: ${row.hsnCode}`].filter(Boolean).join(', '),
       importBrandId: await importLookupId('brand', row.brand, undefined, createImportBrand),
@@ -15601,7 +15673,7 @@ const itemList = createMasterList({
   // An item export's other columns: nothing on the Item master takes them (Print Name repeats the name).
   ignoreHeaders: ['Print Name', 'Item Name (Secondary/Arabic)', 'Secondary Name', 'Arabic Name', 'Account Type', 'Buying Cost', 'Cost',
     'VAT %', 'VAT', 'Tax %', 'Margin %', 'Margin', 'MRP', 'Damage Qty', 'Damaged Qty', 'Min Stock Level', 'Max Stock Level', 'Reorder Level',
-    'Barcode', 'Manufacture Barcode', 'Other Code', 'Part No', 'Origin', 'Supplier Multi', 'Manufacture', 'Web Link', 'Price Group',
+    'Manufacture Barcode', 'Other Code', 'Part No', 'Origin', 'Supplier Multi', 'Manufacture', 'Web Link', 'Price Group',
     'Calculation Method', 'Warranty Period', 'Created At', 'Updated At'],
   beforeImport: async () => { itemImport.units = await loadLookup('uom'); itemImport.currency = BASE_CURRENCY; },
   sortImportRow: sortItemImportRow,
@@ -16088,6 +16160,8 @@ const pbNum = value => {
   return Number.isFinite(number) ? number : 0;
 };
 const pbMoney = number => (Number.isFinite(number) ? number : 0).toFixed(3);
+const pbCost = number => pbMoney(number).length >= (Number.isFinite(number) ? number : 0).toFixed(6).replace(/0+$/, '').length ? pbMoney(number)
+  : (Number.isFinite(number) ? number : 0).toFixed(6).replace(/0+$/, '');
 // Amounts as shown (not typed into a field): thousands separated, "1061720.000" → "1,061,720.000" (big INR / AED
 // figures stay readable). groupDigits does it to every amount (digits with decimals) in a text; pbNum reads them back.
 const groupDigits = text => String(text ?? '').replace(/(^|[^\w.,])(-?)(\d{4,})(\.\d+)(?![\w.])/g,
@@ -17428,7 +17502,8 @@ const purchaseLineRow = line => ({
   uomId: line.uomId ?? '', unit: line.unit, itemNameHtml: line.itemNameHtml || '',
   deliveryTerm: line.deliveryTerm ?? '',          // sales lines (a quotation's lines copied into a sales order …)
   // A sales order line's buying side (left as it is on lines that have none).
-  ...(line.buyingCost !== undefined ? { buyingCost: pbMoney(pbNum(line.buyingCost)) } : {}),
+  // 3 decimals, or up to 6 when it has them (an imported cost converted from AED), so the totals stay as saved.
+  ...(line.buyingCost !== undefined ? { buyingCost: pbCost(pbNum(line.buyingCost)) } : {}),
   ...(line.warehouseId !== undefined ? { warehouseId: line.warehouseId ?? '' } : {}),     // a delivery note line's Branch
   ...(line.supplierId !== undefined ? { supplierId: line.supplierId ?? '', supplierName: line.supplierName || '', supplierCurrency: line.supplierCurrency || '' } : {}),
 });
@@ -22217,6 +22292,13 @@ const readVatMode = value => {
 };
 
 const PB_IMPORT_GROUP = { key: 'docNo', label: 'Document No', headers: ['document', 'document number', 'doc no', 'group', 'sl no'] };
+// The document's own number headings too: "GRN Number", "GRN No", "PO ID", "Purchase Order No".
+const pbImportGroup = spec => {
+  const names = [...new Set([spec.noun, spec.short, ...(spec.noun.match(/\b\w/g)?.length > 1 ? [spec.noun.match(/\b\w/g).join('')] : [])]
+    .filter(Boolean).map(name => name.toLowerCase()))];
+  return { ...PB_IMPORT_GROUP, headers: [...PB_IMPORT_GROUP.headers, 'voucher no', 'voucher number',
+    ...names.flatMap(name => [`${name} number`, `${name} no`, `${name} id`, `${name} code`, `${name} #`])] };
+};
 const PB_IMPORT_ITEM = [
   { key: 'itemCode', label: 'Item Code', headers: ['code', 'sku', 'part no'] },
   { key: 'itemName', label: 'Item Name', headers: ['item', 'description', 'item description', 'product'] },
@@ -22367,7 +22449,7 @@ function purchaseList(spec) {
     ...spec.listHooks,  // the Return & Replacement and Supply lists: their own Filter and the Export under the list
     docFilter: PB_DOC_FILTERS[spec.key],
     columns: spec.columns, fromApi: spec.fromApi, sample: {},
-    importColumns: [PB_IMPORT_GROUP, ...spec.importColumns], importKey: 'itemName', importSamples: spec.importSamples,
+    importColumns: [pbImportGroup(spec), ...spec.importColumns], importKey: 'itemName', importSamples: spec.importSamples,
     importHint: spec.importHint || 'One item per row. Rows with the same Document No become one document; a blank Document No makes a document of one item. A Document No such as QUO-1234 is kept as the document\'s number.',
     // A Document No that is already a document's number (PR000018) is a duplicate; other rows add new documents.
     matchRow: (rows, group) => (group.docNo ? rows.find(existing => sameText(existing.code, group.docNo)) : undefined),
@@ -22488,7 +22570,7 @@ const poList = purchaseList({
     { docNo: '1', itemName: 'PTFE TAPE', quantity: '25', unit: 'Pieces', price: '0.350', vatRate: '5' },
   ],
   importHeader: async g => ({
-    poDate: g.poDate, supplierId: await importLookupId('supplier', g.supplier), status: g.status, quotationNumber: g.quotationNumber,
+    poDate: g.poDate, supplierId: await importLookupId('supplier', g.supplier, undefined, createImportSupplier), status: g.status, quotationNumber: g.quotationNumber,
     paymentMode: g.paymentMode, deliveryDate: g.deliveryDate, deliveryLocation: g.deliveryLocation, deliveryTerms: g.deliveryTerms, vatMode: g.vatMode || 'include',
     salesman: g.salesman || signedInName.toUpperCase(),
   }),
@@ -22512,7 +22594,7 @@ const grnList = purchaseList({
   importColumns: [{ key: 'grnDate', label: 'GRN Date', headers: ['date', 'receipt date'], read: readSheetDate('GRN date') },
     { key: 'supplier', label: 'Supplier', headers: ['supplier name', 'vendor'] },
     { key: 'warehouse', label: 'Stock Point', headers: ['stock point', 'warehouse', 'store'] },
-    { key: 'poNumber', label: 'PO Number', headers: ['po', 'po no', 'reference'] },
+    { key: 'poNumber', label: 'PO Number', headers: ['po', 'po no', 'po ref', 'po reference', 'purchase order', 'reference'] },
     { key: 'vatMode', label: 'VAT', headers: ['vat mode', 'costs'], read: readVatMode },
     ...PB_IMPORT_ITEM,
     { key: 'receivedQty', label: 'Received Qty', headers: ['received', 'quantity', 'qty'], read: readSheetNumber('Received qty') },
@@ -22531,7 +22613,7 @@ const grnList = purchaseList({
     const pos = g.poNumber ? await apiRequest('api/purchase-orders.php') : [];
     const po = pos.find(row => sameText(row.code, g.poNumber));
     return {
-      grnDate: g.grnDate, supplierId: await importLookupId('supplier', g.supplier), warehouseId: await importLookupId('warehouse', g.warehouse),
+      grnDate: g.grnDate, supplierId: await importLookupId('supplier', g.supplier, undefined, createImportSupplier), warehouseId: await importLookupId('warehouse', g.warehouse, undefined, createImportWarehouse),
       purchaseOrderId: po?.id ?? null, poNumber: g.poNumber, vatMode: g.vatMode || 'include',
     };
   },
@@ -22553,6 +22635,7 @@ function salesList(cfg) {
     { key: 'price', label: 'Price', headers: ['rate', 'unit price'], read: readSheetNumber('Price') },
     { key: 'vatRate', label: 'VAT %', headers: ['vat rate', 'vat percent'], read: readSheetNumber('VAT %', 2) },
     { key: 'discountPct', label: 'Disc %', headers: ['discount', 'discount %'], read: readSheetNumber('Disc %', 2) },
+    ...(cfg.importLineColumns || []),
     pbImportRemarks,
   ];
   return purchaseList({
@@ -22587,7 +22670,7 @@ function salesList(cfg) {
       { key: 'vatMode', label: 'VAT', headers: ['vat mode', 'prices'], read: readVatMode },
       // The document's own discount and delivery charge (amounts), apart from each line's Disc %.
       { key: 'discountAmount', label: 'Discount Amount', headers: ['discount value', 'disc amount'], read: readSheetNumber('Discount amount') },
-      { key: 'shipping', label: 'Delivery Charge', headers: ['delivery charges', 'shipping', 'freight', 'shipping charge'], read: readSheetNumber('Delivery charge') },
+      { key: 'shipping', label: 'Delivery Charge', headers: ['delivery charges', 'shipping', 'freight', 'shipping charge', 'transportation charge', 'transportation'], read: readSheetNumber('Delivery charge') },
       ...(cfg.importExtra || []), ...priced],
     importSamples: cfg.importSamples || [
       { docNo: '1', date: '2026-11-10', customer: 'GULF BUILDERS GROUP', salesman: 'ADMIN', vatMode: 'Exclude', itemName: 'GATE VALVE 2"', deliveryTerm: '2-3 DAYS', quantity: '10', unit: 'Pieces', price: '12.500', vatRate: '5' },
@@ -22602,7 +22685,7 @@ function salesList(cfg) {
       discountAmount: g.discountAmount || '0', shipping: g.shipping || '0', ...await cfg.importExtraHeader?.(g),
     })),
     importLine: cfg.importLine || (line => ({ deliveryTerm: line.deliveryTerm || '', quantity: line.quantity || '1', price: line.price || '0',
-      vatRate: line.vatRate || '5', discountPct: line.discountPct || '0' })),
+      vatRate: line.vatRate || '5', discountPct: line.discountPct || '0', ...cfg.importLineExtra?.(line) })),
   });
 }
 
@@ -22670,6 +22753,16 @@ const qtList = salesList({
 const soList = salesList({
   key: 'so', route: 'trade/sales-order', noun: 'Sales Order', nouns: 'Sales Orders', api: 'api/sales-orders.php', form: soForm, lookups: ['salesorder'],
   idLabel: 'SO ID', referenceLabel: 'Quotation Ref', reference: r => r.quotationCode, dateKey: 'orderDate', dateHeader: 'order date',
+  // Each line's buying cost (per unit, in the base currency, as the form's Buying Cost), and the order's own costs: the
+  // order's Total Buying Cost and Profit are worked out from them on save (sb_order_costs).
+  importLineColumns: [{ key: 'buyingCost', label: 'Buying Cost', headers: ['buying price', 'buying rate', 'cost price', 'unit cost', 'purchase price'], read: readSheetNumber('Buying cost', 6) }],
+  importLineExtra: line => ({ buyingCost: line.buyingCost || '0' }),
+  importExtra: [
+    { key: 'customDuty', label: 'Custom Duty', headers: ['customs duty', 'duty'], read: readSheetNumber('Custom duty') },
+    { key: 'purchaseCategory', label: 'Purchase Category', headers: ['category'] },
+    { key: 'advancePayment', label: 'Advance Payment', headers: ['advance', 'advance paid'], read: readSheetNumber('Advance payment') },
+  ],
+  importExtraHeader: g => ({ customDuty: g.customDuty || '0', purchaseCategory: g.purchaseCategory || '', advancePayment: g.advancePayment || '0' }),
   details: [detail({ key: 'documentTitle', label: 'Document Title', type: 'pill', group: 'Document' }),
     detail({ key: 'status', label: 'Status', type: 'pill', group: 'Document' }),
     detail({ key: 'customerPo', label: 'Customer PO No.', group: 'Document' }),
@@ -23708,7 +23801,7 @@ const peList = purchaseList({
     { docNo: '1', purchaseDate: '2026-11-19', supplier: 'GULF VALVES LLC', supplierInvoiceNo: 'INV-98234', itemName: 'GATE VALVE 2"', quantity: '10', unit: 'Pieces', price: '12.500' },
     { docNo: '1', itemName: 'PTFE TAPE', quantity: '25', unit: 'Pieces', price: '0.350' },
   ],
-  importHeader: async g => ({ purchaseDate: g.purchaseDate, supplierId: await importLookupId('supplier', g.supplier), supplierInvoiceNo: g.supplierInvoiceNo }),
+  importHeader: async g => ({ purchaseDate: g.purchaseDate, supplierId: await importLookupId('supplier', g.supplier, undefined, createImportSupplier), supplierInvoiceNo: g.supplierInvoiceNo }),
   importLine: line => ({ quantity: line.quantity || '1', price: line.price || '0', vatRate: '0', discountPct: '0' }),
 });
 
@@ -23818,7 +23911,7 @@ const prtList = purchaseList({
     { docNo: '1', returnDate: '2026-11-19', supplier: 'AL MAHA TRADING LLC', supplierInvoiceNo: 'INV-2026-118', returnReason: 'Damaged on Receipt', itemName: 'GATE VALVE 2"', quantity: '2', unit: 'Pieces', price: '12.500', vatRate: '5' },
     { docNo: '1', itemName: 'PTFE TAPE', quantity: '5', unit: 'Pieces', price: '0.350', vatRate: '5' },
   ],
-  importHeader: async g => ({ returnDate: g.returnDate, supplierId: await importLookupId('supplier', g.supplier), supplierInvoiceNo: g.supplierInvoiceNo,
+  importHeader: async g => ({ returnDate: g.returnDate, supplierId: await importLookupId('supplier', g.supplier, undefined, createImportSupplier), supplierInvoiceNo: g.supplierInvoiceNo,
     returnReason: g.returnReason || 'Other', createdBy: signedInName.toUpperCase() || 'ADMIN', vatMode: 'exclude' }),
   importLine: line => ({ quantity: line.quantity || '1', price: line.price || '0', vatRate: line.vatRate || '5', discountPct: '0' }),
 });
@@ -23862,7 +23955,7 @@ const prpList = purchaseList({
     { docNo: '1', replacementDate: '2026-11-20', supplier: 'AL MAHA TRADING LLC', supplierInvoiceNo: 'INV-2026-118', replacementReason: 'Damaged on Receipt', itemName: 'GATE VALVE 2"', quantity: '2', unit: 'Pieces', oldPrice: '12.500', price: '12.500', vatRate: '5' },
     { docNo: '1', itemName: 'PTFE TAPE', quantity: '5', unit: 'Pieces', oldPrice: '0.350', price: '0.400', vatRate: '5' },
   ],
-  importHeader: async g => ({ replacementDate: g.replacementDate, supplierId: await importLookupId('supplier', g.supplier), supplierInvoiceNo: g.supplierInvoiceNo,
+  importHeader: async g => ({ replacementDate: g.replacementDate, supplierId: await importLookupId('supplier', g.supplier, undefined, createImportSupplier), supplierInvoiceNo: g.supplierInvoiceNo,
     replacementReason: g.replacementReason || 'Other', createdBy: signedInName.toUpperCase() || 'ADMIN', vatMode: 'exclude' }),
   importLine: line => ({ quantity: line.quantity || '1', oldPrice: line.oldPrice || line.price || '0', price: line.price || line.oldPrice || '0',
     vatRate: line.vatRate || '5', discountPct: '0' }),

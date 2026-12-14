@@ -269,7 +269,7 @@ function pb_read_lines(Input $in, string $kind): array
             $line['warehouseId'] = $r->id('warehouseId', 'branch', 'warehouses');
         }
         if ($kind === 'salesorder') {                 // a sales order's buying side: the cost and (multi-supplier) the line's supplier
-            $line['buyingCost'] = $r->decimal('buyingCost', 'Buying cost', 14, 3) ?? '0';
+            $line['buyingCost'] = $r->decimal('buyingCost', 'Buying cost', 17, 6) ?? '0';   // 6 decimals: an import's converted cost
             $line['supplierId'] = $r->id('supplierId', 'supplier', 'suppliers');
             $line['supplierCurrency'] = $line['supplierId'] === null ? ''
                 : strtoupper((string) query('SELECT currency FROM suppliers WHERE id = ?', [$line['supplierId']])->fetchColumn());
@@ -654,9 +654,7 @@ function purchase_request_delete(int $id): void
 function pb_write_header(string $table, string $codeColumn, ?int $id, array $values, callable $nextCode): int
 {
     if ($id === null) {
-        $kept = import_document_code();
-        import_document_code(null);              // this document's only: never a second one its save makes
-        $values = [$codeColumn => $kept ?? $nextCode()] + $values;
+        $values = [$codeColumn => take_import_code($table) ?? $nextCode()] + $values;
         $names = implode(', ', array_map(static fn ($c) => "`$c`", array_keys($values)));
         query("INSERT INTO `$table` ($names) VALUES (" . implode(', ', array_fill(0, count($values), '?')) . ')', array_values($values));
         $id = (int) db()->lastInsertId();

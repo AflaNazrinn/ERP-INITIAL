@@ -31,6 +31,7 @@ function item_format(array $row): array
         'id'            => (int) $row['id'],
         'code'          => $row['item_code'],
         'name'          => $row['item_name'],
+        'barcode'       => $row['barcode'] ?? '',
         'unit'          => $row['uom_name'] ?? '',
         'uomId'         => $id($row['uom_id']),
         'categoryId'    => $id($row['category_id']),
@@ -107,8 +108,8 @@ function items_list(string $search = '', bool $all = false): array
     $sql = ITEM_SELECT . ($all ? ' WHERE 1 = 1' : " WHERE i.status <> 'OBSOLETE'");
     $params = [];
     if ($search !== '') {
-        $sql .= ' AND (i.item_code LIKE ? OR i.item_name LIKE ?)';
-        $params = [like($search), like($search)];
+        $sql .= ' AND (i.item_code LIKE ? OR i.item_name LIKE ? OR i.barcode LIKE ?)';
+        $params = [like($search), like($search), like($search)];
     }
     return array_map(static fn ($row) => item_format($row) + item_stock_fields((int) $row['id']), query($sql . ' ORDER BY i.id DESC', $params)->fetchAll());
 }
@@ -162,14 +163,14 @@ function item_input(array $item): array
         }
     }
     return [
-        'itemName' => $item['name'], 'uomId' => $item['uomId'], 'categoryId' => $item['categoryId'], 'subCategoryId' => $item['subCategoryId'],
+        'itemName' => $item['name'], 'barcode' => $item['barcode'], 'uomId' => $item['uomId'], 'categoryId' => $item['categoryId'], 'subCategoryId' => $item['subCategoryId'],
         'brandId' => $item['brandId'], 'comments' => $item['description'], 'warehouseId' => $item['warehouseId'], 'rackId' => $item['rackId'],
         'status' => $item['status'], 'imageLink' => $item['imagePath'], 'supplierUrl' => $item['webLink'], 'sourcing' => $sourcing,
     ];
 }
 
 /*
- * Payload: itemName, uomId, categoryId, subCategoryId, brandId, comments, warehouseId, rackId,
+ * Payload: itemName, barcode, uomId, categoryId, subCategoryId, brandId, comments, warehouseId, rackId,
  * status, imageLink, supplierUrl,
  * sourcing: [{ warehouseId (stock point), brandId, supplierId, cost, openingStock, sellingPrice, batchExpiry }, …].
  * The first sourcing row's cost and selling price become the item's buying rate and selling price,
@@ -213,6 +214,7 @@ function item_save(array $data, ?int $id = null): array
     }
     $in = new Input($data);
     $name = $in->name('itemName', 'Item designation', 200);
+    $barcode = trim((string) preg_replace('/\s+/u', ' ', $in->text('barcode', 'Barcode', 64)));
     $uomId = $in->id('uomId', 'unit of measure', 'uoms');
     $categoryId = $in->id('categoryId', 'category', 'categories');
     $subCategoryId = $in->id('subCategoryId', 'subcategory', 'sub_categories');
@@ -271,6 +273,7 @@ function item_save(array $data, ?int $id = null): array
     $first = $sourcing[0] ?? null;
     $row = [
         'item_name'       => $name,
+        'barcode'         => $barcode,
         'uom_id'          => $uomId,
         'category_id'     => $categoryId,
         'category'        => mb_substr(name_of('categories', 'category_name', $categoryId), 0, 100),
