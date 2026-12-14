@@ -7597,22 +7597,45 @@ function initEmployeeDropdowns() {
   const selects = [...byId('employee-form').querySelectorAll('select'), ...byId('employee-filter').querySelectorAll('select'),
     ...byId('user-form').querySelectorAll('select')]
     .filter(select => select.dataset.phoneCode === undefined);
-  for (const select of selects) {
-    // Whether this list was open when the click began (the page closes an open list on any mousedown first).
-    let wasOpen = false;
-    select.addEventListener('pointerdown', () => { wasOpen = selectMenu.select === select; });
-    select.addEventListener('mousedown', event => {
-      if (event.button !== 0 || select.disabled) return;
-      event.preventDefault();                          // not the browser's own picker
-      if (document.activeElement !== select) select.focus();
-      if (wasOpen || selectMenu.select === select) { wasOpen = false; closeSelectMenu(); return; }
-      if (openSelectMenu(select)) selectMenu.node.children[selectMenu.active]?.classList.add('is-current');
-    });
-    select.addEventListener('keydown', () => {
-      // Enter opens the same list (the form's own keys): tick the current choice there too.
-      setTimeout(() => { if (selectMenu.select === select) selectMenu.node.children[selectMenu.active]?.classList.add('is-current'); }, 0);
-    });
-  }
+  for (const select of selects) clickOpensSelectMenu(select);
+}
+
+// A click on the select opens the app's own list (the one Enter opens) instead of the browser's picker, so mouse and
+// keyboard show the same list; the current choice is ticked; a click on the field again closes it.
+function clickOpensSelectMenu(select) {
+  const markCurrent = () => {
+    const { node, options } = selectMenu;
+    node?.querySelector(`[data-index="${options.indexOf(select.selectedOptions[0])}"]`)?.classList.add('is-current');
+  };
+  // Whether this list was open when the click began (the page closes an open list on any mousedown first).
+  let wasOpen = false;
+  select.addEventListener('pointerdown', () => { wasOpen = selectMenu.select === select; });
+  select.addEventListener('mousedown', event => {
+    if (event.button !== 0 || select.disabled) return;
+    event.preventDefault();                          // not the browser's own picker
+    if (document.activeElement !== select) select.focus();
+    if (wasOpen || selectMenu.select === select) { wasOpen = false; closeSelectMenu(); return; }
+    if (openSelectMenu(select)) markCurrent();
+  });
+  select.addEventListener('keydown', () => {
+    // Enter opens the same list (the form's own keys): tick the current choice there too.
+    setTimeout(() => { if (selectMenu.select === select) markCurrent(); }, 0);
+  });
+}
+
+// A select whose list opens as soon as it is reached by keyboard (Tab, Shift+Tab, Enter from the field before), not
+// only on Enter. A click opens it through clickOpensSelectMenu; coming back to the window does not reopen it.
+function focusOpensSelectMenu(select) {
+  let byPointer = false;
+  select.addEventListener('pointerdown', () => { byPointer = true; });
+  select.addEventListener('focus', () => {
+    const pointer = byPointer;
+    byPointer = false;
+    if (pointer || !document.hasFocus()) return;
+    setTimeout(() => {
+      if (document.activeElement === select && selectMenu.select !== select && hasDropdownChoices(select)) openSelectMenu(select);
+    }, 0);
+  });
 }
 
 // Esc on the Employee form: back to the Employees list. Opened from the list, that is a step back (the list keeps its
@@ -10948,6 +10971,8 @@ const accountForm = createFormPage({
   },
   init() {
     accountEl('group').addEventListener('change', showAccountType);
+    clickOpensSelectMenu(accountEl('group'));   // the mouse opens the same list as Enter, with its type headings
+    focusOpensSelectMenu(accountEl('group'));   // and reaching it by keyboard opens it straight away
   },
 });
 
