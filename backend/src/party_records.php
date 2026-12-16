@@ -31,6 +31,12 @@ function party_has_cr_no(string $table): bool
     return $has[$table] ??= (bool) query("SHOW COLUMNS FROM `$table` LIKE 'cr_no'")->fetch();
 }
 
+/* A C.R No is shown and saved without its bars: "12/23/444" is 1223444 (crNumber() in dashboard.js does the same). */
+function party_cr_no(string $number): string
+{
+    return trim(preg_replace('~\s*[/\\\\|]\s*~', '', $number));
+}
+
 /*
  * $row ready to save: as it is, or without the C.R No column a database does not have yet. The number is then a
  * "C.R No: 1234567" line at the start of the comments ($notes: the column's name), where the migration finds it and

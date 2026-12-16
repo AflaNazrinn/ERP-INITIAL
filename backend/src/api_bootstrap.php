@@ -159,7 +159,7 @@ const BULK_MAX_RECORDS = 200;
 /*
  * No duplicate records: endpoint → [table, code column, name column, payload name key, noun].
  * Every create, and every update that changes the name, is refused when another saved record has the
- * same name (ignoring case and spaces): from a form, an import or a quick create alike. Writes to one
+ * same name (ignoring case; spaces count, "LOCK 1" is not "LOCK1"): from a form, an import or a quick create alike. Writes to one
  * endpoint run one at a time (lock_writes), so when two people save the same name at the same moment,
  * the first is saved and the second gets "already exists". Imports send "dedupe": true with
  * { "match": { code, name } }: a match there is a skip (duplicate: true), not an error.
@@ -199,6 +199,12 @@ const MASTER_UNIQUE = [
     'users'              => ['users', 'username', null, null, 'user'],
 ];
 
+/* A name as compared for duplicates: the spaces around it dropped and a run of them made one, as nameKey() in dashboard.js. */
+function name_spacing(string $name): string
+{
+    return trim((string) preg_replace('/\s+/u', ' ', $name));
+}
+
 /*
  * The saved record (other than $exceptId) with this name, as [id, code]; null when there is none. By code only for a
  * record without a name (documents: their number). A code alone is not the same record: an import's codes come from
@@ -211,12 +217,13 @@ function find_existing(string $endpoint, string $code, string $name, int $except
     if ($table === null) {
         return null;
     }
-    $name = preg_replace('/\s+/u', '', $name);
+    $typed = trim($name);
+    $name = name_spacing($name);
     $where = [];
     $params = [];
     if ($nameColumn !== null && $name !== '') {
-        $where[] = "REPLACE(`$nameColumn`, ' ', '') = ?";
-        $params[] = $name;
+        $where[] = "`$nameColumn` IN (?, ?)";     // as typed too: a form may have saved a run of spaces
+        array_push($params, $name, $typed);
     } elseif (trim($code) !== '') {
         $where[] = "`$codeColumn` = ?";
         $params[] = trim($code);
@@ -238,7 +245,7 @@ function refuse_duplicate_name(string $endpoint, array $data, ?int $id): void
     }
     if ($id !== null) {
         $saved = query("SELECT `$nameColumn` FROM `$table` WHERE id = ?", [$id])->fetchColumn();
-        if ($saved !== false && strcasecmp(preg_replace('/\s+/u', '', (string) $saved), preg_replace('/\s+/u', '', $data[$key])) === 0) {
+        if ($saved !== false && strcasecmp(name_spacing((string) $saved), name_spacing($data[$key])) === 0) {
             return;                              // the name is not changing (older look-alikes stay editable)
         }
     }

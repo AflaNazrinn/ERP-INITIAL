@@ -10754,6 +10754,8 @@ const partyForm = createFormPage({
       if (country) partyEl('cus-currency').value = country.currency;
       syncPartyPhoneCodes('debtors');
     });
+    // A C.R No typed or pasted with bars loses them on leaving the field.
+    for (const id of ['sup-cr', 'cus-cr']) partyEl(id).addEventListener('change', () => { partyEl(id).value = crNumber(partyEl(id).value); });
     partyEl('form').addEventListener('click', event => {
       const tab = event.target.closest('[data-tab]');
       if (tab) showPartyTab(tab.dataset.tab);
@@ -11369,7 +11371,7 @@ function createMasterList(config) {
     if (!pager.contains(target) || event.shiftKey || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return false;
     event.preventDefault();
     if (key === 'ArrowUp') { const rows = [...$('body').rows]; if (rows.length) focusRow(rows.at(-1)); else $('search').focus(); return true; }
-    if (key === 'ArrowDown') { list.$('page').querySelector('.rrf-export-btn')?.focus(); return true; }   // down to the Export bar
+    if (key === 'ArrowDown') { list.$('page').querySelector('.rrf-export-btn:not([hidden]), .rrf-export-clear:not([hidden])')?.focus(); return true; }   // down to the Export bar
     const buttons = pagerButtons();
     const at = buttons.indexOf(target);
     buttons[Math.max(0, Math.min(buttons.length - 1, at + (key === 'ArrowRight' ? 1 : -1)))]?.focus();
@@ -12749,7 +12751,7 @@ async function readSpreadsheet(file) {
 /* ---------- Import popup (#master-import, shared by the list pages) ----------
    Reads the file as soon as it is chosen and shows what will happen; Start Import applies it.
    Spreadsheet headings match a column by its key, its label or one of its aliases (case, spaces
-   and punctuation ignored). A duplicate matches an existing record by code or by name (ignoring case).
+   and punctuation ignored). A duplicate matches an existing record by name (ignoring case: nameKey()).
    New rows are saved with POST (the server numbers them); Update / Overwrite sends PUT with only the
    cells the sheet fills in, so blank cells keep what the record already has. */
 
@@ -12757,19 +12759,23 @@ const masterImport = { list: null, rows: [], entries: [], filter: 'all', columns
 const miEl = suffix => byId(`master-import-${suffix}`);
 // Skip unless Update / Overwrite is ticked: Firefox may bring the choices back unticked after a reload.
 const miMode = () => byId('master-import').querySelector('input[name="master-import-mode"]:checked')?.value || 'skip';
+// A name as compared for duplicates: capitals and accents do not count, everything else does ("LOCK", "LOCK.", "LOCK1"
+// and "LOCK 1" are four names; only a run of spaces counts as one). The same rule as the server's find_existing(); not squash(),
+// which drops punctuation and every letter that is not Latin.
+const nameKey = text => String(text ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 // A sheet row that is already a record: by name (the code only for a row without one), or the list's own rule
 // (documents: by number). A code alone is not the same record: the import never saves a sheet's code (each record
 // gets its own), and another program's codes (ITM-2026-0144, CUS-2026-0001) are this one's under other names, so a
 // row whose code is another record's here is a new record, not a duplicate to leave out.
 const findMasterRow = (rows, row, list = masterImport.list) => {
   if (list?.config.matchRow) return list.config.matchRow(rows, row);
-  const name = squash(row.name);
-  if (name) return rows.find(existing => squash(existing.name) === name);
+  const name = nameKey(row.name);
+  if (name) return rows.find(existing => nameKey(existing.name) === name);
   return row.code ? rows.find(existing => sameText(existing.code, row.code)) : undefined;
 };
 // The saved record with this row's code under another name (see findMasterRow), for the preview's note.
-const codeTakenBy = (rows, row, list) => (!list.config.matchRow && row.code && squash(row.name)
-  ? rows.find(existing => sameText(existing.code, row.code) && squash(existing.name) !== squash(row.name)) : undefined);
+const codeTakenBy = (rows, row, list) => (!list.config.matchRow && row.code && nameKey(row.name)
+  ? rows.find(existing => sameText(existing.code, row.code) && nameKey(existing.name) !== nameKey(row.name)) : undefined);
 
 /* ---------- Import normaliser ----------
    Sheets come from other companies in their own layout. Before a row is checked, each sheet column is
@@ -12805,12 +12811,19 @@ const IMPORT_HEADERS = {
   remarks: ['notes', 'note', 'remark', 'remarks', 'comment', 'comments', 'memo'],
   comments: ['notes', 'note', 'remark', 'remarks', 'comment', 'comments', 'memo'],
   description: ['notes', 'note', 'remarks', 'comments', 'memo', 'details'],
-  // Not a bare "CR": in an accounts sheet that is the credit column (Dr / Cr).
-  crNo: ['cr no', 'c r no', 'cr number', 'cr num', 'cr reg no', 'commercial registration', 'commercial registration no', 'commercial registration number',
-    'commercial reg no', 'commercial register', 'company registration no'],
+  // Not a bare "CR": in an accounts sheet that is the credit column (Dr / Cr); masterRowsFromSheet reads it when there is no Dr.
+  crNo: ['cr no', 'cr nos', 'c r no', 'crn', 'cr number', 'cr num', 'cr reg no', 'cr registration', 'cr registration no', 'cr registration number', 'cr details',
+    'commercial registration', 'commercial registration no', 'commercial registration number', 'commercial reg no', 'commercial reg number', 'commercial register',
+    'commercial no', 'comm reg no', 'comm registration no', 'company registration no', 'company registration number', 'company reg no', 'company cr',
+    'business registration no', 'business registration number', 'registration no', 'registration number', 'reg no', 'reg number'],
   taxRegNo: ['vat', 'vat no', 'vat reg no', 'vat registration', 'vatin', 'tax id', 'tax no', 'tin', 'gst', 'gstin', 'trn'],
-  ownerDetails: ['owner', 'owner name', 'proprietor', 'director', 'owner details'],
-  contactPerson: ['contact person', 'contact name', 'attention', 'attn', 'person in charge'],
+  ownerDetails: ['owner', 'owner name', 'proprietor', 'proprietor name', 'director', 'owner details', 'owner person', 'owned by', 'name of owner'],
+  contactPerson: ['contact person', 'contact person name', 'contact persons', 'contact name', 'name of contact person', 'attention', 'attn', 'kind attn', 'person in charge',
+    'concerned person', 'authorized person', 'authorised person', 'key contact', 'key person', 'primary contact', 'primary contact name', 'poc'],
+  contactDesignation: ['designation', 'position', 'job title', 'contact designation', 'contact person designation', 'contact position', 'contact person position', 'contact title'],
+  contactMobile: ['contact person mobile', 'contact person mobile no', 'contact person mobile number', 'contact person no', 'contact person number', 'contact person phone',
+    'contact person phone no', 'contact person phone number', 'contact person contact no', 'contact person contact number', 'contact person tel', 'attn mobile', 'attn phone'],
+  contactEmail: ['contact person email', 'contact person email id', 'contact person e mail', 'contact person mail', 'contact person email address', 'attn email'],
   paymentTerms: ['payment terms', 'payment term', 'terms'],
   debitLimit: ['credit limit', 'limit', 'credit amount'],
   creditLimit: ['credit limit', 'limit', 'credit amount'],
@@ -12862,6 +12875,12 @@ function headerMatcher(columns, noun = '') {
     if (percent.has(withPercent(text))) return [percent.get(withPercent(text)), 3];
     for (const candidate of [full, normalHeader(String(text).replace(/\(.*?\)|\[.*?\]/g, ''))]) {
       if (exact.has(candidate)) return [exact.get(candidate), 3];
+    }
+    // "Supplier Currency", "Customer Country", "Vendor CR No": the record's own noun before one of these is not its name.
+    for (const word of [noun, ...nameWords].map(normalHeader).filter(Boolean)) {
+      const field = full.startsWith(word) && exact.get(full.slice(word.length));
+      if (field && ['currency', 'country', 'crNo'].includes(field.key)) return [field, 2];
+      if (field === undefined && full === `${word}cr` && exact.has('crno')) return [exact.get('crno'), 2];
     }
     const inside = words.find(word => word.length >= 4 && full.includes(word));
     if (inside) return [exact.get(inside), 2];
@@ -12931,7 +12950,7 @@ const CURRENCY_ALIASES = {
   $: 'USD', us$: 'USD', usdollar: 'USD', dollar: 'USD', dollars: 'USD', '€': 'EUR', euro: 'EUR', euros: 'EUR', '£': 'GBP', pound: 'GBP', pounds: 'GBP', sterling: 'GBP',
   '₹': 'INR', rs: 'INR', inr: 'INR', rupee: 'INR', rupees: 'INR', ro: 'OMR', rial: 'OMR', omanirial: 'OMR', omaniriyal: 'OMR', bz: 'OMR',
   dhs: 'AED', dh: 'AED', dirham: 'AED', dirhams: 'AED', sr: 'SAR', riyal: 'SAR', saudiriyal: 'SAR', qr: 'QAR', kd: 'KWD', bd: 'BHD',
-  '¥': 'JPY', yen: 'JPY', yuan: 'CNY', rmb: 'CNY', renminbi: 'CNY', '₩': 'KRW', won: 'KRW', lira: 'TRY', '₺': 'TRY', pkr: 'PKR',
+  '¥': 'JPY', yen: 'JPY', yuan: 'CNY', rmb: 'CNY', renminbi: 'CNY', chineseyuanrenminbi: 'CNY', unitedstatesdollar: 'USD', saudirial: 'SAR', qataririal: 'QAR', sterlingpound: 'GBP', poundsterling: 'GBP', greatbritishpound: 'GBP', '₩': 'KRW', won: 'KRW', lira: 'TRY', '₺': 'TRY', pkr: 'PKR',
 };
 function findCurrency(text) {
   const raw = String(text ?? '').trim();
@@ -12942,6 +12961,19 @@ function findCurrency(text) {
   if (code) return code;
   const country = findCountry(raw);
   return country ? country.currency : (/^[a-z]{3}$/i.test(raw) ? raw.toUpperCase() : '');
+}
+
+// The currency of a Currency cell, also written with more than its code or name: "AED - UAE Dirham", "Dirham (AED)",
+// "US Dollars", "Omani Rials". A cell naming two ("AED / USD") gives none: which one is not for the import to pick.
+function currencyIn(text) {
+  const known = code => PO_CURRENCIES.some(currency => currency.code === code);
+  const raw = String(text ?? '').trim();
+  const whole = [raw, raw.replace(/(?<=[a-z]{3})s\b/gi, '')].map(findCurrency).find(known);
+  if (whole) return whole;
+  const only = codes => { const found = [...new Set(codes.filter(known))]; return found.length === 1 ? found[0] : ''; };
+  const codes = raw.split(/[^A-Za-z]+/).map(word => word.toUpperCase()).filter(known);
+  if (codes.length) return only(codes);
+  return only(raw.split(/\s*[-–—()/|,:]\s*/).filter(Boolean).flatMap(part => [findCurrency(part), findCurrency(part.replace(/(?<=[a-z]{3})s\b/gi, ''))]));
 }
 
 // "OMR 1,250.500" → "1250.5", "1.250,50" → "1250.5", "30 days" → "30", "1.2E+05" → "120000"; null when not a number.
@@ -13098,7 +13130,7 @@ function matchColumnsByContent(columns, sheetColumns, headers, body, required) {
     for (const at of [countryAt - 1, countryAt + 1]) {
       if (at < 0 || at >= width || sheetColumns[at]) continue;
       const cells = values(at);
-      if (cells.length && share(cells, value => placeName(value) === value) >= 0.8) {
+      if (cells.length && share(cells, value => placeName(value) === value && !findCountry(value) && !PO_CURRENCIES.some(currency => currency.code === value.toUpperCase())) >= 0.8) {
         sheetColumns[at] = city;
         mapping.push({ at, header: headers[at] || `Column ${at + 1}`, labels: [city.label], how: 'content' });
         break;
@@ -13176,7 +13208,37 @@ function placeIn(text) {
    - a known town right after the company's legal ending: "… CO. LLC GHALA", "… LLCGHALA".
    Never at a branch that is part of the name ("TRADING - LIZUQUE SOUQ", "TRAD-AZAIBA SOUQ") or at a bare number
    ("CREDIT CUSTOMERS - COUNTER - 79448617" is a name). */
-const NAME_ADDRESS_LABEL = new RegExp(String.raw`C\.\s?[RN]\.?(?:\s*NO\.?)?\s*[:.\-]?\s*\d|CR\.?\s*NO\b|C[RN]\s*[:.\-]\s*\d|P\.?\s?O\.?\s*BOX`
+// A C.R No written with its label, however it is spelt: "C.R NO: 1522974", "CR NO 1522974", "CR# 12/23/444", "CRN 1522974",
+// "C.R. Number - 1522974", "Commercial Registration No. 1522974". A bare "CR" needs four digits or more ("CR 12" is not one).
+const CR_LABEL = String.raw`(?:(?<!MI)C[.\s/]*R[.\s]*(?:REG(?:ISTRATION|N)?[.\s]*)?(?:NUMBER|NUM|NOS?|#)|(?<![A-Za-z])COMM(?:ERCIAL)?[.\s]*REG(?:ISTRATION|ISTER|N)?[.\s]*(?:NUMBER|NUM|NO|#)?`
+  + String.raw`|(?<![A-Za-z])COMPANY\s*REG(?:ISTRATION|N)?[.\s]*(?:NUMBER|NUM|NO|#))(?![A-Za-z])`;
+const CR_BARE = String.raw`(?<![A-Za-z])(?:C\.?\s?R\.?|CRN|C\.?\s?N\.?(?=\s*[:.\-]))(?![A-Za-z])`;
+const CR_WRITTEN = String.raw`(?:${CR_LABEL}[\s:.;=#(\-–]*(?=\d)|${CR_BARE}[\s:.;=#(\-–]*(?=(?:[\s/\\|-]*\d){4}))`;
+// Takes the first one out of a text: { number, rest }, number '' when there is none.
+function takeCrNumber(text) {
+  let number = '';
+  const rest = String(text ?? '').replace(new RegExp(String.raw`${CR_WRITTEN}(\d+(?:\s*[/\\|]\s*\d+)*(?:-\d+)*)\)?`, 'i'), (match, value) => {
+    // Groups joined up to 10 digits ("12/23/444", "1/75056/9"); what follows is another number ("1234567/99123456").
+    const groups = value.match(/\D*\d+/g);
+    let kept = groups.shift(), digits = kept.length;
+    const short = digits < 5;
+    while (groups.length) {
+      const more = groups[0].replace(/\D/g, '').length;
+      if (digits + more > 10 || (groups[0].includes('-') && !short)) break;
+      kept += groups.shift();
+      digits += more;
+    }
+    // A phone number run onto it, its break lost in the export: "102361099706544" is 1023610 and 99706544.
+    let glued = '';
+    if (/^\d{13,}$/.test(kept)) { glued = kept.slice(-8); kept = kept.slice(0, -8); }
+    number = crNumber(kept);
+    // "11230444/1319663": a second C.R No, unless it is as long as a phone number.
+    const after = groups.map(group => group.replace(/\D/g, '')).map(digits => (/^[279]\d{7}$/.test(digits) || digits.length > 8 ? digits : `C.R NO: ${digits}`));
+    return `, ${[glued, ...after].filter(Boolean).join(', ')}, `;
+  });
+  return { number, rest };
+}
+const NAME_ADDRESS_LABEL = new RegExp(String.raw`${CR_WRITTEN}|C\.\s?[RN]\.?(?:\s*NO\.?)?\s*[:.\-]?\s*\d|CR\.?\s*NO\b|C[RN]\s*[:.\-]\s*\d|P\.?\s?O\.?\s*BOX`
   + String.raw`|\bP\.?\s?C\.?\s*[:.]\s*\d|\bP\.\s?CODE\b|\bPOSTAL\s*CODE|\bPIN\s*CODE|\b(?:MOB(?:ILE)?|TEL(?:EPHONE)?|PH(?:ONE)?|FAX|GSM)\s*[:.\-]\s*\+?\d`
   + String.raw`|\bE-?MAILS?\s*[:.\-]|\bEMAI\s*:|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\bVAT\s*(?:IN|NO|REG)|OM\s?1\d{9}`, 'i');
 const NAME_ADDRESS_PART = /^(?:\d+\s*(?:ST|ND|RD|TH)\b|FLOOR\b|BLOCK\b|BUILDING\b|BLDG\b|SHOP\s*NO|STREET\b|ST\.\s|WAY[\s-]*\d|ROAD\b|NEAR\b|NR\.|OPP\.?\b|IND\.?\s*AREA|INDUSTRIAL\s*AREA|\d+\s*\/\s*\d+|P\.?\s?O\.?\b)|\b(?:STREET|ROAD|HIGHWAY|FLOOR|BLDG)\b/i;
@@ -13223,9 +13285,10 @@ const ADDRESS_LABEL = String.raw`(?<![A-Za-z])(?:C\.?\s?[RN]\.?(?:\s*NO\.?)?|P\.
 // A line of Bank / Other Details an import wrote as a note, not bank details (see PARTY_NOTE_FIELDS).
 const PARTY_NOTE_LINE = /^(C\.R No|Contact person|VAT|Email( \(incomplete\))?|Details|Other numbers):/i;
 function splitAddressBlob(text) {
-  const out = { cr: '', poBox: '', postalCode: '', phones: [], emails: [], vat: '', address: '', websites: [], currency: '', contacts: [] };
-  let t = ` ${String(text ?? '')} `;
+  const out = { cr: '', poBox: '', postalCode: '', phones: [], emails: [], vat: '', address: '', websites: [], currency: '', contacts: [], moreCr: [], mobiles: [] };
+  let t = ` ${withoutTimes(text)} `;
   t = t.replace(/(?:https?:\/\/|www\.)[^\s,;]+/gi, match => { out.websites.push(match.toLowerCase()); return ', '; });
+  ({ number: out.cr, rest: t } = takeCrNumber(t));
   const phoneTail = digits => {            // a code glued to a phone number: "13099706544" → 130 + 99706544
     if (digits.length >= 13 || (digits.length >= 10 && digits.length <= 12)) { out.phones.push(digits.slice(-8)); return digits.slice(0, -8); }
     return digits;
@@ -13250,12 +13313,11 @@ function splitAddressBlob(text) {
   // Put back the breaks the export lost: before a label, between a long number and a word.
   t = t.replace(new RegExp(`(?=${ADDRESS_LABEL})`, 'gi'), ', ')
     .replace(/(\d{3,})(?=[A-Za-z]{2})/g, '$1, ').replace(/([A-Za-z]{2})(?=\d{5,})/g, '$1, ');
-  t = t.replace(/(?<![A-Za-z])C\.?\s?[RN]\.?(?:\s*NO\.?)?\s*[:.\-]\s*([\d/]+)/gi, (match, value) => {   // "CN: 1522974" too
-    out.cr ||= /^\d+$/.test(value) ? phoneTail(value) : value;
-    return ', ';
-  });
+  // A second one (kept in the comments), or one too short to be sure of.
+  t = t.replace(/(?<![A-Za-z])C\.?\s?[RN]\.?(?:\s*NO\.?)?\s*[:.\-]\s*([\d/]+)/gi, (match, value) => { if (out.cr) out.moreCr.push(crNumber(value)); else out.cr = crNumber(value); return ', '; });
   t = t.replace(/(?<![A-Za-z])(?:P\.?\s?O\.?\s*BOX(?:\s*NO\.?)?|P\.?\s?B\.?)\s*[:.\-]?\s*(\d+)/gi, (match, value) => { out.poBox ||= phoneTail(value); return ', '; });
   t = t.replace(/(?<![A-Za-z])(?:POSTAL\s*CODE|PIN\s*CODE|P\.?\s?CODE|P\.?\s?C\.?)\s*[:.\-]?\s*(\d+)/gi, (match, value) => { out.postalCode ||= phoneTail(value); return ', '; });
+  for (const [, number] of t.matchAll(/(?<![A-Za-z])(?:MOB(?:ILE)?|GSM|CELL|WHATSAPP)(?:\s*NO)?[\s:.\-]*((?:\+|00)?\d[\d\s\-()]{5,}\d)/gi)) out.mobiles.push(number);
   t = t.replace(/(?<![A-Za-z])(?:MOB(?:ILE)?|TEL(?:EPHONE)?|PH(?:ONE)?|FAX|GSM|E-?MAIL?)(?:\s*[:.\-]|\s+(?=[+\d]))/gi, ', ');   // "Tel +971 …" too
   t = t.replace(/(?:\+|00)?\d[\d\s\-()]{5,}\d/g, match => {
     if (!isPhoneToken(match)) return match;
@@ -13295,8 +13357,9 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
     const blob = splitAddressBlob(source);
     const notes = [];
     // The C.R No to its own field; one the row already has under another number stays in the notes.
-    if (blob.cr) { if (has('crNo') && !raw.crNo) raw.crNo = blob.cr; else if (squash(raw.crNo) !== squash(blob.cr)) notes.push(`C.R No: ${blob.cr}`); }
-    for (const name of blob.contacts) notes.push(`Contact person: ${name}`);
+    if (blob.cr) { if (has('crNo') && !raw.crNo) raw.crNo = blob.cr; else if (squash(raw.crNo) !== squash(blob.cr)) notes.push(`C.R No: ${crNumber(blob.cr)}`); }
+    for (const number of blob.moreCr) if (number !== crNumber(raw.crNo)) notes.push(`C.R No: ${number}`);
+    for (const name of blob.contacts) { if (has('contactPerson') && !raw.contactPerson) raw.contactPerson = name; else if (squash(raw.contactPerson) !== squash(name)) notes.push(`Contact person: ${name}`); }
     if (blob.currency && has('currency') && !raw.currency) raw.currency = blob.currency;
     for (const site of blob.websites) notes.push(`Website: ${site}`);
     for (const text of blob.broken) notes.push(`Email (incomplete): ${text.toLowerCase()}`);
@@ -13306,8 +13369,13 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
       const column = kinds('email').find(other => !raw[other.key]);
       if (column) raw[column.key] = email; else if (!kinds('email').some(other => raw[other.key] === email)) notes.push(`Email: ${email}`);
     }
-    for (const phone of blob.phones) {
-      const column = kinds('phone').find(other => !raw[other.key]);
+    // Mobile first: the numbers labelled so ("MOB: 24811309"), then the others; landlines last, and to the Telephone if it is free.
+    const landline = phone => isLandline(phone) && !blob.mobiles.some(mobile => samePhone(mobile, phone));
+    const rank = phone => (blob.mobiles.some(mobile => samePhone(mobile, phone)) ? 0 : landline(phone) ? 2 : 1);
+    for (const phone of [...blob.phones].sort((a, b) => rank(a) - rank(b))) {
+      if (kinds('phone').some(other => samePhone(raw[other.key], phone))) continue;      // the row's Mobile / Telephone again
+      const free = kinds('phone').filter(other => !raw[other.key]);
+      const column = (landline(phone) && free.find(other => other.key === 'telephone')) || free[0];
       if (column) { raw[column.key] = phone; extraPhones.add(column.key); } else notes.push(phone);
     }
     // What is left is the address: the P.O Box first, without the country written in it (it has its own field).
@@ -13341,7 +13409,10 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
   // Country: a country name or code written in its column, the address or a contact cell.
   let country = null;
   if (raw.country) {
-    const found = countryIn(raw.country);
+    // "Oman (Muscat)"; a town in the Country column ("Dubai") is its country, and the City.
+    const town = PLACE_CITIES.get(squash(raw.country));
+    const found = countryIn(raw.country) || countryIn(raw.country.replace(/[()[\]]/g, ' - '))
+      || (town && findCountry(town.country) ? { country: findCountry(town.country), city: town.city } : null);
     if (found) {
       country = found.country;
       raw.country = country.name;
@@ -13370,7 +13441,7 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
   }
   // Phone numbers tidied, never given a calling code the row does not show: "+968-92221356" → "+968 92221356";
   // "92221356" stays as written unless the row names its country.
-  for (const column of kinds('phone')) {
+  for (const column of [...kinds('phone'), ...columns.filter(other => other.field === 'mobile')]) {
     const value = raw[column.key];
     if (value) raw[column.key] = /^\s*(\+|00)/.test(value) || country ? normalPhone(value, country) : value.replace(/[^\d]/g, '');
   }
@@ -13394,6 +13465,36 @@ const CONTACT_EMAIL = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
 const CONTACT_PHONE = /(?:\+|00)?\(?\d[\d\s\-().]{5,}\d/g;
 const CONTACT_HEADER = /contact|detail|info|user|person|phone|mobile|mob|tel|cell|whatsapp|number|reach|communication/;
 const CONTACT_LABELS = /\b(e-?mail(?:\s*id)?|mail|phone|mobile|mob|tel|telephone|cell|whatsapp|contact|no)\b\.?\s*[:\-]?/gi;
+// A date with its time ("2026-11-17 10:20:33") taken out of a text before phone numbers are looked for in it: its
+// digits up to the ":" ("2026-11-17 10") read as one.
+const DATE_TIME = /(?<!\d)(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})[\sT,]+\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*[AP]M\b)?(?:Z\b|[+-]\d{2}:?\d{2}(?!\d))?/gi;
+const withoutTimes = text => String(text ?? '').replace(DATE_TIME, ', ');
+// A column of dates no field takes (Created At, Updated On, Last Login Date), by its heading or by what it holds: it
+// is never searched for contact details or an address, and shows as Not imported.
+const DATE_HEADING = /^(date|timestamp)|(date|datetime|timestamp)$|(created|updated|modified|added|entered|edited|deleted|registered|synced|login|seen)(at|on|time)$/;
+const isDateColumn = (header, cells) => DATE_HEADING.test(normalHeader(header ?? ''))
+  || share(cells, value => looksLike.date(value) || /^\d{5}\.\d+$/.test(value)) >= 0.6;
+// One number written two ways ("+968-92221356", "92221356", "04-3240904", "+971 4 3240904").
+const samePhone = (a, b) => {
+  const [x, y] = [a, b].map(text => String(text ?? '').replace(/\D/g, '').replace(/^0+/, '')).sort((one, two) => one.length - two.length);
+  return x.length >= 7 && y.endsWith(x) && y.length - x.length <= 3;
+};
+// Excel takes a number written "+968-24490777" for a sum and keeps 968 - 24490777 = -24489809 in a sheet saved from it. A
+// phone cell holding a minus number is that sum: the number is worked back from the calling code of the row's country
+// (its Country or City cell), else Oman's, then the others'. Any other text is returned as it is.
+function undoPhoneSum(text, places = []) {
+  const sum = /^-(\d{5,11})(?:\.0+)?$/.exec(String(text ?? '').replace(/[,\s]/g, ''));
+  if (!sum) return text;
+  const named = places.map(place => findCountry(place) || findCountry(PLACE_CITIES.get(squash(place))?.country)).filter(Boolean);
+  for (const country of [...named, ...COUNTRIES.filter(entry => !named.includes(entry))]) {
+    const number = String(Number(sum[1]) + Number(country.dial.slice(1)));
+    if (number.length < country.min || number.length > country.max || (country.code === 'OM' && !/^[279]/.test(number))) continue;
+    return `${country.dial} ${number}`;
+  }
+  return text;
+}
+// A landline, which is never a Mobile: Oman's 2x numbers, the UAE's 02 to 09 other than 05.
+const isLandline = phone => /^(\+?9682\d{7}|2\d{7}|(\+?9710?|0)[2-46-9]\d{7})$/.test(String(phone).replace(/[^\d+]/g, '').replace(/^00/, '+'));
 const isPhoneToken = token => {
   const digits = token.replace(/\D/g, '');
   return digits.length >= 7 && digits.length <= 15 && !/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(token.trim());   // not a date
@@ -13401,7 +13502,7 @@ const isPhoneToken = token => {
 // Takes the emails and phone numbers out of one cell; rest is what is left once labels and separators go.
 function takeContacts(text, { phones: wantPhones = true } = {}) {
   const emails = [], phones = [];
-  let rest = String(text).replace(CONTACT_EMAIL, match => { emails.push(match.toLowerCase()); return ' '; });
+  let rest = withoutTimes(text).replace(CONTACT_EMAIL, match => { emails.push(match.toLowerCase()); return ' '; });
   if (wantPhones) {
     rest = rest.replace(CONTACT_PHONE, match => {
       if (!isPhoneToken(match)) return match;
@@ -13412,6 +13513,15 @@ function takeContacts(text, { phones: wantPhones = true } = {}) {
   if (emails.length || phones.length) rest = rest.replace(CONTACT_LABELS, ' ');
   rest = rest.replace(/[,;|/\n]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s\-:()]+|[\s\-:(]+$/g, '').trim();
   return { emails, phones, rest };
+}
+
+// A cell under a heading no field takes that holds nothing to sort: no phone number, email, C.R No, label, place, country or
+// currency, and a heading that is not about contacts or an address.
+function plainValue(header, text) {
+  if (!normalHeader(header ?? '') || /contact|person|attn|attention|address|location|street|area|building|place|region|district|detail|info/.test(normalHeader(header))) return false;
+  const found = takeContacts(text);
+  return !found.phones.length && !found.emails.length && !takeCrNumber(text).number && !new RegExp(ADDRESS_LABEL, 'i').test(text) && !NAME_ADDRESS_LABEL.test(text)
+    && !/https?:|www\./i.test(text) && !placeIn(text) && !countryIn(text) && !findCurrency(text);
 }
 
 // raw: our column key → cell text; cells / sheetColumns / headers: the sheet row as read. Returns a note for
@@ -13436,9 +13546,13 @@ function sortContacts(columns, raw, cells, sheetColumns, headers, sources = new 
     const contactHeading = CONTACT_HEADER.test(normalHeader(headers[at] ?? '')) || contactAt.has(at);
     const own = column && readFrom[column.key] === at;             // this cell is the value of one of our columns
     if (column && !column.kind && (!contactHeading || !own)) continue;   // a known column that is not about contacts
+    // "CR Number", "VAT Number", "Bank Account Number": the word Number does not make what they hold a phone number.
+    if (own && (column.contact || ['crNo', 'taxRegNo', 'code', 'zipCode'].includes(column.key) || (column.key === 'accountDetails' && /bank|account|iban/.test(normalHeader(headers[at] ?? ''))))) continue;
     const found = takeContacts(text, { phones: Boolean(column?.kind) || contactHeading || text.includes('@') });
     if (!found.emails.length && !found.phones.length) continue;   // e.g. "john@gmail" stays, and the check names it
     emails.push(...found.emails);
+    // A number in the sheet's own Mobile or Telephone column stays in that field; only a second one in the cell moves on.
+    const kept = own && column.kind === 'phone' ? found.phones.shift() : '';
     phones.push(...found.phones);
     if (!column?.kind) { from.add(String(headers[at] ?? '').trim() || 'another column'); sources.add(at); }
     // What else the cell holds, with its separators kept ("Sohar, Oman"), for the country and city.
@@ -13447,7 +13561,7 @@ function sortContacts(columns, raw, cells, sheetColumns, headers, sources = new 
         .replace(CONTACT_PHONE, match => (isPhoneToken(match) ? ',' : match)).replace(CONTACT_LABELS, ' ');
       if (/[a-z]{2}/i.test(left)) rest.push(left);
     }
-    if (own) raw[column.key] = column.kind ? '' : found.rest;      // email / phone are refilled below; "Ali 9123 4567" keeps "Ali"
+    if (own) raw[column.key] = kept || (column.kind ? '' : found.rest);      // email / phone are refilled below; "Ali 9123 4567" keeps "Ali"
   }
   const fill = (targets, values) => {
     for (const column of targets) {
@@ -13457,7 +13571,7 @@ function sortContacts(columns, raw, cells, sheetColumns, headers, sources = new 
     }
   };
   fill(emailColumns, [...new Set(emails)]);
-  fill(phoneColumns, [...new Set(phones)]);
+  fill(phoneColumns, [...new Set(phones)].filter(phone => !phoneColumns.some(column => samePhone(raw[column.key], phone))));
   return from.size ? `contacts read from ${[...from].join(', ')}` : '';
 }
 
@@ -13650,6 +13764,25 @@ function masterRowsFromSheet(list, sheet) {
   // Headings first. Of several columns for one field the best match is kept (exact over "contains" over a
   // typo); email and phone keep them all, since a second phone column is the Telephone.
   const matches = Array.from({ length: width }, (_, at) => matchHeader(headers[at] ?? ''));
+  // A column headed just "CR", with no Dr / Debit column beside it: the C.R No.
+  const crColumn = columns.find(column => column.key === 'crNo');
+  if (crColumn && !matches.some(([column]) => column === crColumn) && !headers.some(header => /^(dr|debit)/.test(normalHeader(header ?? '')))) {
+    const at = headers.findIndex(header => normalHeader(header ?? '') === 'cr');
+    if (at >= 0) matches[at] = [crColumn, 3];
+  }
+  // "Contact Person 1", "Contact Person 2", "Contact Person 3 Mobile": each number is a contact of its own (PARTY_CONTACT_COLUMNS);
+  // without a number, the next free one.
+  if (columns.some(column => column.contact === 2)) {
+    const used = new Set();
+    const numbered = at => Number((/\d+/.exec(headers[at] ?? '') || [])[0]) || 0;
+    const places = matches.map(([column], at) => ({ column, at })).filter(({ column }) => column?.contact === 1);
+    for (const { column, at } of [...places.filter(({ at: index }) => numbered(index)), ...places.filter(({ at: index }) => !numbered(index))]) {
+      const free = columns.filter(other => other.field === column.field && !used.has(other));
+      const chosen = free.find(other => other.contact === numbered(at)) || free[0];
+      if (chosen) used.add(chosen);
+      matches[at] = [chosen, chosen ? 3 : 0];
+    }
+  }
   const sheetColumns = matches.map(([column, quality], at) => {
     if (!column || column.kind) return column;
     const better = matches.some(([other, q], index) => other === column && (q > quality || (q === quality && index < at)));
@@ -13684,10 +13817,14 @@ function masterRowsFromSheet(list, sheet) {
   }
   // Lists with contact or address fields (suppliers, customers, stock points): mixed text is taken apart into them.
   const partyLike = columns.some(column => column.kind === 'phone' || column.kind === 'email' || column.key === 'address');
+  const dateAt = new Set();
+  for (let at = 0; at < width; at++) {
+    if (!sheetColumns[at] && isDateColumn(headers[at], body.map(row => row.cells[at]).filter(Boolean))) dateAt.add(at);
+  }
   // Columns no heading explains that mostly hold emails / phone numbers ("Ahmed 9123 4567, ahmed@x.com").
   const contactAt = new Set();
   for (let at = 0; at < width; at++) {
-    if (sheetColumns[at]) continue;
+    if (sheetColumns[at] || dateAt.has(at)) continue;
     const cells = body.map(row => row.cells[at]).filter(Boolean);
     const email = new RegExp(CONTACT_EMAIL.source, 'i');
     if (share(cells, value => email.test(value) || (value.match(CONTACT_PHONE) || []).some(isPhoneToken)) >= 0.6) contactAt.add(at);
@@ -13700,13 +13837,26 @@ function masterRowsFromSheet(list, sheet) {
   // sorted into fields: they show as Not imported.
   const leftOut = new Set((list.config.ignoreHeaders || []).map(normalHeader));
   for (let at = 0; at < width; at++) {
-    if (!sheetColumns[at] && !leftOut.has(normalHeader(headers[at] ?? '')) && (partyLike || !contactAt.has(at)) && body.some(row => row.cells[at])) looseAt.push(at);
+    if (!sheetColumns[at] && !dateAt.has(at) && !leftOut.has(normalHeader(headers[at] ?? '')) && (partyLike || !contactAt.has(at)) && body.some(row => row.cells[at])) looseAt.push(at);
   }
   if (partyLike) contactAt.clear();
   const looseSet = new Set(looseAt);
   const rows = [], errors = [], sources = new Set();
-  for (const { cells, line } of body) {
+  for (const { cells: written, line } of body) {
     const raw = {}, rest = [];
+    const cells = [...written];
+    if (partyLike) sheetColumns.forEach((column, at) => {
+      if (column?.kind === 'phone' || column?.field === 'mobile') cells[at] = undoPhoneSum(cells[at], sheetColumns.map((other, index) => (['country', 'city'].includes(other?.key) ? cells[index] : '')));
+    });
+    // A C.R No written with its label in another column (Remarks, VAT No, Bank Details, Contact): to its own field. The
+    // name, address and unexplained columns are taken apart further down.
+    if (crColumn && !sheetColumns.some((column, at) => column === crColumn && cells[at])) {
+      for (let at = 0; at < cells.length && !raw.crNo; at++) {
+        if (!cells[at] || !sheetColumns[at] || [required, 'organizationName', 'address'].includes(sheetColumns[at].key)) continue;
+        const { number, rest: left } = takeCrNumber(cells[at]);
+        if (number) { raw.crNo = number; cells[at] = cleanCell(left.replace(/(\s*,)+\s*/g, ', ')); }
+      }
+    }
     sheetColumns.forEach((column, at) => {
       const value = cells[at] || '';
       if (!column || !value) return;
@@ -13738,9 +13888,37 @@ function masterRowsFromSheet(list, sheet) {
       if (detail) { raw[required] = first || ''; mixed.push(details); }
     }
     // Columns no heading explains (and not read as contact columns): their text is sorted too, nothing is dropped.
-    if (partyLike) for (const at of looseAt) if (cells[at] && /[a-z0-9]/i.test(cells[at])) mixed.push(cells[at]);
-    const note = sortContacts(columns, raw, cells, sheetColumns, headers, sources, contactAt, rest, partyLike ? looseSet : new Set());
+    // A plain value under a heading of its own ("Salesman: TOM", "Discount %: 5") is not an address: it goes to the comments
+    // with its heading, and a nought is left out.
+    const notesKey = partyLike && PARTY_NOTE_FIELDS.find(key => columns.some(column => column.key === key));
+    const headed = [];
+    if (partyLike) for (const at of looseAt) {
+      if (!cells[at] || !/[a-z0-9]/i.test(cells[at])) continue;
+      if (notesKey && plainValue(headers[at], cells[at])) { if (!/^[0.,\s%]+$/.test(cells[at])) headed.push(`${headers[at]}: ${cells[at]}`); } else mixed.push(cells[at]);
+    }
+    // A contact person's own cell: "Arun 99123456, arun@x.com" is the name, and that person's number and email.
+    for (const person of columns.filter(column => column.field === 'name')) {
+      const found = raw[person.key] && takeContacts(raw[person.key]);
+      if (!found || (!found.phones.length && !found.emails.length)) continue;
+      raw[person.key] = found.rest;
+      for (const [field, value] of [['mobile', found.phones[0]], ['email', found.emails[0]]]) {
+        const key = columns.find(column => column.field === field && column.contact === person.contact).key;
+        if (value && !raw[key]) raw[key] = value;
+      }
+    }
+    // A column headed "Contact", "Contact Details" or "Contact No": the person's name in it ("Ali 99123456") is the contact
+    // person, never the address, and is not lost beside the number.
+    if (columns.some(column => column.contact)) for (const at of [...looseAt, ...sheetColumns.keys()].filter(index => !sheetColumns[index] || sheetColumns[index].kind === 'phone')) {
+      if (!cells[at] || raw.contactPerson || !/contact|person|attn|attention/.test(normalHeader(headers[at] ?? ''))) continue;
+      const found = takeContacts(cells[at]);
+      if (!/^(?=.*[a-z]{3})[a-z][a-z .']{1,40}$/i.test(found.rest) || /^(nil|none|null|office|fax|same|not available|not given)$/i.test(found.rest) || found.rest.split(/\s+/).length > 4 || placeIn(found.rest) || findCountry(found.rest)) continue;
+      raw.contactPerson = found.rest;
+      const index = mixed.indexOf(cells[at]);
+      if (index >= 0) mixed.splice(index, 1, ...[...found.phones, ...found.emails]);
+    }
+    const note = sortContacts(columns, raw, cells, sheetColumns, headers, sources, contactAt, rest, new Set([...dateAt, ...(partyLike ? looseSet : [])]));
     tidyImportRow(columns, raw, rest, mixed);
+    if (headed.length) raw[notesKey] = [raw[notesKey], ...headed].filter(Boolean).join('\n');
     // A list's own sorting (items: the unit and quantity out of the name, the Unit / Quantity cells and the columns
     // no heading explains), before the fields are read.
     list.config.sortImportRow?.(raw, looseAt.map(at => cells[at]).filter(Boolean));
@@ -13755,10 +13933,13 @@ function masterRowsFromSheet(list, sheet) {
       try { row[column.key] = column.read ? column.read(raw[column.key] || '') : raw[column.key] || ''; }
       catch (error) { problems.push(error.message); }
       // Phone numbers must have the digits their country uses (the server checks the same).
-      const phone = column.kind === 'phone' && row[column.key] && phoneProblem(row[column.key], '', { allowExtension: (column.headers || []).includes('extension') });
+      const phone = (column.kind === 'phone' || column.field === 'mobile') && row[column.key] && phoneProblem(row[column.key], '', { allowExtension: (column.headers || []).includes('extension') });
       if (phone) problems.push(`${column.label.toLowerCase()} "${row[column.key]}": ${phone.charAt(0).toLowerCase()}${phone.slice(1).replace(/\.$/, '')}`);
     }
-    const sortNote = raw.__note;
+    // No currency in the row: its country's, as picking the country in the form sets it.
+    const currency = partyLike && !row.currency && columns.some(column => column.key === 'currency') && findCountry(row.country)?.currency;
+    if (currency) Object.assign(row, { currency, currencyFromCountry: true });
+    const sortNote = [raw.__note, currency && `currency ${currency} from the country`].filter(Boolean).join(' · ');
     delete raw.__note;
     if (problems.length) errors.push({ line, raw, message: problems.join('; ') });
     else rows.push({ ...row, sheetLine: line, sheetRaw: raw, sheetNote: [note, sortNote].filter(Boolean).join(' · ') });
@@ -13854,6 +14035,11 @@ const importDuplicateDetails = (list, entry) => (entry.otherCode
   ? `Same name as ${entry.existing.code} (another row of this file, code ${entry.existing.code}): left out, not updated`
   : `${list.config.noun} already exists${entry.existing.code ? ` (${entry.existing.code})` : ''}`);
 
+// A currency only worked out from the row's country never replaces the one a saved record has, unless the row also
+// moves the record to another country.
+const keepsOwnCurrency = (row, existing) => Boolean(row.currencyFromCountry && existing?.currency && findCountry(existing.country)
+  && findCountry(existing.country) === findCountry(row.country));
+
 // One preview entry per record (a document: its lines joined) and per unreadable row, in sheet order.
 // A duplicate already exists in the list, or repeats an earlier row of the same file; neither is added.
 function masterImportEntries(list, { rows, errors }) {
@@ -13872,6 +14058,7 @@ function masterImportEntries(list, { rows, errors }) {
     }
     const line = lines[0].sheetLine;
     const existing = findMasterRow(list.rows, row);
+    if (row.currencyFromCountry) raw.currency = keepsOwnCurrency(row, existing) ? '' : row.currency;
     const taken = existing ? null : codeTakenBy(list.rows, row, list);
     row.codeTaken = Boolean(taken);          // then saved under the next code of the series, not the sheet's
     if (taken) {
@@ -14218,7 +14405,9 @@ async function runMasterImport() {
     if (row.summaryOnly) { skipped++; continue; }                                   // the list's own export: no lines
     if (existing && (!overwrite || !list.rows.includes(existing))) { skipped++; continue; }
     try {
-      jobs.push(existing ? { row, id: existing.id, data: filled(await list.config.toPayload(row)) } : await newJob(row));
+      const given = existing && keepsOwnCurrency(row, existing) ? { ...row, currency: '' } : row;
+      const changes = existing && filled(await list.config.toPayload(given));
+      jobs.push(existing ? { row, id: existing.id, data: list.config.beforeUpdate ? await list.config.beforeUpdate(changes, existing.id) : changes } : await newJob(row));
       if (!existing) added_.push(row);
     } catch (error) {
       failures.push({ row, text: `${row.name}: ${error.message}` });
@@ -14337,7 +14526,7 @@ function initMasterImport() {
     }
     else if (action === 'template') {
       const { list } = masterImport;
-      const columns = list.config.importColumns || list.config.columns;
+      const columns = (list.config.importColumns || list.config.columns).filter(column => !(column.contact > 1));   // one contact person is enough to show how
       const samples = list.config.importSamples || [list.config.sample];
       downloadCsv(masterFileName(list, 'import-template'), [columns.map(column => column.label), ...samples.map(sample => columns.map(column => sample[column.key] ?? ''))]);
       showToast('Template downloaded', list.config.importHint || `Fill one ${list.one} per row. Leave Code blank to number it automatically.`);
@@ -15239,11 +15428,15 @@ const ITEM_STATUSES = ['ACTIVE / RELEASED', 'QUALITY HOLD', 'OBSOLETE', 'DRAFT']
 // Import readers: a blank cell stays blank (the server default on a new record; kept as it is on an update).
 // Each reader first puts the value in our format (see the import normaliser), then checks it.
 const readCurrency = value => {
-  if (!value) return '';
-  const code = findCurrency(value);
-  if (!code) throw new Error(`currency "${value}" is not a currency we know (use a code such as OMR or USD)`);
+  if (!value || /^\s*([-–—.]+|n\.?\/?a\.?|nil|none|null)\s*$/i.test(value)) return '';   // "-", "N/A": not given
+  const code = currencyIn(value);
+  if (!code) throw new Error(`currency "${value}" is not one of ours (${PO_CURRENCIES.map(currency => currency.code).join(', ')})`);
   return code;
 };
+// A C.R No without its bars: "12/23/444" is 1223444 (party_cr_no() in backend/src/party_records.php does the same).
+const crNumber = value => String(value ?? '').replace(/\s*[/\\|]\s*/g, '').trim();
+// The same from a sheet's cell, where it may come with its label or as a decimal: "C.R No: 1234567", "1234567.0".
+const readCrNumber = value => crNumber(String(value).replace(new RegExp(String.raw`^\s*(?:${CR_LABEL}[\s:.;=#(\-–]*|${CR_BARE}[\s:.]+)(?=\d)`, 'i'), '').replace(/^(\d+)\.0+$/, '$1').replace(/^(\d[\d\s/\\|-]*)\)$/, '$1'));
 const readEmail = value => {
   const email = value.replace(/^mailto:/i, '').trim().toLowerCase();
   if (email && !EMAIL.test(email)) throw new Error(`"${value}" is not a valid email`);
@@ -15381,6 +15574,27 @@ const detail = column => ({ ...column, inTable: false });
 const PHONE_HEADERS = ['mobile', 'mobile no', 'mobile number', 'phone', 'phone no', 'phone number', 'contact no', 'contact number'];
 const TERMS = ['Cash', 'Advance', 'Net 15', 'Net 30', 'Net 45', 'Net 60', 'Net 90'];
 
+// The Contact Persons of a supplier / customer, read from an import only (the list shows none, View has its own table):
+// up to three, as "Contact Person 1", "Contact Person 1 Mobile" … Never the owner, who has a field of their own.
+const PARTY_CONTACT_COLUMNS = [1, 2, 3].flatMap(contact => [['contactPerson', 'name', ''], ['contactDesignation', 'designation', ' Designation'],
+  ['contactMobile', 'mobile', ' Mobile'], ['contactEmail', 'email', ' Email']].map(([key, field, label]) => ({
+  key: contact === 1 ? key : `${key}${contact}`, field, contact, label: `Contact Person ${contact}${label}`, group: 'Contact', ...(field === 'email' ? { read: value => readEmail(value) } : {}) })));
+const partyContacts = row => [1, 2, 3].map(contact => {
+  const value = field => row[PARTY_CONTACT_COLUMNS.find(column => column.contact === contact && column.field === field).key] || '';
+  return { name: value('name'), designation: value('designation'), number: value('mobile'), email: value('email') };
+}).filter(contact => Object.values(contact).some(Boolean));
+// Update / Overwrite: the sheet's contacts are added to the saved ones (a contact of the same name is filled in), which
+// the save would otherwise replace.
+const mergePartyContacts = api => async (payload, id) => {
+  if (!payload.contacts?.length) return payload;
+  const contacts = (await apiRequest(`${api}?id=${id}`)).contacts.map(contact => ({ ...contact }));
+  for (const given of payload.contacts) {
+    const same = contacts.find(contact => nameKey(contact.name) === nameKey(given.name));
+    if (same) Object.assign(same, Object.fromEntries(Object.entries(given).filter(([, value]) => value))); else contacts.push(given);
+  }
+  return { ...payload, contacts };
+};
+
 const supplierList = createMasterList({
   key: 'supplier', route: 'masters/supplier', newRoute: '#/masters/supplier/new', noun: 'Supplier', nouns: 'Suppliers',
   api: 'api/suppliers.php', lookups: ['supplier'], formPage: 'party',
@@ -15396,12 +15610,12 @@ const supplierList = createMasterList({
     detail({ key: 'accountHead', label: 'Account Head', group: 'Identification', headers: ['account group', 'ledger group', 'head'] }),
     detail({ key: 'organizationName', label: 'Organization Name', group: 'Identification', headers: ['organisation', 'organization', 'group'] }),
     detail({ key: 'ownerDetails', label: 'Owner Name', group: 'Contact', headers: ['owner', 'proprietor'] }),
-    detail({ key: 'telephone', label: 'Telephone', group: 'Contact', headers: ['landline', 'office phone', 'tel'], kind: 'phone' }),
+    detail({ key: 'telephone', label: 'Telephone', group: 'Contact', headers: ['landline', 'office phone', 'tel', 'telephone no', 'telephone number', 'tel no', 'tel number', 'landline no', 'landline number', 'office phone no', 'office phone number', 'land phone', 'fixed line'], kind: 'phone' }),
     detail({ key: 'address', label: 'Address', type: 'wrap', group: 'Location', headers: ['street', 'address line'] }),
     detail({ key: 'zipCode', label: 'Zip Code', group: 'Location', headers: ['zip', 'postal code', 'po box', 'pin code'] }),
     detail({ key: 'country', label: 'Country', group: 'Location' }),
     detail({ key: 'taxRegNo', label: 'Tax Reg. No', group: 'Identification', headers: ['vat no', 'vat number', 'tax number', 'trn'] }),
-    detail({ key: 'crNo', label: 'C.R No', group: 'Identification', headers: ['cr no', 'cr number', 'commercial registration'] }),
+    detail({ key: 'crNo', label: 'C.R No', group: 'Identification', headers: ['cr no', 'cr number', 'commercial registration'], read: readCrNumber }),
     detail({ key: 'paymentTerms', label: 'Payment Terms', group: 'Financial Terms', headers: ['terms'], read: readChoice('payment terms', TERMS, TERM_ALIASES) }),
     detail({ key: 'debitLimit', label: `Credit Limit (${BASE_CURRENCY})`, type: 'mono', group: 'Financial Terms', headers: ['debit limit'], read: readAmount('credit limit') }),
     detail({ key: 'debitDays', label: 'Credit Period (Days)', group: 'Financial Terms', headers: ['credit days', 'debit days'], read: readWholeNumber('credit period') }),
@@ -15413,8 +15627,9 @@ const supplierList = createMasterList({
     supplierName: row.name, accountHead: row.accountHead, organizationName: row.organizationName, currency: row.currency, phone: row.phone, email: row.email, city: row.city, status: row.status,
     ownerDetails: row.ownerDetails, telephone: row.telephone, address: row.address, zipCode: row.zipCode, country: row.country, taxRegNo: row.taxRegNo, crNo: row.crNo,
     paymentTerms: row.paymentTerms, debitLimit: row.debitLimit, debitDays: row.debitDays, openingBalance: row.openingBalance,
-    accountDetails: row.accountDetails, remarks: row.remarks,
+    accountDetails: row.accountDetails, remarks: row.remarks, contacts: partyContacts(row),
   }),
+  beforeUpdate: mergePartyContacts('api/suppliers.php'),
   sample: { name: 'GULF VALVES LLC', currency: 'OMR', phone: '+968 9123 4567', email: 'sales@gulfvalves.om', city: 'Muscat', country: 'Oman', paymentTerms: 'Net 30', status: 'active' },
 });
 
@@ -15432,7 +15647,7 @@ const customerList = createMasterList({
     detail({ key: 'organizationName', label: 'Organization Name', group: 'Identification', headers: ['organisation', 'organization', 'group'] }),
     detail({ key: 'accountHead', label: 'Account Head', group: 'Identification', headers: ['account group', 'ledger group', 'head'] }),
     detail({ key: 'ownerDetails', label: 'Owner Details', group: 'Contact', headers: ['owner', 'proprietor'] }),
-    detail({ key: 'telephone', label: 'Telephone', group: 'Contact', headers: ['landline', 'office phone', 'tel'], kind: 'phone' }),
+    detail({ key: 'telephone', label: 'Telephone', group: 'Contact', headers: ['landline', 'office phone', 'tel', 'telephone no', 'telephone number', 'tel no', 'tel number', 'landline no', 'landline number', 'office phone no', 'office phone number', 'land phone', 'fixed line'], kind: 'phone' }),
     detail({ key: 'address', label: 'Address', type: 'wrap', group: 'Location', headers: ['street', 'address line'] }),
     detail({ key: 'zipCode', label: 'Zip Code', group: 'Location', headers: ['zip', 'postal code', 'po box', 'pin code'] }),
     detail({ key: 'country', label: 'Country', group: 'Location' }),
@@ -15442,7 +15657,7 @@ const customerList = createMasterList({
     detail({ key: 'paymentTerms', label: 'Payment Terms', group: 'Credit & Sales', headers: ['terms'], read: readChoice('payment terms', TERMS, TERM_ALIASES) }),
     detail({ key: 'openingBalance', label: `Opening Balance (${BASE_CURRENCY})`, type: 'mono', group: 'Credit & Sales', headers: ['opening'], read: readAmount('opening balance') }),
     detail({ key: 'taxRegNo', label: 'Tax Registration No', group: 'Identification', headers: ['vat no', 'vat number', 'tax number', 'trn'] }),
-    detail({ key: 'crNo', label: 'C.R No', group: 'Identification', headers: ['cr no', 'cr number', 'commercial registration'] }),
+    detail({ key: 'crNo', label: 'C.R No', group: 'Identification', headers: ['cr no', 'cr number', 'commercial registration'], read: readCrNumber }),
     detail({ key: 'accountDetails', label: 'Bank / Other Details', type: 'wrap', group: 'Other Details', headers: ['bank details', 'bank account', 'iban', 'other details'] }),
     detail({ key: 'comments', label: 'Comments', type: 'wrap', group: 'Other Details', headers: ['notes', 'remarks'] })],
   fromApi: record => ({ ...record, creditDays: record.creditDays ?? '' }),
@@ -15450,10 +15665,17 @@ const customerList = createMasterList({
     customerName: row.name, accountHead: row.accountHead, phone: row.phone, email: row.email, city: row.city, status: row.status, organizationName: row.organizationName,
     ownerDetails: row.ownerDetails, telephone: row.telephone, address: row.address, zipCode: row.zipCode, country: row.country,
     currency: row.currency, creditLimit: row.creditLimit, creditDays: row.creditDays, paymentTerms: row.paymentTerms, openingBalance: row.openingBalance,
-    taxRegNo: row.taxRegNo, crNo: row.crNo, accountDetails: row.accountDetails, comments: row.comments,
+    taxRegNo: row.taxRegNo, crNo: row.crNo, accountDetails: row.accountDetails, comments: row.comments, salesman: row.salesman, contacts: partyContacts(row),
   }),
+  beforeUpdate: mergePartyContacts('api/customers.php'),
   sample: { name: 'OMAN OIL SERVICES LLC', phone: '+968 2456 1100', email: 'procurement@omanoil.om', city: 'Muscat', country: 'Oman', status: 'active' },
 });
+
+for (const list of [supplierList, customerList]) {
+  const at = list.config.columns.findIndex(column => column.key === 'ownerDetails') + 1;
+  list.config.importColumns = [...list.config.columns.slice(0, at), ...PARTY_CONTACT_COLUMNS, ...list.config.columns.slice(at),
+    ...(list === customerList ? [detail({ key: 'salesman', label: 'Salesman', group: 'Credit & Sales', headers: ['sales person', 'salesperson'] })] : [])];
+}
 
 // The item View's tabs: Suppliers (its sourcing lines: brand, supplier, stock point, cost, opening stock) and
 // Documents & Images (the Doc / PDF Spec and CAD / Image files uploaded on Item Creation), plus its links.
@@ -19828,7 +20050,13 @@ function stkRender() {
   stkEl('damaged-empty').hidden = damaged.length > 0;
   stkShowing('damaged-count', damaged.length, stk.page.damaged);
   stkPager('damaged-pager', damaged.length, stk.page.damaged, page => { stk.page.damaged = page; stkRender(); });
+  stkSyncExport();
   if (byId('stkr-history').open) stkRenderHistory();
+}
+
+// Export only while the open tab has rows to export.
+function stkSyncExport() {
+  document.querySelector('#stkr-page [data-stk="export"]').hidden = !stk.data || !stkEl(`${stk.tab}-empty`).hidden;
 }
 
 function stkShowTab(tab) {
@@ -19841,6 +20069,7 @@ function stkShowTab(tab) {
   const exportButton = document.querySelector('#stkr-page [data-stk="export"]');
   exportButton.title = exportName;
   exportButton.setAttribute('aria-label', exportName);
+  stkSyncExport();
   // Damaged Stock: Filter (All / Sales Return / Purchase Return) in the bar instead of Stock Point, and no Print PDF.
   stkEl('dmg-filter-wrap').hidden = tab !== 'damaged';
   // Stock Levels: Filter (All / All Sales / All Purchases) in the bar, Stock Point in the tab's own row.
@@ -20516,6 +20745,7 @@ function itrRender() {
     return tr;
   }));
   itrEl('empty').hidden = rows.length > 0;
+  document.querySelector('#itr-page [data-itr="export"]').hidden = !rows.length;   // nothing to export
   itrEl('empty').textContent = all.length ? 'No items match.' : 'No items yet. Create one in Masters › Item.';
   itrEl('count').textContent = `Showing ${rows.length ? start + 1 : 0} to ${Math.min(rows.length, start + ITR_PAGE_SIZE)} of ${rows.length} item${rows.length === 1 ? '' : 's'}`;
   const button = (label, target, disabled) => {
@@ -20762,6 +20992,7 @@ function mrgRender() {
     return tr;
   }));
   mrgEl('empty').hidden = rows.length > 0;
+  document.querySelector('#mrg-page [data-mrg="export"]').hidden = !rows.length;   // nothing to export
   mrgEl('empty').textContent = mrg.sales.length ? 'No sales match.' : 'No sales yet. Delivery notes and POS, Souq and Tax Invoices show here.';
   mrgEl('count').textContent = `Showing ${rows.length ? start + 1 : 0} to ${Math.min(rows.length, start + MRG_PAGE_SIZE)} of ${rows.length} sale${rows.length === 1 ? '' : 's'}`;
   const button = (label, target, disabled) => {
@@ -23498,7 +23729,7 @@ function clearListFilter(list) {
 const LIST_TOTAL_KEYS = new Set(['po', 'grn', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'pe', 'se', 'sr', 'rp', 'prt', 'prp', 'sa', 'st']);
 const omrText = n => `${(Number.isFinite(n) ? n : 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} ${BASE_CURRENCY}`;
 
-/* Under every list, always: Export (the rows the list shows, every page of them, as CSV); with a filter on,
+/* Under every list: Export (the rows the list shows, every page of them, as CSV; hidden when it shows none); with a filter on,
    "Filter applied: …" and Clear Filter too. The priced lists (LIST_TOTAL_KEYS) also show, at the left end,
    Page Total (the rows on this page) and Grand Total (every row the list shows, on all its pages). */
 function syncListExport(list) {
@@ -23539,14 +23770,16 @@ function syncListExport(list) {
     } else {
       bar.append(text, acts);
     }
-    bar.title = 'Keys: E export · left/right between Clear Filter and Export · up back to the list';
     page.querySelector('.ml-card').append(bar);
   }
   const on = listFiltered(list);
-  bar.hidden = false;
+  const shown = list.shown.length;
+  // Nothing to export: no Export button, and no bar at all when it would have nothing else in it.
+  bar.hidden = !shown && !on && !LIST_TOTAL_KEYS.has(list.config.key);
   bar.classList.toggle('is-filtered', on);
   bar.querySelector('.rrf-export-clear').hidden = !on;
-  const shown = list.shown.length;
+  bar.querySelector('.rrf-export-btn').hidden = !shown;
+  bar.title = shown ? 'Keys: E export · left/right between Clear Filter and Export · up back to the list' : '';
   const total = list.rows.length;
   if (LIST_TOTAL_KEYS.has(list.config.key)) {
     const sum = rows => rows.reduce((acc, row) => acc + pbNum(row.grandTotal), 0);
@@ -23584,7 +23817,7 @@ function handleListExportKeys(event, list) {
     if (key === 'ArrowDown') { event.preventDefault(); return true; }    // the bottom of the page
     return false;                                  // Enter / Space: the button's own click
   }
-  if ((key === 'e' || key === 'E') && !event.shiftKey && !isTextEntry(target)) {
+  if ((key === 'e' || key === 'E') && !event.shiftKey && !isTextEntry(target) && list.shown.length) {
     event.preventDefault();
     if (!event.repeat) exportListRows(list);
     return true;
