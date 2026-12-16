@@ -27,8 +27,9 @@ function formatAmount(value) {
 function formatCount(value) {
   return countNumber.format(Number(value) || 0);
 }
+// Every date in the app and its PDFs: DD/MM/YYYY ("04/12/2026").
 function formatDate(date) {
-  return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`;
 }
 function formatTime(date) {
   return date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -4202,7 +4203,12 @@ function empTone(name) {
   for (const char of String(name)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return EMP_TONES[hash % EMP_TONES.length];
 }
-const empDate = (value, options) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString('en-GB', options) : '');
+// A whole date (day, month and year) as DD/MM/YYYY; a part of one ("04 Aug") as the options say.
+const empDate = (value, options) => {
+  if (!value) return '';
+  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+  return options?.day && options?.month && options?.year ? formatDate(date) : date.toLocaleDateString('en-GB', options);
+};
 const empJoined = value => (value ? `Joined ${new Date(`${value}T00:00:00`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}` : 'Joining date not set');
 
 function empAvatar(employee, large = false) {
@@ -4979,11 +4985,11 @@ const DC_ICONS = {
   delete: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>',
   edit: '<path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>',
 };
-// "2026-12-02 10:15:00" → "02 Dec 2026, 10:15".
+// "2026-12-02 10:15:00" → "02/12/2026, 10:15".
 function dcWhen(value) {
   const date = new Date(String(value || '').replace(' ', 'T'));
   if (Number.isNaN(date.getTime())) return '';
-  return `${date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, ${date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  return `${formatDate(date)}, ${date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 }
 function dcIconButton(icon, label, extra = '') {
   const button = empEl('button', `emp-icon-btn ${extra}`.trim());
@@ -6920,7 +6926,7 @@ const lrEl = suffix => byId(`lr-${suffix}`);
 const LR_FIELD_IDS = { leaveType: 'type', dayPortion: 'portion' };
 const LR_TYPE_LABELS = { 'Official Duty': 'Official Duty' };
 const lrTypeLabel = type => LR_TYPE_LABELS[type] || `${type} Leave`;
-const lrDate = iso => (iso ? new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '–');
+const lrDate = iso => (iso ? formatDate(new Date(`${String(iso).slice(0, 10)}T00:00:00`)) : '–');
 const lrDays = r => (r.halfDay ? '½ day' : `${r.days} day${r.days === 1 ? '' : 's'}`);
 const lrStatusText = r => r.statusText || (r.status === 'Pending' ? 'Pending Approval' : r.status);
 // A manager's rejection goes on to HR, who may still approve it: "The manager (name) rejected this — note. HR can still approve it."
@@ -9035,6 +9041,8 @@ function setUserAccess(user) {
     modules,
     keys: new Set(modules.flatMap(module => module.subs.map(sub => `${module.key}/${sub.key}`))),
   };
+  // Edit Company in the header: an admin only (the server refuses anyone else's change too).
+  for (const id of ['header-edit-company', 'header-edit-company-divider']) if (byId(id)) byId(id).hidden = !userAccess.admin;
 }
 // User Setting is the admins' alone (hidden from everyone else, never granted). The Dashboard is not for staff;
 // Employee Management's pages may be given to anyone, staff included (User Setting).
@@ -10477,7 +10485,7 @@ function orderDocChip(order) {
   return chip;
 }
 
-const sheetDateText = value => (value ? value.split('-').reverse().join('-') : '—');   // YYYY-MM-DD → DD-MM-YYYY
+const sheetDateText = value => (value ? value.split('-').reverse().join('/') : '—');   // YYYY-MM-DD → DD/MM/YYYY
 
 function renderPartyOrders() {
   const icon = paths => `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -11686,7 +11694,7 @@ const masterFilter = { list: null, picked: new Set(), range: { from: '', to: '' 
 const dateInputValue = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const createdOn = row => (row.createdOn ??= dateInputValue(new Date()));
 const inDateRange = (row, { from, to }) => (!from || createdOn(row) >= from) && (!to || createdOn(row) <= to);
-const shortDate = value => new Date(`${value}T00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+const shortDate = value => formatDate(new Date(`${value}T00:00`));      // DD/MM/YYYY: lists, views and every PDF (pbDate)
 const mfEl = suffix => byId(`master-filter-${suffix}`);
 const mfVisibleRows = () => {
   const query = mfEl('search').value.trim().toLowerCase();
@@ -12081,7 +12089,9 @@ function pbfPass(spec, f, row, skip) {
   return true;
 }
 // The parties the Party filter goes by: with Debtors / Creditors (partyKinds) the document's customer and supplier.
-const pbfPartyList = (spec, row) => (spec.partyKinds ? [...pbfCustomerOf(row), ...pbfSupplierOf(row)] : spec.parties?.(row) || []);
+// One side only (oneKind): the spec's own parties (an RFQ's every supplier), marked with that side's kind.
+const pbfPartyList = (spec, row) => (spec.partyKinds && !spec.oneKind ? [...pbfCustomerOf(row), ...pbfSupplierOf(row)]
+  : (spec.parties?.(row) || []).map(party => ({ kind: spec.partyNoun === 'Supplier' ? 'sup' : 'cus', ...party })));
 // A document's countries: its parties' (none: '-', shown as No country).
 function pbfCountriesOf(spec, row) {
   const parties = spec.parties?.(row) || [];
@@ -12204,7 +12214,7 @@ function pbfRender() {
   pbfEl('tb').hidden = tab === 'all' || tab === 'date' || Boolean(pbfStatusOf(tab));
   pbfEl('tb-num').hidden = !PBF_NUM[tab];
   pbfEl('tb-vat').hidden = tab !== 'vat';
-  pbfEl('tb-kind').hidden = !(tab === 'party' && spec.partyKinds);
+  pbfEl('tb-kind').hidden = !(tab === 'party' && spec.partyKinds && !spec.oneKind);   // oneKind: Debtors or Creditors only, no switch
   for (const button of pbfEl('tb-kind').children) button.setAttribute('aria-pressed', String(button.dataset.kind === pbFilter.partyKind));
   pbfEl('date').hidden = tab !== 'date';
   pbfEl('table').hidden = tab === 'date';
@@ -12810,7 +12820,8 @@ const IMPORT_HEADERS = {
     'commercial reg no', 'commercial register', 'company registration no'],
   taxRegNo: ['vat', 'vat no', 'vat reg no', 'vat registration', 'vatin', 'tax id', 'tax no', 'tin', 'gst', 'gstin', 'trn'],
   ownerDetails: ['owner', 'owner name', 'proprietor', 'director', 'owner details'],
-  contactPerson: ['contact person', 'contact name', 'attention', 'attn', 'person in charge'],
+  contactPerson: ['contact person', 'contact persons', 'contact person name', 'contact name', 'contact names', 'attention', 'attn',
+    'person in charge', 'concerned person', 'key contact', 'contact person 1'],
   paymentTerms: ['payment terms', 'payment term', 'terms'],
   debitLimit: ['credit limit', 'limit', 'credit amount'],
   creditLimit: ['credit limit', 'limit', 'credit amount'],
@@ -13287,6 +13298,15 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
   // The organization (Buyer / mailing name) is kept as the sheet gives it, even when it is the same as the name.
   // An address cell holding C.R No, P.O Box, postal code, phones, emails and VAT: each to its own field.
   const extraPhones = new Set();
+  // A Contact Person cell keeps only the names ("ALI, RAHUL"): numbers, emails and labels in it are sorted with the rest,
+  // never into the address.
+  if (has('contactPerson') && raw.contactPerson) {
+    const cell = String(raw.contactPerson);
+    const blob = splitAddressBlob(cell);
+    const names = [...blob.contacts, ...blob.address.split(', ')].map(name => name.trim()).filter(name => /[a-z]/i.test(name));
+    raw.contactPerson = [...new Set(names)].join(', ');
+    if (blob.phones.length || blob.emails.length) mixed = [...mixed, [...blob.phones, ...blob.emails].join(', ')];
+  }
   // The address cell and every mixed text (a name cell's details, columns no heading explains): one text, taken apart.
   const source = [raw.address, ...mixed].filter(text => String(text ?? '').trim()).join(', ');
   let leftover = '';
@@ -13296,7 +13316,10 @@ function tidyImportRow(columns, raw, rest = [], mixed = []) {
     const notes = [];
     // The C.R No to its own field; one the row already has under another number stays in the notes.
     if (blob.cr) { if (has('crNo') && !raw.crNo) raw.crNo = blob.cr; else if (squash(raw.crNo) !== squash(blob.cr)) notes.push(`C.R No: ${blob.cr}`); }
-    for (const name of blob.contacts) notes.push(`Contact person: ${name}`);
+    for (const name of blob.contacts) {
+      if (has('contactPerson')) raw.contactPerson = [...new Set([...String(raw.contactPerson || '').split(', ').filter(Boolean), name])].join(', ');
+      else notes.push(`Contact person: ${name}`);
+    }
     if (blob.currency && has('currency') && !raw.currency) raw.currency = blob.currency;
     for (const site of blob.websites) notes.push(`Website: ${site}`);
     for (const text of blob.broken) notes.push(`Email (incomplete): ${text.toLowerCase()}`);
@@ -15378,6 +15401,12 @@ const nameColumn = (noun, ...headers) => ({ key: 'name', label: `${noun} Name`, 
 const statusColumn = (statuses = ACTIVE_STATUSES) => ({ key: 'status', label: 'Status', type: 'status', group: 'Identification', inTable: false,
   read: readChoice('status', statuses, statuses === ITEM_STATUSES ? ITEM_STATUS_ALIASES : STATUS_ALIASES) });
 const detail = column => ({ ...column, inTable: false });
+// An imported Contact Person cell ("ALI, RAHUL"): the party's Contact Persons, one a name. Left out when the cell is
+// empty, so an update keeps the contacts the party has.
+function importedContacts(row) {
+  const names = [...new Set(String(row.contactPerson || '').split(/\s*(?:[,;\n/|&]|\band\b)\s*/i).map(name => name.trim()).filter(name => /[a-z]/i.test(name)))];
+  return names.length ? { contacts: names.map(name => ({ name: name.slice(0, 100), designation: '', number: '', email: '' })) } : {};
+}
 const PHONE_HEADERS = ['mobile', 'mobile no', 'mobile number', 'phone', 'phone no', 'phone number', 'contact no', 'contact number'];
 const TERMS = ['Cash', 'Advance', 'Net 15', 'Net 30', 'Net 45', 'Net 60', 'Net 90'];
 
@@ -15396,6 +15425,7 @@ const supplierList = createMasterList({
     detail({ key: 'accountHead', label: 'Account Head', group: 'Identification', headers: ['account group', 'ledger group', 'head'] }),
     detail({ key: 'organizationName', label: 'Organization Name', group: 'Identification', headers: ['organisation', 'organization', 'group'] }),
     detail({ key: 'ownerDetails', label: 'Owner Name', group: 'Contact', headers: ['owner', 'proprietor'] }),
+    detail({ key: 'contactPerson', label: 'Contact Person', group: 'Contact', headers: ['contact', 'contacts', 'in charge', 'incharge'] }),
     detail({ key: 'telephone', label: 'Telephone', group: 'Contact', headers: ['landline', 'office phone', 'tel'], kind: 'phone' }),
     detail({ key: 'address', label: 'Address', type: 'wrap', group: 'Location', headers: ['street', 'address line'] }),
     detail({ key: 'zipCode', label: 'Zip Code', group: 'Location', headers: ['zip', 'postal code', 'po box', 'pin code'] }),
@@ -15413,7 +15443,7 @@ const supplierList = createMasterList({
     supplierName: row.name, accountHead: row.accountHead, organizationName: row.organizationName, currency: row.currency, phone: row.phone, email: row.email, city: row.city, status: row.status,
     ownerDetails: row.ownerDetails, telephone: row.telephone, address: row.address, zipCode: row.zipCode, country: row.country, taxRegNo: row.taxRegNo, crNo: row.crNo,
     paymentTerms: row.paymentTerms, debitLimit: row.debitLimit, debitDays: row.debitDays, openingBalance: row.openingBalance,
-    accountDetails: row.accountDetails, remarks: row.remarks,
+    accountDetails: row.accountDetails, remarks: row.remarks, ...importedContacts(row),
   }),
   sample: { name: 'GULF VALVES LLC', currency: 'OMR', phone: '+968 9123 4567', email: 'sales@gulfvalves.om', city: 'Muscat', country: 'Oman', paymentTerms: 'Net 30', status: 'active' },
 });
@@ -15432,6 +15462,7 @@ const customerList = createMasterList({
     detail({ key: 'organizationName', label: 'Organization Name', group: 'Identification', headers: ['organisation', 'organization', 'group'] }),
     detail({ key: 'accountHead', label: 'Account Head', group: 'Identification', headers: ['account group', 'ledger group', 'head'] }),
     detail({ key: 'ownerDetails', label: 'Owner Details', group: 'Contact', headers: ['owner', 'proprietor'] }),
+    detail({ key: 'contactPerson', label: 'Contact Person', group: 'Contact', headers: ['contact', 'contacts', 'in charge', 'incharge'] }),
     detail({ key: 'telephone', label: 'Telephone', group: 'Contact', headers: ['landline', 'office phone', 'tel'], kind: 'phone' }),
     detail({ key: 'address', label: 'Address', type: 'wrap', group: 'Location', headers: ['street', 'address line'] }),
     detail({ key: 'zipCode', label: 'Zip Code', group: 'Location', headers: ['zip', 'postal code', 'po box', 'pin code'] }),
@@ -15450,7 +15481,7 @@ const customerList = createMasterList({
     customerName: row.name, accountHead: row.accountHead, phone: row.phone, email: row.email, city: row.city, status: row.status, organizationName: row.organizationName,
     ownerDetails: row.ownerDetails, telephone: row.telephone, address: row.address, zipCode: row.zipCode, country: row.country,
     currency: row.currency, creditLimit: row.creditLimit, creditDays: row.creditDays, paymentTerms: row.paymentTerms, openingBalance: row.openingBalance,
-    taxRegNo: row.taxRegNo, crNo: row.crNo, accountDetails: row.accountDetails, comments: row.comments,
+    taxRegNo: row.taxRegNo, crNo: row.crNo, accountDetails: row.accountDetails, comments: row.comments, ...importedContacts(row),
   }),
   sample: { name: 'OMAN OIL SERVICES LLC', phone: '+968 2456 1100', email: 'procurement@omanoil.om', city: 'Muscat', country: 'Oman', status: 'active' },
 });
@@ -22359,7 +22390,8 @@ const pbfCustomerOf = row => (row.customerId || row.customerName
   ? [{ key: row.customerId ? `cus:${row.customerId}` : `name:${String(row.customerName).trim().toLowerCase()}`, code: row.customerCode || '', name: row.customerName || '', kind: 'cus' }] : []);
 // Purchase Book (RFQ, PO, GRN), Trade Management and Transaction Entry: the All countries dropdown by the search
 // (countryPick): the country of the document's supplier / customer. Trade Management and Transaction Entry also have
-// Party on the rail, with Debtors (customers) and Creditors (suppliers) (partyKinds; partyNoun: the kind it opens on).
+// one side on the rail (oneKind, no Debtors / Creditors switch): Debtors (customers) on the sales documents, Creditors
+// (suppliers) on the Purchase Entry (partyNoun: the kind it shows).
 const PB_DOC_FILTERS = {
   pr: {
     tabs: ['all', 'date', 'qty', 'emp'], short: 'PR', searchHint: 'type or requester',
@@ -22369,6 +22401,7 @@ const PB_DOC_FILTERS = {
   rfq: {
     // As the Purchase Request's filter: Employee is the Requested By (of the PR this request came from).
     tabs: ['all', 'date', 'party', 'qty', 'emp'], short: 'RFQ', searchHint: 'PR, supplier or requester', countryPick: true,
+    partyTab: 'Creditors', partyNoun: 'Supplier', partyKinds: true, oneKind: true,
     parties: row => (row.suppliers || []).map(s => ({ key: `sup:${s.id}`, code: s.code, name: s.name })),   // every supplier it went to
     details: row => [`${pbfItems(row)} · ${row.supplierCount} supplier${row.supplierCount === 1 ? '' : 's'}${row.purchaseRequestCode ? ` · ${row.purchaseRequestCode}` : ''}`,
       `Requested by ${row.requestedBy || '—'} · ${row.name}`],
@@ -22376,14 +22409,14 @@ const PB_DOC_FILTERS = {
   },
   po: {
     tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'PO', searchHint: 'supplier or reference', countryPick: true,
-    parties: pbfSupplierOf,
+    parties: pbfSupplierOf, partyTab: 'Creditors', partyNoun: 'Supplier', partyKinds: true, oneKind: true,
     details: row => [row.supplierName || 'No supplier', [pbfItems(row), row.reference, row.salesman && `Created by ${row.salesman}`].filter(Boolean).join(' · ')],
     employee: { key: 'salesman', label: 'Created By' },
   },
   grn: {
     // Employee: the Created By of its purchase order.
     tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'GRN', searchHint: 'supplier, PO or creator', countryPick: true,
-    parties: pbfSupplierOf,
+    parties: pbfSupplierOf, partyTab: 'Creditors', partyNoun: 'Supplier', partyKinds: true, oneKind: true,
     details: row => [row.supplierName || 'No supplier', [pbfItems(row), row.poNumber ? `PO ${row.poNumber}` : 'No PO', row.warehouseName,
       row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
@@ -22392,49 +22425,49 @@ const PB_DOC_FILTERS = {
   qt: {
     // VAT: In when a line has a VAT % above 0 (the quotation has no VAT switch, only each line's VAT %).
     tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'Quotation', searchHint: 'customer, reference or creator',
-    parties: pbfCustomerOf, partyTab: 'Party', partyNoun: 'Customer', partyKinds: true, countryPick: true,
+    parties: pbfCustomerOf, partyTab: 'Debtors', partyNoun: 'Customer', partyKinds: true, oneKind: true, countryPick: true,
     details: row => [row.customerName || 'No customer', [pbfItems(row), row.referenceNo && `Ref ${row.referenceNo}`, row.salesman && `Created by ${row.salesman}`].filter(Boolean).join(' · ')],
     employee: { key: 'salesman', label: 'Created By' },
   },
   // Trade Management › Sales Order: the Quotation's filter without VAT. Employee: the Created By of its quotation.
   so: {
     tabs: ['all', 'date', 'party', 'value', 'disc', 'qty', 'emp'], short: 'SO', searchHint: 'customer, quotation or creator',
-    parties: pbfCustomerOf, partyTab: 'Party', partyNoun: 'Customer', partyKinds: true, countryPick: true,
+    parties: pbfCustomerOf, partyTab: 'Debtors', partyNoun: 'Customer', partyKinds: true, oneKind: true, countryPick: true,
     details: row => [row.customerName || 'No customer', [pbfItems(row), row.quotationCode && `Quotation ${row.quotationCode}`, row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
   },
   // Trade Management › Delivery Note: the Quotation's filter. Employee is the note's Created By (salesman).
   dn: {
     tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'DN', searchHint: 'customer, reference or creator',
-    parties: pbfCustomerOf, partyTab: 'Party', partyNoun: 'Customer', partyKinds: true, countryPick: true,
+    parties: pbfCustomerOf, partyTab: 'Debtors', partyNoun: 'Customer', partyKinds: true, oneKind: true, countryPick: true,
     details: row => [row.customerName || 'No customer', [pbfItems(row), row.referenceNo && `Ref ${row.referenceNo}`, row.salesman && `Created by ${row.salesman}`].filter(Boolean).join(' · ')],
     employee: { key: 'salesman', label: 'Created By' },
   },
   // Transaction Entry › Tax Invoice: the Delivery Note's filter. Employee: the Created By of the document it came from.
   ti: {
     tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'Invoice', searchHint: 'customer, reference or creator',
-    parties: pbfCustomerOf, partyTab: 'Party', partyNoun: 'Customer', partyKinds: true, countryPick: true,
+    parties: pbfCustomerOf, partyTab: 'Debtors', partyNoun: 'Customer', partyKinds: true, oneKind: true, countryPick: true,
     details: row => [row.customerName || 'No customer', [pbfItems(row), row.referenceNo && `Ref ${row.referenceNo}`, row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
   },
   // Transaction Entry › Invoice › Proforma Invoice: the same.
   pi: {
     tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'Invoice', searchHint: 'customer, reference or creator',
-    parties: pbfCustomerOf, partyTab: 'Party', partyNoun: 'Customer', partyKinds: true, countryPick: true,
+    parties: pbfCustomerOf, partyTab: 'Debtors', partyNoun: 'Customer', partyKinds: true, oneKind: true, countryPick: true,
     details: row => [row.customerName || 'No customer', [pbfItems(row), row.referenceNo && `Ref ${row.referenceNo}`, row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
   },
   // Transaction Entry › Invoice › POS: the Tax Invoice's filter. Employee: who made the sale.
   pos: {
     tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'POS', searchHint: 'customer, memo, counter or creator',
-    parties: pbfCustomerOf, partyTab: 'Customer', partyNoun: 'Customer', countryPick: true,
+    parties: pbfCustomerOf, partyTab: 'Debtors', partyNoun: 'Customer', partyKinds: true, oneKind: true, countryPick: true,
     details: row => [row.customerName, [pbfItems(row), row.warehouseName, row.referenceNo && `Ref ${row.referenceNo}`, row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
   },
   // Transaction Entry › Invoice › Souq Invoice: the POS Invoice's filter.
   souq: {
     tabs: ['all', 'date', 'party', 'vat', 'value', 'disc', 'qty', 'emp'], short: 'Souq', searchHint: 'customer, stock point or creator',
-    parties: pbfCustomerOf, partyTab: 'Customer', partyNoun: 'Customer', countryPick: true,
+    parties: pbfCustomerOf, partyTab: 'Debtors', partyNoun: 'Customer', partyKinds: true, oneKind: true, countryPick: true,
     details: row => [row.customerName, [pbfItems(row), row.warehouseName, row.paymentMode, row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
   },
@@ -22442,7 +22475,7 @@ const PB_DOC_FILTERS = {
   // purchase order (or its GRN's).
   pe: {
     tabs: ['all', 'date', 'party', 'value', 'qty', 'emp'], short: 'Purchase', searchHint: 'supplier, invoice, PO / GRN or creator',
-    parties: pbfSupplierOf, partyTab: 'Party', partyNoun: 'Supplier', partyKinds: true, countryPick: true,
+    parties: pbfSupplierOf, partyTab: 'Creditors', partyNoun: 'Supplier', partyKinds: true, oneKind: true, countryPick: true,
     details: row => [row.supplierName || 'No supplier', [pbfItems(row), row.supplierInvoiceNo && `Inv ${row.supplierInvoiceNo}`, row.reference,
       row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
@@ -22450,7 +22483,7 @@ const PB_DOC_FILTERS = {
   // Transaction Entry › Sales Entry: the Purchase Entry's filter. Employee: the Created By of its tax invoice (or delivery note).
   se: {
     tabs: ['all', 'date', 'party', 'value', 'qty', 'emp'], short: 'Sales', searchHint: 'customer, ref no, invoice / DN or creator',
-    parties: pbfCustomerOf, partyTab: 'Party', partyNoun: 'Customer', partyKinds: true, countryPick: true,
+    parties: pbfCustomerOf, partyTab: 'Debtors', partyNoun: 'Customer', partyKinds: true, oneKind: true, countryPick: true,
     details: row => [row.customerName || 'No customer', [pbfItems(row), row.customerRefNo && `Ref ${row.customerRefNo}`, row.reference,
       row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
@@ -22949,7 +22982,7 @@ const rrf = { op: 'eq', list: null, F: rrfBlank(), sel: new Set(), tab: 'all', v
 const rrfEl = suffix => byId(`rrf-${suffix}`);
 const rrfEsc = text => String(text ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const rrfSlash = d => d.split('-').reverse().join('/');
-const rrfLong = d => { const [y, m, day] = d.split('-'); return `${Number(day)} ${RRF_MONTHS[Number(m) - 1]} ${y}`; };
+const rrfLong = d => { const [y, m, day] = d.split('-'); return `${day}/${m}/${y}`; };
 
 // A list row as the filter sees it.
 function rrfRow(row) {
@@ -23015,7 +23048,8 @@ function filterHooks(settings) {
   };
 }
 // Return & Replacement: every filter, in the crimson.
-const RR_LIST_HOOKS = filterHooks({ theme: 'return', countryPick: true, tabs: ['all', 'date', 'party', 'vat', 'v', 'p', 's', 'emp'] });
+// oneKind: Debtors (sales return / replacement) or Creditors (purchase return / replacement) only, no switch between them.
+const RR_LIST_HOOKS = filterHooks({ theme: 'return', countryPick: true, oneKind: true, tabs: ['all', 'date', 'party', 'vat', 'v', 'p', 's', 'emp'] });
 // Supply Management: no VAT or discount on these documents; in the orange. A stock adjustment's quantity is its
 // net difference (more counted: +, fewer: −); a stock reservation has no money value, so no Value filter.
 const SM_ADJ_HOOKS = filterHooks({ theme: 'supply', tabs: ['all', 'date', 'v', 's', 'emp'], value: row => pbNum(row.totalValue), qty: row => pbNum(row.netQuantity) });
@@ -23043,9 +23077,9 @@ function openRrFilter(list) {
   // A filter this list does not offer stays off (an older state from another list never applies).
   if (!on.includes('vat')) rrf.F.vat = '';
   rrf.F.parties = on.includes('party') ? rrf.F.parties || [] : [];
-  rrfEl('tab-party').lastChild.textContent = rrfCfg().partyLabel || 'Party';
   rrf.F.countries = rrfCfg().countryPick ? rrf.F.countries || [] : [];
   rrf.partyKind = rrfPartyNoun() === 'Supplier' && !rrfCfg().debtorsOnly ? 'sup' : 'cus';
+  rrfEl('tab-party').lastChild.textContent = rrfCfg().partyLabel || (rrfCfg().oneKind ? PARTY_KINDS[rrf.partyKind].many : 'Party');
   rrfEl('pq').value = '';
   if (on.includes('party') || rrfCfg().countryPick) loadPartyDir().then(() => { if (byId('rr-filter').open) rrfRender(); });
   for (const k of Object.keys(rrf.F.num)) if (!on.includes(k)) rrf.F.num[k] = pbfNumEmpty();
@@ -23133,7 +23167,7 @@ function rrfRender() {
   rrfEl('srch-doc').hidden = tab !== 'all';
   rrfEl('srch-emp').hidden = tab !== 'emp';
   rrfEl('srch-pty').hidden = tab !== 'party';
-  rrfEl('tb-kind').hidden = tab !== 'party' || Boolean(rrfCfg().debtorsOnly);
+  rrfEl('tb-kind').hidden = tab !== 'party' || Boolean(rrfCfg().debtorsOnly || rrfCfg().oneKind);
   if (tab === 'party') {
     rrfEl('pq').placeholder = `Search ${rrfKindNames(rrf.partyKind).one.toLowerCase()} by name or code...`;
     rrfEl('pq').setAttribute('aria-label', rrfEl('pq').placeholder.replace(/\.\.\.$/, ''));
@@ -23330,7 +23364,7 @@ function rrfTop() {
   const tab = rrf.tab;
   if (tab === 'all') return [rrfEl('q'), rrfEl('country')].filter(rrfVisible);
   if (tab === 'emp') return [rrfEl('eq')];
-  if (tab === 'party') return [rrfEl('pq'), ...(rrfCfg().debtorsOnly ? [] : rrfEl('tb-kind').querySelectorAll('[data-kind]'))];
+  if (tab === 'party') return [rrfEl('pq'), ...(rrfCfg().debtorsOnly || rrfCfg().oneKind ? [] : rrfEl('tb-kind').querySelectorAll('[data-kind]'))];
   if (tab === 'vat') return [rrfEl('vat-clr'), rrfEl('vat')].filter(rrfVisible);
   if (RRF_NUM[tab]) return [rrfEl('num-clr'), ...rrfEl('ops').children, rrfEl('num')].filter(rrfVisible);
   return [];
@@ -24254,7 +24288,7 @@ function soCostingParts(doc, { picked = null, customer = null } = {}) {
   const payment = [text(doc.paymentMode), doc.paymentMode === 'Credit' && text(doc.creditPeriod)].filter(Boolean).join(' · ') || 'As agreed';
   const base = BASE_CURRENCY;
   const showSupplierCurrency = oneCurrency && oneCurrency !== base;
-  const meta = [['Ref No', text(doc.code) || '—'], ['Date', String(doc.orderDate || doc.date || '').slice(0, 10) || '—'], ['Ref Quotation / PO', refs, 'ref'],
+  const meta = [['Ref No', text(doc.code) || '—'], ['Date', pbDate(doc.orderDate || doc.date) || '—'], ['Ref Quotation / PO', refs, 'ref'],
     ['Payment Terms', payment], [showSupplierCurrency ? 'Currency / Supplier Currency' : 'Currency', showSupplierCurrency ? `${base} / ${oneCurrency}` : base]];
   const metaGrid = el('dl', 'ps-meta');
   metaGrid.style.setProperty('--ps-cols', String(meta.length));

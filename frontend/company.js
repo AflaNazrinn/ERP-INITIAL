@@ -13,6 +13,12 @@ const form = $('cc-form');
 let csrfToken = null;
 let codeIsAuto = true;
 let busy = false;
+// Edit Company (company.html?edit=1, from the dashboard's company logo, an admin only): the signed-in company's
+// details filled in, the sign-in too (a new password only when one is typed); the code fixed, a file left alone keeps
+// the saved one (saved: their names). Saved with POST api/company-profile.php; Esc and Back return to the dashboard.
+const EDIT = new URLSearchParams(location.search).has('edit');
+const saved = {};
+const SAVED_URL = key => `api/company-profile.php?file=${key}`;
 
 const SECTIONS = {
   basic:        ['companyName', 'companyCode', 'companyType', 'businessType'],
@@ -93,7 +99,7 @@ const LOOKUPS = {
 const REQUIRED = [
   ['companyName', 'Company Name'], ['companyCode', 'Company Code'], ['logo', 'Company Logo'], ['letterhead', 'Letterhead'],
   ['username', 'Username'], ['password', 'Password'], ['confirmPassword', 'Confirm Password'],
-];
+].filter(([key]) => !EDIT || ['companyName', 'username'].includes(key));   // Edit Company: the saved files and password stay
 const FILE_RULES = {
   logo:           { label: 'Company logo', types: ['png', 'jpg', 'jpeg', 'svg'], maxMb: 2 },
   letterhead:     { label: 'Letterhead', types: ['pdf', 'png', 'jpg', 'jpeg'], maxMb: 10 },
@@ -110,9 +116,10 @@ let keyRequired = false;
 
 const field = key => $(`cc-${key}`);
 function hasValue(key) {
-  if (FILE_KEYS.includes(key)) return files[key] !== null;
+  if (FILE_KEYS.includes(key)) return files[key] !== null || Boolean(saved[key]);
   if (key === 'vatApplicable') return true;
-  if (key === 'companyCode' && codeIsAuto) return true;                              // the server gives it
+  if (key === 'companyCode' && (codeIsAuto || EDIT)) return true;                    // the server gives it (or keeps it)
+  if (EDIT && (key === 'password' || key === 'confirmPassword')) return true;        // empty: the password stays
   if (key === 'vatPercentage' && field('vatApplicable').value === '0') return true;   // not needed without VAT
   return field(key).value.trim() !== '';
 }
@@ -251,17 +258,19 @@ function setFile(key, file) {
   setFieldError(key, '');
 
   const tile = form.querySelector(`.cc-doc[data-file="${key}"]`);
-  tile.classList.toggle('is-set', Boolean(file));
-  tile.querySelector('[data-sub]').textContent = file ? `${file.name} · ${sizeText(file.size)}` : tile.dataset.hint;
-  tile.querySelector('[data-sub]').title = file ? file.name : '';
+  const kept = !file && saved[key];                              // Edit Company: the saved file stays
+  tile.classList.toggle('is-set', Boolean(file || kept));
+  tile.querySelector('[data-sub]').textContent = file ? `${file.name} · ${sizeText(file.size)}` : kept ? `Saved · ${saved[key]}` : tile.dataset.hint;
+  tile.querySelector('[data-sub]').title = file ? file.name : kept || '';
   const button = tile.querySelector('.cc-mini-btn');
-  if (button) button.textContent = file ? 'Change' : 'Upload';
+  if (button) button.textContent = file || kept ? 'Change' : 'Upload';
   const icon = tile.querySelector('.cc-doc-icon');
   icon.querySelector('img')?.remove();
-  icon.querySelector('svg').hidden = Boolean(key === 'logo' && objectUrls[key]);
-  if (key === 'logo' && objectUrls[key]) {
+  const logoSrc = key === 'logo' ? objectUrls[key] || (kept ? SAVED_URL('logo') : null) : null;
+  icon.querySelector('svg').hidden = Boolean(logoSrc);
+  if (logoSrc) {
     const img = document.createElement('img');
-    img.src = objectUrls[key];
+    img.src = logoSrc;
     img.alt = '';
     icon.append(img);
   }
@@ -269,18 +278,23 @@ function setFile(key, file) {
   updateProgress();
 }
 
+// Edit Company with no new letterhead: the saved one (an image shown here, a PDF opened in a new tab).
+const savedLetterhead = () => (!files.letterhead && saved.letterhead ? saved.letterhead : null);
+const letterheadUrl = () => objectUrls.letterhead || (/\.(png|jpe?g)$/i.test(savedLetterhead() || '') ? SAVED_URL('letterhead') : null);
 function showLetterhead() {
-  const file = files.letterhead;
+  const kept = savedLetterhead();
+  const file = files.letterhead || (kept ? { name: kept } : null);
+  const url = letterheadUrl();
   const img = $('cc-preview-img');
-  $('cc-preview-open').hidden = !(file && objectUrls.letterhead);
-  $('cc-letterhead-view').hidden = !(file && !objectUrls.letterhead);          // a PDF: opens in a new tab
-  if (objectUrls.letterhead) img.src = objectUrls.letterhead; else img.removeAttribute('src');
-  $('cc-preview-empty').hidden = Boolean(file && objectUrls.letterhead);
+  $('cc-preview-open').hidden = !(file && url);
+  $('cc-letterhead-view').hidden = !(file && !url);          // a PDF: opens in a new tab
+  if (url) img.src = url; else img.removeAttribute('src');
+  $('cc-preview-empty').hidden = Boolean(file && url);
   $('cc-preview-title').textContent = file ? file.name : 'No letterhead yet';
-  $('cc-preview-text').textContent = file
-    ? `PDF letterhead · ${sizeText(file.size)}`
+  $('cc-preview-text').textContent = kept ? 'Saved letterhead'
+    : file ? `PDF letterhead · ${sizeText(file.size)}`
     : 'Upload your letterhead or generate one from the company details';
-  $('cc-letterhead-remove').hidden = !file;
+  $('cc-letterhead-remove').hidden = !files.letterhead;
   form.querySelector('[data-pick="letterhead"] span').textContent = file ? 'Upload another' : 'Upload';
   $('cc-generate').querySelector('span').textContent = file ? 'Generate again' : 'Generate';
 }
@@ -490,6 +504,16 @@ function openGen() {
 /* The letterhead full size: an image in a popup (#cc-view); a PDF in a new tab (the page may not embed one). */
 let pdfUrl = null;
 function viewLetterhead() {
+  const kept = savedLetterhead();
+  if (kept) {                                                    // Edit Company: the saved letterhead
+    if (!letterheadUrl()) { window.open(SAVED_URL('letterhead'), '_blank', 'noopener'); return; }
+    $('cc-view-img').src = letterheadUrl();
+    $('cc-view-name').textContent = kept;
+    document.documentElement.classList.add('has-modal');
+    $('cc-view').showModal();
+    $('cc-view').querySelector('[data-view="close"]').focus();
+    return;
+  }
   const file = files.letterhead;
   if (!file) return;
   if (!objectUrls.letterhead) {
@@ -1276,7 +1300,7 @@ let dirty = false;
 function leave() {
   if (dirty && !busy && !confirm('Leave this page? What you typed here is not saved.')) return;
   dirty = false;                                   // asked already: no second question from beforeunload
-  location.href = 'login.html';
+  location.href = EDIT ? 'dashboard.html' : 'login.html';
 }
 
 /* ---------- submit ---------- */
@@ -1303,8 +1327,9 @@ function checkLocally() {
   const password = field('password').value;
   if (password && password.length < 8) errors.password = 'The password needs at least 8 characters.';
   if (field('confirmPassword').value && field('confirmPassword').value !== password) errors.confirmPassword = 'The two passwords are not the same.';
+  if (EDIT && password && !field('confirmPassword').value) errors.confirmPassword = 'Type the new password again.';
   if (field('vatApplicable').value === '1' && !/^\d{1,3}(\.\d{1,2})?$/.test(field('vatPercentage').value.trim())) errors.vatPercentage = 'Enter the VAT percentage, e.g. 5.';
-  if (keyRequired && !field('accessKey').value) errors.accessKey = 'Enter the access key.';
+  if (keyRequired && !EDIT && !field('accessKey').value) errors.accessKey = 'Enter the access key.';
   for (const input of form.querySelectorAll('[data-check]')) {      // email and phone
     const message = fieldCheckProblem(input);
     if (message) errors[input.name] = message;
@@ -1320,7 +1345,7 @@ function setBusy(on) {
   busy = on;
   $('cc-submit').disabled = on;
   $('cc-submit').classList.toggle('is-busy', on);
-  $('cc-submit-label').textContent = on ? 'Creating…' : 'Create Company';
+  $('cc-submit-label').textContent = EDIT ? (on ? 'Saving…' : 'Save Changes') : on ? 'Creating…' : 'Create Company';
 }
 
 async function submit(event) {
@@ -1337,17 +1362,18 @@ async function submit(event) {
   const body = new FormData();
   for (const el of form.querySelectorAll('[name]')) {
     if (el.name === 'vatPercentage' && field('vatApplicable').value === '0') continue;
+    if (EDIT && ['companyCode', 'accessKey'].includes(el.name)) continue;   // Edit Company: the code stays, no access key
     body.append(el.name, el.type === 'password' ? el.value : el.value.trim());
   }
   if (!field('accountHolder').value.trim()) body.set('accountHolder', field('companyName').value.trim());
-  if (codeIsAuto) body.set('codeAuto', '1');
+  if (codeIsAuto && !EDIT) body.set('codeAuto', '1');
   body.set('phone', phoneValue());                              // "+968 2450 4278"                    // the server assigns the next code
   for (const key of FILE_KEYS) if (files[key]) body.append(key, files[key], files[key].name);   // certificates may be left out
 
   setBusy(true);
   try {
     if (!csrfToken) await loadSession();
-    const send = () => fetch('api/companies.php', {
+    const send = () => fetch(EDIT ? 'api/company-profile.php' : 'api/companies.php', {
       method: 'POST', credentials: 'same-origin', body,
       headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
     });
@@ -1361,7 +1387,8 @@ async function submit(event) {
     const fields = result?.fields || {};
     for (const [key, message] of Object.entries(fields)) setFieldError(key, message);
     if (Object.keys(fields).length) focusFirstError(Object.keys(fields));
-    else showAlert(result?.error || (response.status === 413 ? 'The files are too large for this server.' : 'The company could not be created. Please try again.'));
+    else showAlert(result?.error || (response.status === 413 ? 'The files are too large for this server.'
+      : EDIT ? 'The company could not be saved. Please try again.' : 'The company could not be created. Please try again.'));
   } catch {
     showAlert('The server could not be reached. Check that the backend is running.');
   }
@@ -1370,6 +1397,16 @@ async function submit(event) {
 
 function done({ code, name }) {
   dirty = false;
+  if (EDIT) {
+    try { localStorage.setItem('ge-company-name', name); } catch { /* private window */ }
+    $('cc-done-title').textContent = 'Company updated';
+    $('cc-done-text').textContent = `The details of ${name} (${code}) have been saved.`;
+    $('cc-done-link').href = 'dashboard.html';
+    $('cc-done-link').textContent = 'Back to dashboard';
+    $('cc-done').hidden = false;
+    $('cc-done-link').focus();
+    return;
+  }
   // The sign-in page shows this company's name as its heading.
   try { localStorage.setItem('ge-company', code); localStorage.setItem('ge-company-name', name); } catch { /* private window */ }
   const text = $('cc-done-text');
@@ -1513,6 +1550,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('scroll', event => { if (selectMenu.node && !selectMenu.node.contains(event.target)) closeSelectMenu(); }, true);
   window.addEventListener('beforeunload', event => { if (dirty && !busy) event.preventDefault(); });
 
+  if (EDIT) { await startEdit(); return; }
   setVat('1');
   setCodeMode(true);
   showLetterhead();
@@ -1534,6 +1572,83 @@ document.addEventListener('DOMContentLoaded', async () => {
     showAlert('The server could not be reached. Check that the backend is running.');
   }
 });
+
+/* Edit Company: the page for an admin signed in to a company, with its saved details filled in. Anyone else
+   is sent back (the server refuses their save too). */
+async function startEdit() {
+  document.title = 'Edit Company · Growth Engine';
+  $('cc-title').textContent = 'Edit Company';
+  // Login Account: the company sign-in; a password only to change it.
+  for (const key of ['password', 'confirmPassword']) {
+    field(key).required = false;
+    field(key).closest('.cc-row').querySelector('.cc-req')?.remove();
+  }
+  field('password').placeholder = 'Leave empty to keep the current password';
+  field('confirmPassword').placeholder = 'Type the new password again';
+  $('cc-key-row').hidden = true;
+  $('cc-code-auto').hidden = true;
+  $('cc-code-edit').hidden = true;
+  field('companyCode').readOnly = true;
+  field('companyCode').title = 'The company code cannot be changed.';
+  codeIsAuto = false;
+  for (const link of document.querySelectorAll('[data-back]')) {
+    link.href = 'dashboard.html';
+    link.lastChild.textContent = link.classList.contains('cc-foot-back') ? 'Back to dashboard' : ' Back to dashboard';
+  }
+  for (const item of document.querySelectorAll('.cc-keys li')) {
+    if (/Create$/.test(item.textContent)) item.lastChild.textContent = ' Save';
+    if (/Sign in$/.test(item.textContent)) item.lastChild.textContent = ' Dashboard';
+  }
+  $('cc-clear').hidden = true;
+  setBusy(false);
+  let profile;
+  try {
+    const session = await (await fetch('api/session.php', { headers: { Accept: 'application/json' }, credentials: 'same-origin' })).json();
+    csrfToken = session.data?.csrfToken;
+    if (!session.data?.user) { location.href = 'login.html'; return; }
+    if (!session.data.user.admin) {
+      showAlert('Only an admin can edit the company. Ask your admin.');
+      $('cc-submit').disabled = true;
+      return;
+    }
+    const response = await fetch('api/company-profile.php?edit=1', { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    profile = (await response.json()).data;
+    // The seal is kept on its own (api/company-seal.php), not in the profile.
+    const seal = await fetch('api/company-seal.php', { headers: { Accept: 'application/json' }, credentials: 'same-origin' }).then(r => r.json()).catch(() => null);
+    if (profile && seal?.data?.name) profile.files = { ...profile.files, seal: seal.data.name };
+  } catch {
+    showAlert('The server could not be reached. Check that the backend is running.');
+    return;
+  }
+  if (!profile) { showAlert('The company details could not be loaded.'); return; }
+  fillFromProfile(profile);
+  dirty = false;
+  field('companyName').focus();
+}
+
+function fillFromProfile(p) {
+  const set = (key, value) => { if (field(key) && value !== null && value !== undefined) field(key).value = String(value); };
+  set('companyName', p.companyName);
+  set('username', p.adminUsername);
+  set('companyCode', p.companyCode);
+  for (const key of ['companyType', 'businessType', 'crNumber', 'legalStructure', 'building', 'street', 'area', 'city', 'country',
+    'poBox', 'postalCode', 'email', 'website', 'bankName', 'accountHolder', 'accountNumber', 'iban', 'swiftCode']) set(key, p[key]);
+  set('crExpiry', p.crExpiryDate);
+  set('vatNumber', p.vatRegNumber);
+  set('financialYearStart', p.financialYearStart);
+  const currency = CURRENCIES.find(row => row.code === p.baseCurrency);
+  if (currency) setLookupValue(field('baseCurrency'), currency);
+  // "+968 2450 4278": the calling code into its dropdown, the rest into Phone.
+  const phone = String(p.phone || '').trim();
+  const dial = COUNTRIES.map(c => c.dial).sort((a, b) => b.length - a.length).find(code => phone.startsWith(`${code} `) || phone.startsWith(code));
+  if (dial) { $('cc-phoneCode').value = dial; set('phone', phone.slice(dial.length).trim()); } else set('phone', phone);
+  setVat(Number(p.vatApplicable) ? '1' : '0');
+  if (p.vatPercentage !== null && p.vatPercentage !== undefined) set('vatPercentage', Number(p.vatPercentage));
+  if (p.termsConditions) set('termsConditions', p.termsConditions);
+  Object.assign(saved, Object.fromEntries(Object.entries(p.files || {}).filter(([, name]) => name)));
+  for (const key of FILE_KEYS) setFile(key, null);
+  updateProgress();
+}
 
 /* Esc never takes the browser out of full screen. Firefox-based browsers leave full screen on any Esc the page
    does not claim (preventDefault), and a popup closed by the browser's own Esc handling never claims it. So

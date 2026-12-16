@@ -196,6 +196,107 @@ function company_create(array $post, array $files): array
     });
 }
 
+/*
+ * Edit Company (company.html?edit=1 → POST api/company-profile.php; an admin only, PERMISSION_ADMIN_WRITES): the
+ * signed-in company's details, files and sign-in (the admin account: username, and the password when one is typed).
+ * The code stays (its database and storage folder are named after it). A file left out keeps the saved one. The
+ * name, CR number, VAT reg. number and username must still be no other company's or user's; companyconfig.php gets
+ * the new name, numbers and username.
+ */
+function company_admin_account(): ?array
+{
+    return query('SELECT * FROM users WHERE is_admin = 1 ORDER BY id LIMIT 1')->fetch() ?: null;
+}
+
+function company_update(array $post, array $files): array
+{
+    require_once __DIR__ . '/users.php';                 // username_taken()
+    $code = (string) active_company()['code'];
+    $post['companyCode'] = $code;
+    $admin = company_admin_account();
+    $errors = [];
+    try {
+        [$profile, $account] = company_validate($post, true);
+    } catch (ValidationError $e) {
+        $errors = $e->fields;
+    }
+    try {
+        $uploads = company_validate_files($files, false);
+    } catch (ValidationError $e) {
+        $errors += $e->fields;
+    }
+    if (!isset($errors['username']) && isset($account) && username_taken($account['username'], $admin ? (int) $admin['id'] : null)) {
+        $errors['username'] = 'This username is already used. Choose another.';
+    }
+    if ($errors) {
+        throw new ValidationError($errors);
+    }
+
+    return company_config_locked(static function () use ($profile, $account, $uploads, $code, $admin): array {
+        $config = company_config(true);
+        $others = $config;
+        unset($others['companies'][$code]);
+        if ($duplicates = company_duplicates($others, $profile)) {
+            throw new ValidationError($duplicates);
+        }
+        $directory = storage_dir() . '/company';
+        if (!is_dir($directory) && !mkdir($directory, 0750, true)) {
+            throw new RuntimeException('Cannot create the company storage folder: the storage folder must be writable.');
+        }
+        $stale = [];
+        foreach ($uploads as $key => $file) {
+            $column = COMPANY_FILES[$key][3];
+            $stored = "company/$column." . $file['extension'];
+            // The same file with another extension (a PNG logo replaced by a JPG): the old one goes.
+            foreach (COMPANY_FILES[$key][1] as $extension) {
+                $other = "company/$column." . ($extension === 'jpeg' ? 'jpg' : $extension);
+                if ($other !== $stored && is_file(storage_dir() . "/$other")) {
+                    $stale[] = $other;
+                }
+            }
+            if (!move_uploaded_file($file['tmp_name'], storage_dir() . "/$stored")) {
+                throw new RuntimeException('Could not store the uploaded file.');
+            }
+            if ($key === 'seal') {
+                continue;                             // no profile column: the file itself is the seal
+            }
+            $profile["{$column}_path"] = $stored;
+            $profile["{$column}_name"] = $file['name'];
+        }
+        transaction(static function () use ($profile, $account, $admin): void {
+            $columns = array_keys($profile);
+            query('INSERT INTO company_profile (id, ' . implode(', ', $columns) . ') VALUES (1, ' . implode(', ', array_fill(0, count($columns), '?')) . ')'
+                . ' ON DUPLICATE KEY UPDATE ' . implode(', ', array_map(static fn ($c) => "$c = VALUES($c)", $columns)), array_values($profile));
+            if ($admin !== null) {
+                $row = ['username' => $account['username']];
+                if ($account['password'] !== '') {
+                    $row['password_hash'] = password_hash_for($account['password']);
+                    if (function_exists('user_password_encrypt')) {
+                        $row['password_secret'] = user_password_encrypt($account['password']);
+                    }
+                }
+                query('UPDATE users SET ' . implode(' = ?, ', array_keys($row)) . ' = ? WHERE id = ?', [...array_values($row), (int) $admin['id']]);
+            }
+        });
+        foreach (array_unique($stale) as $path) {
+            @unlink(storage_dir() . "/$path");
+        }
+        if ($admin !== null && (int) $admin['id'] === (int) ($_SESSION['user']['id'] ?? 0)) {
+            $_SESSION['user']['username'] = $account['username'];   // the signed-in admin renamed their own sign-in
+        }
+        if (isset($config['companies'][$code])) {
+            $config['companies'][$code]['name'] = $profile['company_name'];
+            $config['companies'][$code]['cr_number'] = $profile['cr_number'];
+            $config['companies'][$code]['vat_number'] = $profile['vat_reg_number'];
+            if ($admin !== null) {
+                $config['companies'][$code]['username'] = $account['username'];
+            }
+            company_config_write($config);
+        }
+        return ['code' => $code, 'name' => $profile['company_name']];
+    });
+}
+
 /* A name or number as compared for duplicates: capitals, letters and digits only
    ("Bluesun International L.L.C." and "BLUESUN INTERNATIONAL LLC" are the same company). */
 function company_identity(?string $value): string
@@ -295,7 +396,8 @@ function company_name_candidates(string $base, int $max): array
 }
 
 /* The form's fields as [company_profile row, { username, password }]; throws ValidationError. */
-function company_validate(array $post): array
+/* $optionalPassword: Edit Company, where an empty password keeps the current one. */
+function company_validate(array $post, bool $optionalPassword = false): array
 {
     $in = new Input($post);
     $name = $in->name('companyName', 'Company name', 150);
@@ -365,7 +467,9 @@ function company_validate(array $post): array
         $in->fail('username', 'Username: 3 to 50 letters, digits or . _ @ - (no spaces).');
     }
     $password = mb_strtoupper((string) ($post['password'] ?? ''));   // in capitals, as the page types it
-    if (mb_strlen($password) < 8) {
+    if ($optionalPassword && $password === '') {
+        // Edit Company: the password stays as it is.
+    } elseif (mb_strlen($password) < 8) {
         $in->fail('password', 'The password needs at least 8 characters.');
     } elseif (mb_strlen($password) > 200) {
         $in->fail('password', 'The password must be at most 200 characters.');
@@ -379,11 +483,13 @@ function company_validate(array $post): array
 
 /* The uploads, checked: key => { tmp_name, name, extension }. A required file that is missing is an error;
    an optional one (the certificates) is simply left out. */
-function company_validate_files(array $files): array
+/* $requireAll: false on Edit Company, where a file left out keeps the saved one. */
+function company_validate_files(array $files, bool $requireAll = true): array
 {
     $errors = [];
     $valid = [];
     foreach (COMPANY_FILES as $key => [$label, $allowed, $max, , $required]) {
+        $required = $required && $requireAll;
         $file = $files[$key] ?? null;
         if (!is_array($file) || is_array($file['name'] ?? null) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
             if ($required) {

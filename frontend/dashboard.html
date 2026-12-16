@@ -30,6 +30,11 @@
         <span id="header-user" class="header-user"></span>
       </span>
       <span class="header-divider" aria-hidden="true"></span>
+      <!-- Edit Company (company.html?edit=1): the company's details, logo, letterhead, seal and sign-in. An admin only. -->
+      <a id="header-edit-company" class="quick-menu-btn header-edit-company" href="company.html?edit=1" title="Edit the company's details, files and sign-in (admin only)" hidden>
+        <span class="quick-menu-label">Edit Company</span>
+      </a>
+      <span class="header-divider" aria-hidden="true" id="header-edit-company-divider" hidden></span>
       <!-- My Loans (#/employee/loan-request, Loan Request): the signed-in employee's loan requests; the dot counts changed terms to answer.
            Hidden for a sign-in without an employee. -->
       <a id="header-my-loans" class="quick-menu-btn header-loans" href="#/employee/loan-request" title="My loan and salary advance requests" hidden>
@@ -8256,7 +8261,7 @@
         <div class="rrf-tb-r" id="rrf-tb-num">
           <button type="button" class="rrf-lnk" id="rrf-num-clr" hidden>Clear</button>
           <div class="rrf-ops" id="rrf-ops" role="group" aria-label="Condition">
-            <button type="button" data-o="eq" aria-pressed="false" title="Equal to" aria-label="Equal to">=</button><button type="button" data-o="lt" aria-pressed="false" title="Less than" aria-label="Less than">&lt;</button><button type="button" data-o="gt" aria-pressed="false" title="Greater than" aria-label="Greater than">&gt;</button>
+            <button type="button" data-o="eq" aria-pressed="false" title="Equal to" aria-label="Equal to">=</button><button type="button" data-o="lt" aria-pressed="false" title="Less than" aria-label="Less than">&lt;x</button><button type="button" data-o="gt" aria-pressed="false" title="Greater than" aria-label="Greater than">&gt;x</button>
           </div>
           <label class="rrf-num"><b id="rrf-num-u">OMR</b><input id="rrf-num" inputmode="decimal" autocomplete="off" aria-label="Value"></label>
         </div>
@@ -8337,7 +8342,7 @@
         <div id="pbf-tb-num" class="pbf-tb-tools">
           <button type="button" class="pbf-link" data-pbf="num-clear">Clear</button>
           <div id="pbf-ops" class="pbf-ops" role="group" aria-label="Condition">
-            <button type="button" data-op="eq" aria-pressed="false" title="Equal to" aria-label="Equal to">=</button><button type="button" data-op="lt" aria-pressed="false" title="Less than" aria-label="Less than">&lt;</button><button type="button" data-op="gt" aria-pressed="false" title="Greater than" aria-label="Greater than">&gt;</button>
+            <button type="button" data-op="eq" aria-pressed="false" title="Equal to" aria-label="Equal to">=</button><button type="button" data-op="lt" aria-pressed="false" title="Less than" aria-label="Less than">&lt;x</button><button type="button" data-op="gt" aria-pressed="false" title="Greater than" aria-label="Greater than">&gt;x</button>
           </div>
           <label class="pbf-num"><b id="pbf-num-unit"></b><input id="pbf-num" type="text" inputmode="decimal" autocomplete="off" aria-label="Value"></label>
         </div>

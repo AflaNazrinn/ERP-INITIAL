@@ -277,6 +277,22 @@ function serve_bulk_delete(callable $delete): array
     return bulk_delete_records($ids, $delete);
 }
 
+/* A record an import created: imported = 1 (migration 2026_12_16_001), its updated_at left as it was. Nothing on a
+   table without the column (a master the Audit Trail does not list, or a database without the migration yet). */
+function bulk_mark_imported(string $endpoint, mixed $record): void
+{
+    $table = MASTER_UNIQUE[$endpoint][0] ?? null;
+    $id = is_array($record) ? (int) ($record['id'] ?? 0) : 0;
+    if ($table === null || $id < 1) {
+        return;
+    }
+    try {
+        query("UPDATE `$table` SET imported = 1, updated_at = updated_at WHERE id = ?", [$id]);
+    } catch (PDOException) {
+        // no imported column here
+    }
+}
+
 function serve_bulk_save(callable $save): array
 {
     $records = json_input()['records'] ?? null;
@@ -312,7 +328,11 @@ function serve_bulk_save(callable $save): array
             $kept = $id === null ? bulk_kept_code($endpoint, $entry['keepCode'] ?? null) : null;
             import_document_code($kept);
             import_code_table($kept === null ? null : MASTER_UNIQUE[$endpoint][0]);
-            $results[] = ['ok' => true, 'record' => $save($data, $id)];
+            $record = $save($data, $id);
+            if ($id === null) {
+                bulk_mark_imported($endpoint, $record);   // the Audit Trail: "Imported a …", not "Created a …"
+            }
+            $results[] = ['ok' => true, 'record' => $record];
         } catch (ValidationError $e) {
             $results[] = ['ok' => false, 'error' => $e->getMessage(), 'fields' => $e->fields];
         } catch (NotFound | Conflict $e) {

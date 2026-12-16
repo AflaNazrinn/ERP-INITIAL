@@ -158,15 +158,20 @@ foreach ($sources as [$table, $codeColumn, $detail, $noun, $module, $byColumn]) 
         // The dashboard needs only the newest few of each table; the Audit Trail page lists them all.
         $limit = $auditPage ? '' : ' LIMIT 5';
         $by = $byColumn ? "TRIM($byColumn)" : "''";
-        $sql = static fn (string $maker) => "SELECT $codeColumn AS code, $detail AS detail, $by AS who, $maker AS maker, created_at, updated_at
-            FROM $table ORDER BY GREATEST(created_at, updated_at) DESC$limit";
+        // imported: made by a list's Import (migration 2026_12_16_001); 0 on a database without the column yet.
+        $sql = static fn (string $maker, string $imported = 'imported') => "SELECT $codeColumn AS code, $detail AS detail, $by AS who, $maker AS maker,
+            $imported AS imported, created_at, updated_at FROM $table ORDER BY GREATEST(created_at, updated_at) DESC$limit";
         // The signed-in user who created it: their employee's name, else the user's own name (Administrator).
         $maker = "(SELECT COALESCE(NULLIF(TRIM(CONCAT(COALESCE(e.first_name, ''), ' ', COALESCE(e.last_name, ''))), ''), NULLIF(TRIM(u.full_name), ''), u.username)
             FROM users u LEFT JOIN employees e ON e.id = u.employee_id WHERE u.id = $table.created_user_id)";
         try {
             $rows = query($sql($maker))->fetchAll();
         } catch (PDOException) {
-            $rows = query($sql("''"))->fetchAll();   // migration 2026_12_01_001 not run yet: no maker column
+            try {
+                $rows = query($sql($maker, '0'))->fetchAll();      // migration 2026_12_16_001 not run yet: no imported column
+            } catch (PDOException) {
+                $rows = query($sql("''", '0'))->fetchAll();     // migration 2026_12_01_001 not run yet: no maker column
+            }
         }
     } catch (PDOException) {
         continue;                                 // a table this company's database does not have yet
@@ -180,7 +185,7 @@ foreach ($sources as [$table, $codeColumn, $detail, $noun, $module, $byColumn]) 
             'at' => date('c', strtotime((string) ($edited ? $row['updated_at'] : $row['created_at']))),
             'user' => $who !== '' ? $who : 'Not recorded',
             'role' => $who === '' ? '' : ($maker === '' && $byColumn === 'requested_by' ? 'Requested By' : 'Created By'),
-            'title' => ($edited ? 'Updated ' : 'Created ') . (preg_match('/^[AEIOU]/', $noun) ? 'an ' : 'a ') . $noun,
+            'title' => ($edited ? 'Updated ' : ((int) $row['imported'] ? 'Imported ' : 'Created ')) . (preg_match('/^[AEIOU]/', $noun) ? 'an ' : 'a ') . $noun,
             'detail' => trim((string) $row['detail']) . ':', 'ref' => '#' . $row['code'],
             'module' => $module, 'status' => $edited ? 'Updated' : 'Completed',
         ];

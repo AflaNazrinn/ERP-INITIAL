@@ -163,8 +163,8 @@ const PERMISSION_ENDPOINTS = [
 /* Endpoints that hold uploaded files: adding or removing one changes the record (create or edit). */
 const PERMISSION_FILE_ENDPOINTS = ['supplier-documents', 'customer-documents', 'item-documents', 'employee-files'];
 
-/* Company settings (logo, seal): admins only. */
-const PERMISSION_ADMIN_WRITES = ['company-icon', 'company-seal'];
+/* Company settings (logo, seal, Edit Company): admins only. */
+const PERMISSION_ADMIN_WRITES = ['company-icon', 'company-seal', 'company-profile'];   // company-profile: Edit Company
 
 /* User Setting (the user accounts): admins only, to read as well as to change. */
 const PERMISSION_ADMIN_ONLY = ['users'];

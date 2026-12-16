@@ -4938,6 +4938,8 @@ td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
 /* Header: My Loans, and the bell's loan entries */
 .header-actions > .header-loans { position: relative; text-decoration: none; color: inherit; }
 .header-actions > .header-loans[hidden], .header-divider[hidden], .header-loans-count[hidden] { display: none; }
+.header-actions > .header-edit-company { text-decoration: none; color: inherit; }   /* Edit Company (an admin only) */
+.header-actions > .header-edit-company[hidden] { display: none; }
 .header-loans-count { min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: #5b21b6; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 18px; text-align: center; }
 .ln-bell-icon { background: #ede9fe; color: #5b21b6; }
 .ln-bell-when { color: #5b21b6; }
