@@ -367,6 +367,9 @@ function stock_on_hand_matrix(array $except = []): array
  */
 function stock_safe_transaction(callable $work): mixed
 {
+    if (stock_checks_deferred()) {
+        return transaction($work);              // a bulk delete checks the stock once, for the whole batch
+    }
     $before = stock_on_hand_matrix();
     return transaction(static function () use ($work, $before) {
         $result = $work();
@@ -582,3 +585,14 @@ function damage_restock_save(array $data): array
     return ['key' => $key, 'qty' => $qty, 'left' => round($available - $qty, 3)];
 }
 
+/* On (true) / off (false) / asked (null): while on, stock_safe_transaction() leaves the stock check to its caller,
+   which checks the whole batch at once (serve_bulk_delete()): working out the stock takes about a second on a
+   large company, twice for every record otherwise. */
+function stock_checks_deferred(?bool $on = null): bool
+{
+    static $deferred = false;
+    if ($on !== null) {
+        $deferred = $on;
+    }
+    return $deferred;
+}

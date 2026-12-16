@@ -29,10 +29,29 @@ function query(string $sql, array $params = []): PDOStatement
     return $statement;
 }
 
-/* Runs $work inside a transaction; rolls back and rethrows on any error. */
+/* transaction() nests (a savepoint inside another transaction): src/bulk_delete.php asks before using it. */
+const DB_NESTED_TRANSACTIONS = true;
+
+/* Runs $work inside a transaction; rolls back and rethrows on any error. Inside another transaction (a bulk
+   delete runs each record's delete in one) it is a savepoint: an error undoes only this part. */
 function transaction(callable $work): mixed
 {
+    static $depth = 0;
     $pdo = db();
+    if ($pdo->inTransaction()) {
+        $point = 'tx_' . (++$depth);
+        $pdo->exec("SAVEPOINT $point");
+        try {
+            $result = $work();
+            $pdo->exec("RELEASE SAVEPOINT $point");
+            return $result;
+        } catch (Throwable $e) {
+            $pdo->exec("ROLLBACK TO SAVEPOINT $point");
+            throw $e;
+        } finally {
+            $depth--;
+        }
+    }
     $pdo->beginTransaction();
     try {
         $result = $work();

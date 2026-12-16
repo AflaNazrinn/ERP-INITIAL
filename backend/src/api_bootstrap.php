@@ -123,6 +123,9 @@ function serve_master(callable $list, callable $find, callable $nextCode, callab
     if ($method === 'POST' && isset($_GET['bulk'])) {
         json_out(serve_bulk_save($save));
     }
+    if ($method === 'DELETE' && isset($_GET['bulk'])) {
+        json_out(serve_bulk_delete($delete));
+    }
     if ($method === 'POST') {
         $data = json_input();
         refuse_duplicate_name(data_version_name(), $data, null);
@@ -257,6 +260,21 @@ function lock_writes(): void
     if ((int) query('SELECT GET_LOCK(?, 30)', [mb_substr($name, 0, 64)])->fetchColumn() !== 1) {
         json_error('The server is busy saving other changes. Please try again.', 503);
     }
+}
+
+/* DELETE ?bulk=1 { "ids": [N, …] }: see bulk_delete_records() in src/bulk_delete.php. */
+function serve_bulk_delete(callable $delete): array
+{
+    require_once __DIR__ . '/bulk_delete.php';
+    $ids = json_input()['ids'] ?? null;
+    if (!is_array($ids) || !array_is_list($ids) || array_filter($ids, static fn ($id) => !is_int($id) || $id < 1)) {
+        json_error('ids must be a list of record ids.', 400);
+    }
+    if (count($ids) > BULK_MAX_DELETES) {
+        json_error('Send at most ' . BULK_MAX_DELETES . ' records a request.', 413);
+    }
+    set_time_limit(600);
+    return bulk_delete_records($ids, $delete);
 }
 
 function serve_bulk_save(callable $save): array

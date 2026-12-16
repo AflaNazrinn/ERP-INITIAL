@@ -11474,7 +11474,8 @@ function createMasterList(config) {
     return true;
   }
 
-  /* Row selection: the tick column (one by one, or every shown row from the header box) and the bar above the
+  /* Row selection: the tick column (one by one, or from the header box every row the search and filter leave, on
+     every page, not only the page on screen) and the bar above the
      table: "3 of 9 suppliers selected", Export Selected (CSV), Delete Selected, Clear selection.
      Space ticks the highlighted row. Ticks survive search and filter; a deleted record drops out. */
   const selection = { all: null, bar: null, text: null };
@@ -11487,8 +11488,8 @@ function createMasterList(config) {
   }
   function syncSelection() {
     if (!selection.bar) return;
-    const shown = [...$('body').rows];
-    const ticked = shown.filter(tr => list.selected.has(tr.dataset.code)).length;
+    const shown = list.shown;                      // every page's rows that meet the search and filter
+    const ticked = shown.filter(row => list.selected.has(row.code)).length;
     selection.all.checked = shown.length > 0 && ticked === shown.length;
     selection.all.indeterminate = ticked > 0 && ticked < shown.length;
     selection.bar.hidden = list.selected.size === 0;
@@ -11507,7 +11508,9 @@ function createMasterList(config) {
       [columns.map(column => column.label), ...rows.map(row => columns.map(column => row[column.key] ?? ''))]);
     showToast('Export ready', `${list.count(rows.length)} saved as CSV.`);
   }
-  // One DELETE per record (the server checks each one); records it refuses stay ticked and are named.
+  // The ticked records in one request (DELETE ?bulk=1, up to 500 a request): the server deletes each as its own
+  // Delete would and checks the stock once for the batch, so a whole import goes in seconds. Records it refuses stay
+  // ticked and are named.
   async function deleteSelected() {
     const rows = selectedRows();
     if (!rows.length) return;
@@ -11519,22 +11522,32 @@ function createMasterList(config) {
     });
     if (!ok) return;
     const failed = [];
-    for (const row of rows) {
+    const done = [];
+    if (rows.length > 50) showToast(`Deleting ${list.count(rows.length)}…`, 'Please wait a moment.');
+    for (let at = 0; at < rows.length; at += 500) {
+      const batch = rows.slice(at, at + 500);
       try {
-        await apiRequest(`${config.api}?id=${row.id}`, { method: 'DELETE' });
-        list.rows.splice(list.rows.indexOf(row), 1);
-        list.selected.delete(row.code);
-        list.applied.delete(row.code);
+        const results = await apiRequest(`${config.api}?bulk=1`, { method: 'DELETE', json: { ids: batch.map(row => row.id) } });
+        const byId = new Map(results.map(result => [result.id, result]));
+        for (const row of batch) {
+          const result = byId.get(row.id);
+          if (result?.ok) done.push(row);
+          else failed.push({ row, message: result?.error || 'Not deleted.' });
+        }
       } catch (error) {
-        failed.push({ row, message: error.message });
+        for (const row of batch) failed.push({ row, message: error.message });
       }
     }
+    const gone = new Set(done);
+    list.rows = list.rows.filter(row => !gone.has(row));
+    for (const row of done) { list.selected.delete(row.code); list.applied.delete(row.code); }
     const deleted = rows.length - failed.length;
     if (deleted) forgetLookups(...config.lookups);
     render();
     if (!failed.length) showToast(`${list.count(deleted)} deleted`, `${named} ${deleted === 1 ? 'was' : 'were'} removed.`);
     else showToast(`${list.count(failed.length)} not deleted`,
-      `${deleted ? `${deleted} deleted. ` : ''}${failed.map(entry => entry.row.code).join(', ')}: ${failed[0].message}`, true);
+      `${deleted ? `${deleted} deleted. ` : ''}${failed.slice(0, 5).map(entry => entry.row.code).join(', ')}`
+      + `${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}: ${failed[0].message}`, true);
     list.focusRow(failed[0]?.row.code);
   }
   function buildSelectionBar() {
@@ -11573,8 +11586,12 @@ function createMasterList(config) {
     // Number columns (Available Stock …) are right-aligned, heading and values alike.
     $('head').replaceChildren(allCell, ...tableColumns.map(column => el('th', ['qty', 'qty-ok'].includes(column.type) ? 'ml-th-num' : '', column.label)),
       el('th', 'ml-col-actions', 'Actions'));
+    // The header box ticks (or unticks) every row the search and filter leave, on all pages.
     allBox.addEventListener('change', () => {
-      for (const tr of $('body').rows) toggleRow(tr, allBox.checked, false);
+      for (const row of list.shown) {
+        if (allBox.checked) list.selected.add(row.code); else list.selected.delete(row.code);
+      }
+      for (const tr of $('body').rows) toggleRow(tr, list.selected.has(tr.dataset.code), false);
       syncSelection();
     });
     selection.all = allBox;

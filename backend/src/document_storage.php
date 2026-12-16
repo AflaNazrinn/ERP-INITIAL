@@ -84,9 +84,52 @@ function store_upload(array $file, string $folder): array
 
 function delete_stored(string $storedPath): void
 {
+    if (stored_deletes_held($storedPath)) {
+        return;                                 // removed once the bulk delete is saved (stored_deletes_release())
+    }
     $path = storage_dir() . '/' . $storedPath;
     if (is_file($path)) {
         unlink($path);
+    }
+}
+
+/* A bulk delete holds back the files of the records it deletes until its transaction is saved, so that when the
+   batch is undone the records keep their files: stored_deletes_hold() starts holding, stored_deletes_release(true)
+   then removes the held files and (false) keeps them. */
+function stored_deletes_hold(): void
+{
+    $GLOBALS['erp_held_file_deletes'] = [];
+}
+
+function stored_deletes_held(string $storedPath): bool
+{
+    if (!is_array($GLOBALS['erp_held_file_deletes'] ?? null)) {
+        return false;
+    }
+    $GLOBALS['erp_held_file_deletes'][] = $storedPath;
+    return true;
+}
+
+/* How many files are held so far; stored_deletes_forget($mark) lets go of the ones held after it (a record whose
+   delete was undone keeps its files). */
+function stored_deletes_mark(): int
+{
+    return count($GLOBALS['erp_held_file_deletes'] ?? []);
+}
+
+function stored_deletes_forget(int $mark): void
+{
+    if (is_array($GLOBALS['erp_held_file_deletes'] ?? null)) {
+        array_splice($GLOBALS['erp_held_file_deletes'], $mark);
+    }
+}
+
+function stored_deletes_release(bool $remove): void
+{
+    $paths = $GLOBALS['erp_held_file_deletes'] ?? [];
+    $GLOBALS['erp_held_file_deletes'] = null;
+    foreach ($remove ? $paths : [] as $path) {
+        delete_stored($path);
     }
 }
 
