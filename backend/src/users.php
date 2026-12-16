@@ -239,7 +239,8 @@ function user_save(array $data, ?int $id = null): array
             $in->fail('employeeId', 'This employee already has a login. Pick them again to change it.');
         }
     }
-    $username = $in->text('username', 'Username', 50, true);
+    // Usernames are kept in capitals (sign-in compares them without regard to case).
+    $username = mb_strtoupper($in->text('username', 'Username', 50, true));
     if ($username !== '' && !preg_match(USERNAME_PATTERN, $username)) {
         $in->fail('username', 'Use 3 to 50 letters, digits and . _ @ - (starting with a letter or digit).');
     } elseif ($username !== '' && username_taken($username, $id)) {

@@ -7864,6 +7864,8 @@ const employeeForm = createFormPage({
     check.matches('code', /^[A-Za-z0-9][A-Za-z0-9/_.-]*$/, 'Use letters, digits and - / _ . only.');
     check.errors.push(...employeeDocRowsRead().errors);
     const payload = Object.fromEntries(EMPLOYEE_FORM_FIELDS.map(([key, suffix]) => [key, check.text(suffix)]));
+    payload.firstName = payload.firstName.toUpperCase();   // names in capitals
+    payload.lastName = payload.lastName.toUpperCase();
     for (const key of ['dateOfBirth', 'joinDate', 'passportExpiry', 'visaExpiry', 'warehouseId', 'basicSalary', 'hra', 'otherAllowance']) {
       if (payload[key] === '') payload[key] = null;
     }
@@ -7878,7 +7880,7 @@ const employeeForm = createFormPage({
     employeeEl('no').value = String(employee.number || '');
     for (const [key, suffix] of EMPLOYEE_FORM_FIELDS) {
       if (key === 'warehouseId') continue;
-      const value = employee[key] ?? '';
+      const value = ['firstName', 'lastName'].includes(key) ? String(employee[key] ?? '').toUpperCase() : employee[key] ?? '';
       employeeEl(suffix).value = ['basicSalary', 'hra', 'otherAllowance'].includes(key) && value !== '' && value !== null ? pbMoney(pbNum(value)) : value ?? '';
     }
     fillLookup(employeeEl('warehouse'), employee.warehouseId ? { id: employee.warehouseId, code: employee.warehouseCode, name: employee.warehouseName } : null);
@@ -9605,7 +9607,7 @@ async function userPicked() {
   userForm.absorb();
   userShowMode();
 }
-const suggestUsername = employee => [employee.firstName, employee.lastName].filter(Boolean).join('.').toLowerCase().replace(/[^a-z0-9._-]/g, '');
+const suggestUsername = employee => [employee.firstName, employee.lastName].filter(Boolean).join('.').toUpperCase().replace(/[^A-Z0-9._-]/g, '');
 
 /* ---------- User Accounts  (#/employee/user-setting): every login, search, Create User, Edit and Delete ----------
    Admin accounts and your own are listed without Edit / Delete (they are not changed here). Passwords are kept only
@@ -9830,7 +9832,7 @@ const userForm = createFormPage({
     return {
       errors: check.errors,
       payload: {
-        employeeId: Number(userEl('employee-id').value) || null, username: check.text('username'), password,
+        employeeId: Number(userEl('employee-id').value) || null, username: check.text('username').toUpperCase(), password,
         gender: userEl('gender').value, department: check.text('department'), designation: check.text('designation'),
         employmentType: userEl('type').value, warehouseId: userEl('warehouse-id').value || null, workLocation: check.text('work-location'),
         active: userEl('active').checked, role: userEl('role').value, permissions: userPermsClean(),
@@ -9840,7 +9842,7 @@ const userForm = createFormPage({
   fill(user) {
     const employee = user.employee;
     fillLookup(userEl('employee'), employee ? { id: employee.id, name: employee.name, designation: employee.designation } : null);
-    userEl('username').value = user.username;
+    userEl('username').value = String(user.username || '').toUpperCase();
     userEl('password').value = user.password ?? '';
     userState.passwordStored = user.password != null;
     setUserPasswordShown(true);

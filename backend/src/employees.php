@@ -129,8 +129,9 @@ function employee_save(array $data, ?int $id = null): array
         $in->fail('code', "Employee code $code is already used.");
     }
     $row = [
-        'first_name'             => $required('firstName', 'First name', $in->text('firstName', 'First name', 60)),
-        'last_name'              => $in->text('lastName', 'Last name', 60),
+        // Names are kept in capitals.
+        'first_name'             => mb_strtoupper($required('firstName', 'First name', $in->text('firstName', 'First name', 60))),
+        'last_name'              => mb_strtoupper($in->text('lastName', 'Last name', 60)),
         'gender'                 => $in->choice('gender', 'Gender', EMPLOYEE_GENDERS, ''),
         'date_of_birth'          => $in->date('dateOfBirth', 'Date of birth'),
         'marital_status'         => $in->choice('maritalStatus', 'Marital status', EMPLOYEE_MARITAL, ''),

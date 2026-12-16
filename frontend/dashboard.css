@@ -3938,7 +3938,10 @@ body:has(#dashboard-view.mh-on) { background: var(--page-bg); background-image: 
 .ul-row:focus td { background: var(--accent-soft-2); }
 .ul-row:focus td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 .ul-row.is-inactive .ul-name, .ul-row.is-inactive .ul-username { color: var(--ink-500); }
-.ul-who { display: flex; align-items: center; gap: 12px; }
+/* A table cell (not a flex box, which would end its line off the row's): avatar and name side by side, centred. */
+.ul-who > .ul-avatar, .ul-who > .ul-who-text { vertical-align: middle; }
+.ul-who > .ul-avatar { display: inline-grid; margin-right: 12px; }
+.ul-who > .ul-who-text { display: inline-flex; }
 .ul-avatar {
   display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; flex: none;
   background: #ccfbf1; color: #115e59; font-size: 13px; font-weight: 800;
@@ -3960,7 +3963,9 @@ body:has(#dashboard-view.mh-on) { background: var(--page-bg); background-image: 
 .ul-status.is-off { color: var(--ink-500); }
 .ul-access, .ul-date { color: var(--ink-600, #475569); }
 .ul-col-actions { text-align: right !important; }
-td.ul-col-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* A table cell, not a flex box: it keeps the row's height and bottom line; the buttons sit side by side on one line. */
+td.ul-col-actions { white-space: nowrap; }
+td.ul-col-actions .ul-act + .ul-act { margin-left: 8px; }
 .ul-act {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--line); background: var(--surface); font: inherit; font-size: 12px; font-weight: 700; color: var(--ink-700);
