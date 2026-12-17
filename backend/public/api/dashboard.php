@@ -153,38 +153,52 @@ $sources = [
     ['customers', 'customer_code', 'customer_name', 'Customer', 'Customer Master', null],
 ];
 $activities = [];
+// The users who make and update records: their employee's name, else the user's own name (Administrator), and their
+// role (User Setting's Role; an admin: Admin) for the audit's "Updated By · Manager".
+$people = [];
+try {
+    foreach (query("SELECT u.id, COALESCE(NULLIF(TRIM(CONCAT(COALESCE(e.first_name, ''), ' ', COALESCE(e.last_name, ''))), ''), NULLIF(TRIM(u.full_name), ''), u.username) AS name,
+            u.is_admin, u.role FROM users u LEFT JOIN employees e ON e.id = u.employee_id")->fetchAll() as $person) {
+        $role = (int) $person['is_admin'] || $person['role'] === 'admin' ? 'Admin'
+            : (['manager' => 'Manager', 'hr' => 'HR', 'accounts' => 'Accounts'][$person['role']] ?? 'Employee');
+        $people[(int) $person['id']] = ['name' => trim((string) $person['name']), 'role' => $role];
+    }
+} catch (PDOException) {
+    try {   // migration 2026_11_23_004 not run yet: no role column
+        foreach (query("SELECT u.id, COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS name, u.is_admin FROM users u")->fetchAll() as $person) {
+            $people[(int) $person['id']] = ['name' => trim((string) $person['name']), 'role' => (int) $person['is_admin'] ? 'Admin' : 'Employee'];
+        }
+    } catch (PDOException) {
+    }
+}
 foreach ($sources as [$table, $codeColumn, $detail, $noun, $module, $byColumn]) {
     try {
         // The dashboard needs only the newest few of each table; the Audit Trail page lists them all.
         $limit = $auditPage ? '' : ' LIMIT 5';
         $by = $byColumn ? "TRIM($byColumn)" : "''";
-        // imported: made by a list's Import (migration 2026_12_16_001); 0 on a database without the column yet.
-        $sql = static fn (string $maker, string $imported = 'imported') => "SELECT $codeColumn AS code, $detail AS detail, $by AS who, $maker AS maker,
-            $imported AS imported, created_at, updated_at FROM $table ORDER BY GREATEST(created_at, updated_at) DESC$limit";
-        // The signed-in user who created it: their employee's name, else the user's own name (Administrator).
-        $maker = "(SELECT COALESCE(NULLIF(TRIM(CONCAT(COALESCE(e.first_name, ''), ' ', COALESCE(e.last_name, ''))), ''), NULLIF(TRIM(u.full_name), ''), u.username)
-            FROM users u LEFT JOIN employees e ON e.id = u.employee_id WHERE u.id = $table.created_user_id)";
-        try {
-            $rows = query($sql($maker))->fetchAll();
-        } catch (PDOException) {
-            try {
-                $rows = query($sql($maker, '0'))->fetchAll();      // migration 2026_12_16_001 not run yet: no imported column
-            } catch (PDOException) {
-                $rows = query($sql("''", '0'))->fetchAll();     // migration 2026_12_01_001 not run yet: no maker column
-            }
-        }
+        // Columns a database may not have yet: created_user_id (2026_12_01_001), imported (2026_12_16_001),
+        // updated_user_id (2026_12_16_002).
+        $has = array_flip(array_column(query("SHOW COLUMNS FROM `$table`")->fetchAll(), 'Field'));
+        $optional = static fn (string $column, string $none) => isset($has[$column]) ? $column : $none;
+        $rows = query("SELECT $codeColumn AS code, $detail AS detail, $by AS who, {$optional('created_user_id', 'NULL')} AS maker_id,
+            {$optional('updated_user_id', 'NULL')} AS updater_id, {$optional('imported', '0')} AS imported, created_at, updated_at
+            FROM $table ORDER BY GREATEST(created_at, updated_at) DESC$limit")->fetchAll();
     } catch (PDOException) {
         continue;                                 // a table this company's database does not have yet
     }
     foreach ($rows as $row) {
         $edited = strtotime((string) $row['updated_at']) - strtotime((string) $row['created_at']) > 2;
-        // Who: the user who created it; for older records the name the document keeps (Requested By, Salesman …).
-        $maker = trim((string) $row['maker']);
-        $who = $maker !== '' ? $maker : trim((string) $row['who']);
+        // Who: on an update, the user who updated it; else (and for updates before 2026_12_16_002) the user who created
+        // it; for older records the name the document keeps (Requested By, Salesman …).
+        $updater = $edited && $row['updater_id'] !== null ? ($people[(int) $row['updater_id']] ?? null) : null;
+        $maker = $row['maker_id'] !== null ? ($people[(int) $row['maker_id']] ?? null) : null;
+        $person = $updater ?? $maker;
+        $who = $person !== null && $person['name'] !== '' ? $person['name'] : trim((string) $row['who']);
+        $role = $who === '' ? '' : ($updater !== null ? 'Updated By' : ($person === null && $byColumn === 'requested_by' ? 'Requested By' : 'Created By'));
         $activities[] = [
             'at' => date('c', strtotime((string) ($edited ? $row['updated_at'] : $row['created_at']))),
             'user' => $who !== '' ? $who : 'Not recorded',
-            'role' => $who === '' ? '' : ($maker === '' && $byColumn === 'requested_by' ? 'Requested By' : 'Created By'),
+            'role' => $person !== null && $role !== '' ? "$role · {$person['role']}" : $role,
             'title' => ($edited ? 'Updated ' : ((int) $row['imported'] ? 'Imported ' : 'Created ')) . (preg_match('/^[AEIOU]/', $noun) ? 'an ' : 'a ') . $noun,
             'detail' => trim((string) $row['detail']) . ':', 'ref' => '#' . $row['code'],
             'module' => $module, 'status' => $edited ? 'Updated' : 'Completed',

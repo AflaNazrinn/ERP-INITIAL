@@ -139,7 +139,9 @@ function serve_master(callable $list, callable $find, callable $nextCode, callab
         }
         $data = json_input();
         refuse_duplicate_name(data_version_name(), $data, $id);
-        json_out($save($data, $id));
+        $record = $save($data, $id);
+        record_updater(data_version_name(), $id);   // the Audit Trail: who updated it
+        json_out($record);
     }
     if (isset($_GET['nextCode'])) {
         json_out(['code' => $nextCode()]);
@@ -300,6 +302,25 @@ function bulk_mark_imported(string $endpoint, mixed $record): void
     }
 }
 
+/*
+ * Stores the signed-in user as the one who last updated a record (updated_user_id, migration 2026_12_16_002), after
+ * its save: the Audit Trail names them on "Updated a …". updated_at is kept as the save left it. Nothing without a
+ * signed-in user, a table outside MASTER_UNIQUE or the column (the migration not run yet).
+ */
+function record_updater(string $endpoint, int $id): void
+{
+    $table = MASTER_UNIQUE[$endpoint][0] ?? null;
+    $userId = (int) ($_SESSION['user']['id'] ?? 0);
+    if ($table === null || $userId < 1) {
+        return;
+    }
+    try {
+        query("UPDATE `$table` SET updated_user_id = ?, updated_at = updated_at WHERE id = ?", [$userId, $id]);
+    } catch (PDOException) {
+        // no updated_user_id column here
+    }
+}
+
 function serve_bulk_save(callable $save): array
 {
     $records = json_input()['records'] ?? null;
@@ -338,6 +359,8 @@ function serve_bulk_save(callable $save): array
             $record = $save($data, $id);
             if ($id === null) {
                 bulk_mark_imported($endpoint, $record);   // the Audit Trail: "Imported a …", not "Created a …"
+            } else {
+                record_updater($endpoint, $id);           // the Audit Trail: who updated it
             }
             $results[] = ['ok' => true, 'record' => $record];
         } catch (ValidationError $e) {
