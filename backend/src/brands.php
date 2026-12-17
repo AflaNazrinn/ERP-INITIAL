@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/master_validation.php';
+require_once __DIR__ . '/record_helpers.php';
 
 /* Brands, and the items sold under each brand (item_brands). */
 
@@ -223,7 +224,9 @@ function brand_save(array $data, ?int $id = null): array
             query('UPDATE brands SET brand_name = ?, status = ? WHERE id = ?', [$name, $status, $id]);
             // The brand name is also kept as text on items and item_brands.
             query('UPDATE item_brands SET brand_name = ? WHERE brand_id = ?', [$name, $id]);
+            $renamed = query('SELECT id FROM items WHERE brand_id = ? AND NOT (BINARY brand_name <=> ?)', [$id, $name])->fetchAll(PDO::FETCH_COLUMN);
             query('UPDATE items SET brand_name = ? WHERE brand_id = ?', [$name, $id]);
+            items_updater($renamed);
             $current = array_map('intval', query('SELECT DISTINCT item_id FROM item_brands WHERE brand_id = ?', [$id])->fetchAll(PDO::FETCH_COLUMN));
             foreach (array_diff($current, $itemIds) as $removed) {
                 query('DELETE FROM item_brands WHERE brand_id = ? AND item_id = ?', [$id, $removed]);

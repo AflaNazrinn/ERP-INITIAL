@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/master_validation.php';
+require_once __DIR__ . '/record_helpers.php';
 
 /* Categories and their sub-categories (one to many). */
 
@@ -130,7 +131,10 @@ function category_save(array $data, ?int $id = null): array
             $id = (int) db()->lastInsertId();
         } else {
             query('UPDATE categories SET category_name = ?, status = ? WHERE id = ?', [$name, $status, $id]);
-            query('UPDATE items SET category = ? WHERE category_id = ?', [mb_substr($name, 0, 100), $id]);
+            $itemCategory = mb_substr($name, 0, 100);
+            $renamed = query('SELECT id FROM items WHERE category_id = ? AND NOT (BINARY category <=> ?)', [$id, $itemCategory])->fetchAll(PDO::FETCH_COLUMN);
+            query('UPDATE items SET category = ? WHERE category_id = ?', [$itemCategory, $id]);
+            items_updater($renamed);
             foreach (array_diff_key($existing, $subcategories) as $subId) {
                 query('DELETE FROM sub_categories WHERE id = ?', [$subId]);
             }

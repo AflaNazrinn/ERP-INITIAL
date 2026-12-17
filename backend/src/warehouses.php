@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/master_validation.php';
+require_once __DIR__ . '/record_helpers.php';
 
 /*
  * Stock points (offices, warehouses and shops that hold stock) and their rack / bin locations.
@@ -199,10 +200,12 @@ function warehouse_save(array $data, ?int $id = null): array
             $current = array_map('intval', query('SELECT id FROM items WHERE warehouse_id = ?', [$id])->fetchAll(PDO::FETCH_COLUMN));
             foreach (array_diff($current, $itemIds) as $removed) {
                 query('UPDATE items SET warehouse_id = NULL, rack_id = NULL WHERE id = ?', [$removed]);
+                items_updater([$removed]);
             }
         }
         foreach (array_diff($itemIds, $current) as $itemId) {
             query('UPDATE items SET warehouse_id = ?, rack_id = NULL WHERE id = ?', [$id, $itemId]);
+            items_updater([$itemId]);
         }
         return $id;
     });

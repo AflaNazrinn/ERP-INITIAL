@@ -30,6 +30,26 @@ if (!function_exists('record_creator')) {
 }
 
 /*
+ * Stores the signed-in user as the one who last updated these items, when saving another record changed them: a brand
+ * or category renamed, items moved in or out of a stock point. An item's own save uses record_updater() in
+ * api_bootstrap.php. Nothing without a signed-in user, or without the column (migration 2026_12_16_002 not run).
+ */
+function items_updater(array $ids): void
+{
+    $userId = (int) ($_SESSION['user']['id'] ?? 0);
+    if ($userId < 1 || !$ids) {
+        return;
+    }
+    try {
+        foreach (array_chunk(array_map('intval', $ids), 500) as $chunk) {
+            query('UPDATE items SET updated_user_id = ?, updated_at = updated_at WHERE id IN (' . implode(',', $chunk) . ')', [$userId]);
+        }
+    } catch (PDOException) {
+        // no updated_user_id column here
+    }
+}
+
+/*
  * The code an import keeps for the record it is creating: the sheet's Code for a master ("ITM 1234"), or its Document
  * No for a document when that is a document number ("QUO-946182", "SO-20254"), so the record keeps it, and importing
  * the same sheet again finds it as a duplicate. Set by serve_bulk_save() around that one record's save
