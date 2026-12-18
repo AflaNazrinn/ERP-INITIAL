@@ -14,26 +14,48 @@ require_once __DIR__ . '/item_documents.php';
  */
 
 const ITEM_STATUSES = ['ACTIVE / RELEASED', 'QUALITY HOLD', 'OBSOLETE', 'DRAFT'];
+const ITEM_TAXABILITY = ['Taxable', 'Exempt', 'Zero Rated'];
+const ITEM_PACKAGE_TYPES = ['Box', 'Carton', 'Pallet', 'Bag', 'Drum', 'Crate', 'Bundle', 'Roll', 'Case', 'Other'];
+const ITEM_CONTAINER_SIZES = ['20 FT', '40 FT', '40 FT HC', '45 FT'];
 
 // line_stock_points: the stock points picked on the item's sourcing lines (item_brands), for the Item list.
-const ITEM_SELECT = 'SELECT i.*, u.uom_name, w.warehouse_code, w.warehouse_name, r.location_code,
+const ITEM_SELECT = 'SELECT i.*, u.uom_name, au.uom_name AS alt_uom_name, w.warehouse_code, w.warehouse_name, r.location_code,
       (SELECT GROUP_CONCAT(DISTINCT lw.warehouse_name ORDER BY lw.warehouse_name SEPARATOR \', \')
          FROM item_brands ib JOIN warehouses lw ON lw.id = ib.warehouse_id WHERE ib.item_id = i.id) AS line_stock_points
     FROM items i
     LEFT JOIN uoms u ON u.id = i.uom_id
+    LEFT JOIN uoms au ON au.id = i.alt_uom_id
     LEFT JOIN warehouses w ON w.id = i.warehouse_id
     LEFT JOIN rack_bins r ON r.id = i.rack_id';
 
 function item_format(array $row): array
 {
     $id = static fn ($value) => $value === null ? null : (int) $value;
+    $qty = static fn ($value) => $value === null ? null : (rtrim(rtrim((string) $value, '0'), '.') ?: '0');
     return [
         'id'            => (int) $row['id'],
         'code'          => $row['item_code'],
         'name'          => $row['item_name'],
         'barcode'       => $row['barcode'] ?? '',
+        'containerNumber' => $row['container_number'] ?? '',
+        'sealNumber'    => $row['seal_number'] ?? '',
+        'containerSize' => $row['container_size'] ?? '',
+        'vatPercent'    => $row['vat_percent'],
+        'vatDescription'=> $row['vat_description'] ?? '',
+        'packageCount'  => $id($row['package_count'] ?? null),
+        'packageType'   => $row['package_type'] ?? '',
+        'unitsPerPackage' => $qty($row['units_per_package'] ?? null),
         'unit'          => $row['uom_name'] ?? '',
         'uomId'         => $id($row['uom_id']),
+        // Alternative Units (More › Alternative Units Are Present): quantity of the alternative unit = baseQuantity of the item's unit.
+        'altUnit'       => ($row['alt_uom_id'] ?? null) === null ? null : [
+            'uomId'        => (int) $row['alt_uom_id'],
+            'unit'         => $row['alt_uom_name'] ?? '',
+            'quantity'     => $qty($row['alt_uom_qty']),
+            'baseQuantity' => $qty($row['alt_base_qty']),
+            'price'        => $row['alt_unit_price'],
+            'taxability'   => $row['alt_taxability'],
+        ],
         'categoryId'    => $id($row['category_id']),
         'category'      => $row['category'],
         'subCategoryId' => $id($row['sub_category_id']),
@@ -108,8 +130,8 @@ function items_list(string $search = '', bool $all = false): array
     $sql = ITEM_SELECT . ($all ? ' WHERE 1 = 1' : " WHERE i.status <> 'OBSOLETE'");
     $params = [];
     if ($search !== '') {
-        $sql .= ' AND (i.item_code LIKE ? OR i.item_name LIKE ? OR i.barcode LIKE ?)';
-        $params = [like($search), like($search), like($search)];
+        $sql .= ' AND (i.item_code LIKE ? OR i.item_name LIKE ? OR i.barcode LIKE ? OR i.container_number LIKE ?)';
+        $params = [like($search), like($search), like($search), like($search)];
     }
     return array_map(static fn ($row) => item_format($row) + item_stock_fields((int) $row['id']), query($sql . ' ORDER BY i.id DESC', $params)->fetchAll());
 }
@@ -121,7 +143,7 @@ function item_find(int $id): array
         throw new NotFound('Item not found.');
     }
     $sourcing = query(
-        'SELECT ib.brand_id, ib.brand_name, ib.supplier_id, s.supplier_name, ib.warehouse_id, w.warehouse_code, w.warehouse_name, ib.price_per_unit, ib.opening_stock
+        'SELECT ib.brand_id, ib.brand_name, ib.supplier_id, s.supplier_name, ib.warehouse_id, w.warehouse_code, w.warehouse_name, ib.price_per_unit, ib.selling_price, ib.opening_stock
          FROM item_brands ib LEFT JOIN suppliers s ON s.id = ib.supplier_id LEFT JOIN warehouses w ON w.id = ib.warehouse_id
          WHERE ib.item_id = ? ORDER BY ib.sort_order, ib.id',
         [$id]
@@ -136,6 +158,7 @@ function item_find(int $id): array
         'warehouseCode' => $s['warehouse_code'],
         'warehouseName' => $s['warehouse_name'] ?? '',
         'cost'         => $s['price_per_unit'],
+        'sellingPrice' => $s['selling_price'],      // null on lines saved before it was kept per line
         'openingStock' => $s['opening_stock'] === null ? null : rtrim(rtrim($s['opening_stock'], '0'), '.'),
     ], $sourcing)];
 }
@@ -150,29 +173,35 @@ function name_of(string $table, string $column, ?int $id): string
     return $id === null ? '' : (string) query("SELECT `$column` FROM `$table` WHERE id = ?", [$id])->fetchColumn();
 }
 
-/* A saved item as a save payload. Selling price and opening stock are kept per item, so they go on the first row. */
+/* A saved item as a save payload. Each line keeps its selling price; lines saved before that get the item's on the first. */
 function item_input(array $item): array
 {
     $sourcing = array_map(static fn ($s) => ['warehouseId' => $s['warehouseId'], 'brandId' => $s['brandId'], 'supplierId' => $s['supplierId'],
-        'cost' => $s['cost'], 'openingStock' => $s['openingStock']], $item['sourcing']);
+        'cost' => $s['cost'], 'sellingPrice' => $s['sellingPrice'] ?? null, 'openingStock' => $s['openingStock']], $item['sourcing']);
     if ($sourcing) {
-        $sourcing[0]['sellingPrice'] = $item['sellingPrice'];
+        $sourcing[0]['sellingPrice'] ??= $item['sellingPrice'];
         // Lines saved before opening stock was kept per line: the item's total goes on the first.
         if (!array_filter($sourcing, static fn ($s) => $s['openingStock'] !== null)) {
             $sourcing[0]['openingStock'] = $item['availableStock'];
         }
     }
     return [
-        'itemName' => $item['name'], 'barcode' => $item['barcode'], 'uomId' => $item['uomId'], 'categoryId' => $item['categoryId'], 'subCategoryId' => $item['subCategoryId'],
+        'itemName' => $item['name'], 'barcode' => $item['barcode'], 'containerNumber' => $item['containerNumber'], 'sealNumber' => $item['sealNumber'],
+        'containerSize' => $item['containerSize'], 'vatPercent' => $item['vatPercent'], 'vatDescription' => $item['vatDescription'],
+        'packageCount' => $item['packageCount'], 'packageType' => $item['packageType'], 'unitsPerPackage' => $item['unitsPerPackage'], 'uomId' => $item['uomId'], 'categoryId' => $item['categoryId'], 'subCategoryId' => $item['subCategoryId'],
         'brandId' => $item['brandId'], 'comments' => $item['description'], 'warehouseId' => $item['warehouseId'], 'rackId' => $item['rackId'],
         'status' => $item['status'], 'imageLink' => $item['imagePath'], 'supplierUrl' => $item['webLink'], 'sourcing' => $sourcing,
+        'altUnit' => $item['altUnit'] === null ? null : ['uomId' => $item['altUnit']['uomId'], 'quantity' => $item['altUnit']['quantity'],
+            'baseQuantity' => $item['altUnit']['baseQuantity'], 'price' => $item['altUnit']['price'], 'taxability' => $item['altUnit']['taxability']],
     ];
 }
 
 /*
- * Payload: itemName, barcode, uomId, categoryId, subCategoryId, brandId, comments, warehouseId, rackId,
+ * Payload: itemName, barcode, containerNumber, sealNumber, containerSize, vatPercent, vatDescription, packageCount, packageType,
+ * unitsPerPackage, uomId, categoryId, subCategoryId, brandId, comments, warehouseId, rackId,
  * status, imageLink, supplierUrl,
- * sourcing: [{ warehouseId (stock point), brandId, supplierId, cost, openingStock, sellingPrice, batchExpiry }, …].
+ * sourcing: [{ warehouseId (stock point), brandId, supplierId, cost, openingStock, sellingPrice, batchExpiry }, …],
+ * altUnit: null or { uomId, quantity, baseQuantity, price, taxability } (quantity of uomId = baseQuantity of the item's unit).
  * The first sourcing row's cost and selling price become the item's buying rate and selling price,
  * and the opening stock of all rows its available stock. On an update the rows replace the old ones.
  */
@@ -216,6 +245,15 @@ function item_save(array $data, ?int $id = null): array
     $name = $in->name('itemName', 'Item designation', 200);
     $barcode = trim((string) preg_replace('/\s+/u', ' ', $in->text('barcode', 'Barcode', 64)));
     $uomId = $in->id('uomId', 'unit of measure', 'uoms');
+    // More functionality: container, VAT description, packages.
+    $containerNumber = mb_strtoupper(preg_replace('/\s+/u', '', $in->text('containerNumber', 'Container number', 20)));
+    $sealNumber = mb_strtoupper(trim($in->text('sealNumber', 'Seal number', 30)));
+    $containerSize = trim((string) ($data['containerSize'] ?? '')) === '' ? '' : $in->choice('containerSize', 'Container size', ITEM_CONTAINER_SIZES, '');
+    $vatPercent = $in->decimal('vatPercent', 'VAT rate', 5, 2, false, '100');
+    $vatDescription = $in->text('vatDescription', 'VAT additional description', 2000);
+    $packageCount = $in->whole('packageCount', 'Number of packages', false, 99999999);
+    $packageType = trim((string) ($data['packageType'] ?? '')) === '' ? '' : $in->choice('packageType', 'Package type', ITEM_PACKAGE_TYPES, '');
+    $unitsPerPackage = $in->decimal('unitsPerPackage', 'Units per package', 12, 3);
     $categoryId = $in->id('categoryId', 'category', 'categories');
     $subCategoryId = $in->id('subCategoryId', 'subcategory', 'sub_categories');
     $brandId = $in->id('brandId', 'brand', 'brands');
@@ -268,13 +306,55 @@ function item_save(array $data, ?int $id = null): array
         $openingStock += (float) ($source['openingStock'] ?? 0);
         $sourcing[] = $source;
     }
+
+    $alt = ['uomId' => null, 'quantity' => null, 'baseQuantity' => null, 'price' => null, 'taxability' => ''];
+    $altRaw = $data['altUnit'] ?? null;
+    if (is_array($altRaw)) {
+        $a = new Input($altRaw);
+        $alt = [
+            'uomId'        => $a->id('uomId', 'alternate unit', 'uoms', true),
+            'quantity'     => $a->decimal('quantity', 'Alternate unit quantity', 12, 3, true),
+            'baseQuantity' => $a->decimal('baseQuantity', 'Unit quantity', 12, 3, true),
+            'price'        => $a->decimal('price', 'Alternate unit price', 14, 3),
+            'taxability'   => $a->choice('taxability', 'Taxability', ITEM_TAXABILITY, 'Taxable'),
+        ];
+        try {
+            $a->done();
+            if ((float) $alt['quantity'] <= 0 || (float) $alt['baseQuantity'] <= 0) {
+                throw new ValidationError(['altUnit' => 'The conversion rule needs quantities above 0.']);
+            }
+            if ($uomId === null) {
+                throw new ValidationError(['altUnit' => 'Select the item\'s unit before its alternate unit.']);
+            }
+            if ($alt['uomId'] === $uomId) {
+                throw new ValidationError(['altUnit' => 'The alternate unit must differ from the item\'s unit.']);
+            }
+        } catch (ValidationError $e) {
+            $in->fail('altUnit', 'Alternative units: ' . $e->getMessage());
+        }
+    } elseif ($altRaw !== null) {
+        $in->fail('altUnit', 'Alternative units must be an object or null.');
+    }
     $in->done();
 
     $first = $sourcing[0] ?? null;
     $row = [
         'item_name'       => $name,
         'barcode'         => $barcode,
+        'container_number' => $containerNumber,
+        'seal_number'     => $sealNumber,
+        'container_size'  => $containerSize,
+        'vat_percent'     => $vatPercent,
+        'vat_description' => $vatDescription === '' ? null : $vatDescription,
+        'package_count'   => $packageCount,
+        'package_type'    => $packageType,
+        'units_per_package' => $unitsPerPackage,
         'uom_id'          => $uomId,
+        'alt_uom_id'      => $alt['uomId'],
+        'alt_uom_qty'     => $alt['quantity'],
+        'alt_base_qty'    => $alt['baseQuantity'],
+        'alt_unit_price'  => $alt['price'],
+        'alt_taxability'  => $alt['uomId'] === null ? '' : $alt['taxability'],
         'category_id'     => $categoryId,
         'category'        => mb_substr(name_of('categories', 'category_name', $categoryId), 0, 100),
         'sub_category_id' => $subCategoryId,
@@ -309,9 +389,9 @@ function item_save(array $data, ?int $id = null): array
         $priced = [];
         foreach ($sourcing as $order => $source) {
             query(
-                'INSERT INTO item_brands (item_id, brand_id, brand_name, supplier_id, warehouse_id, price_per_unit, opening_stock, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                'INSERT INTO item_brands (item_id, brand_id, brand_name, supplier_id, warehouse_id, price_per_unit, selling_price, opening_stock, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [$id, $source['brandId'], name_of('brands', 'brand_name', $source['brandId']), $source['supplierId'], $source['warehouseId'],
-                 $source['cost'], $source['openingStock'], $order + 1]
+                 $source['cost'], $source['sellingPrice'], $source['openingStock'], $order + 1]
             );
             $itemBrandId = (int) db()->lastInsertId();
             if ($source['supplierId'] === null) {

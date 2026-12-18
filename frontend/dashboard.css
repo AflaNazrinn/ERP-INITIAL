@@ -5430,3 +5430,66 @@ button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-
   .acc-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .acc-search, .acc-tool-select { width: 100%; }
 }
+
+/* ---------- Item › More Functionality popup (Shift+M) ---------- */
+.lookup.imf { width: min(420px, calc(100vw - 32px)); border-radius: 10px; }
+.imf-box { display: flex; flex-direction: column; min-height: 0; max-height: calc(100vh - 48px); margin: 0; }
+.imf-head { flex: none; padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
+.imf-title { margin: 0; font-size: 14px; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; }
+.imf-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; }
+.imf-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface); color: var(--ink-800); font: inherit; font-size: 11px; font-weight: 600; text-transform: uppercase; text-align: left; cursor: pointer;
+}
+.imf-row:hover { background: var(--surface-muted); }
+.imf-row.is-active, .imf-row:focus-visible { outline: none; border-color: var(--accent-bar); background: #fde68a; }
+.imf-num { flex: none; width: 18px; color: var(--ink-500); font-weight: 500; }
+.imf-label { flex: 1; min-width: 0; }
+.imf-value { flex: none; width: 46px; font-weight: 800; text-transform: none; color: var(--ink-900); }
+.imf-value::before { content: ":"; margin-right: 10px; font-weight: 600; color: var(--ink-600); }
+.imf-foot { flex: none; display: flex; justify-content: flex-end; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--line); }
+
+/* ---------- Item › Buyer Details popup (More › Provide Buyer Details) ---------- */
+.lookup.ibd { width: min(760px, calc(100vw - 32px)); border-radius: 10px; }
+.ibd-box { display: flex; flex-direction: column; min-height: 0; max-height: calc(100vh - 48px); margin: 0; }
+.ibd-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+.ibd-title { margin: 0; font-size: 16px; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; }
+.ibd-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
+.ibd-table-wrap { flex: none; max-height: 52vh; }
+.ibd-table thead th { font-size: 10px; padding: 9px 8px; }
+.ibd-table td { padding: 5px 8px; }
+.ibd-table .fp-cell { font-size: 12px; padding: 6px 8px; }
+.ibd-table .fp-cell-num { text-align: right; }
+.ibd-col-no { width: 32px; color: var(--ink-500); font-size: 12px; }
+.ibd-table th.ibd-col-num { width: 17%; text-align: right; }
+.ibd-col-act { width: 56px; text-align: center !important; }
+.ibd-table .ibd-stock { background: var(--surface-muted); font-weight: 700; }
+
+/* ---------- Item › Alternative Units popup (More › Alternative Units Are Present) ---------- */
+.lookup.iau { width: min(600px, calc(100vw - 32px)); border-radius: 10px; }
+.iau-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 20px 14px; }
+.iau-row { display: grid; grid-template-columns: 190px 1fr; align-items: center; gap: 12px; padding: 18px 0; border-bottom: 1px solid var(--line-soft, var(--line)); }
+.iau-row:last-of-type { border-bottom: 0; }
+.iau-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; color: var(--ink-700); }
+.iau .fp-input { font-size: 13px; }
+.iau-rule { display: flex; align-items: center; gap: 8px; }
+.iau-rule .iau-group { flex: 1; min-width: 0; }
+.iau-eq { flex: none; font-weight: 700; color: var(--ink-600); }
+.iau-group { display: flex; align-items: stretch; }
+.iau-group .iau-num { flex: 1; min-width: 0; text-align: right; font-weight: 700; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.iau-suffix {
+  flex: none; display: flex; align-items: center; padding: 0 12px; border: 1px solid var(--line); border-left: 0; border-radius: 0 8px 8px 0;
+  background: var(--surface-muted); font-size: 10px; font-weight: 800; text-transform: uppercase; color: var(--ink-700); white-space: nowrap;
+}
+.iau .gt-error { margin-top: 10px; }
+
+/* ---------- Item › More functionality details popup (VAT, packages, container, rack / bin, media) ---------- */
+#item-opt-rows .iau-row:last-child { border-bottom: 0; }
+.iau-row-top { align-items: start; }
+.iau-row-top .iau-label { padding-top: 10px; }
+.iau textarea.fp-input { min-height: 88px; resize: vertical; line-height: 1.45; }
+.iau-readonly { background: var(--surface-muted); font-weight: 700; color: var(--ink-900); }
+.iau-files { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.iau-files .fp-upload { justify-content: flex-start; }
+.iau-note { margin: 8px 0 0; font-size: 12px; color: var(--ink-500); }
+.iau-note[hidden] { display: none; }

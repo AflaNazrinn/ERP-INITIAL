@@ -794,6 +794,30 @@ function initKeyboardNavigation() {
       event.stopPropagation();
       return;
     }
+    // Item › Buyer Details (over More Functionality): a supplier field's own keys first, then the popup's.
+    if (byId('item-buyer').open && byId('item-buyer').contains(event.target)) {
+      if (!handleLookupFieldKeys(event)) handleItemBuyerKeys(event);
+      event.stopPropagation();
+      return;
+    }
+    // Item › More Functionality: its own keys (arrows, Enter / Space, Y / N, Ctrl+Enter / Shift+Enter saves, Esc).
+    // Item › More functionality details (VAT, packages, container, rack / bin, media): a lookup's own keys first.
+    if (byId('item-opt').open && byId('item-opt').contains(event.target)) {
+      if (!handleLookupFieldKeys(event)) handleItemOptKeys(event);
+      event.stopPropagation();
+      return;
+    }
+    // Item › Alternative Units (over More Functionality): a unit field's own keys first, then the popup's.
+    if (byId('item-alt-unit').open && byId('item-alt-unit').contains(event.target)) {
+      if (!handleLookupFieldKeys(event)) handleItemAltUnitKeys(event);
+      event.stopPropagation();
+      return;
+    }
+    if (byId('item-more-dialog').open && byId('item-more-dialog').contains(event.target)) {
+      handleItemMoreKeys(event);
+      event.stopPropagation();
+      return;
+    }
     if (byId('item-desc').open) {
       handleItemDescKeys(event);
       event.stopPropagation();
@@ -3292,6 +3316,7 @@ function renderItemFiles(kind) {
   itemEl(`${kind}-btn`).querySelector('span').textContent = count
     ? `${count} file${count === 1 ? '' : 's'} · add more…`
     : (kind === 'spec' ? 'Upload spec…' : 'Upload CAD / image…');
+  if (byId('item-opt')?.open) renderItemOptFiles();     // More › Media & Specification Assets shows the same lists
 }
 
 // Keeps the files this box takes (type and size); names the rest.
@@ -3380,6 +3405,8 @@ function resetItemForm() {
   addSourceRow({ focus: false });
   showItemStock();
   resetItemFiles();
+  itemAltUnit = null;
+  itemExtras = emptyItemExtras();
   setItemDirty(false);
   // Enter skips Subcategory when the chosen category has none: that needs this list. Rack / Bin lists every location.
   loadLookup('subcategory');
@@ -3404,6 +3431,9 @@ async function editItem(id) {
   showRecordCode(itemEl('code'), item.code);
   itemEl('name').value = item.name;
   itemEl('barcode').value = item.barcode || '';
+  itemEl('container').value = item.containerNumber || '';
+  itemExtras = { vatPercent: item.vatPercent ?? '', vatDescription: item.vatDescription || '', packageCount: item.packageCount ?? '',
+    packageType: item.packageType || '', unitsPerPackage: item.unitsPerPackage ?? '', sealNumber: item.sealNumber || '', containerSize: item.containerSize || '' };
   fillLookup(itemEl('uom'), item.uomId && { id: item.uomId, name: item.unit });
   fillLookup(itemEl('category'), item.categoryId && { id: item.categoryId, name: item.category });
   fillLookup(itemEl('subcategory'), item.subCategoryId && { id: item.subCategoryId, name: item.subCategory });
@@ -3413,6 +3443,8 @@ async function editItem(id) {
   itemEl('status').value = item.status;
   itemEl('supplier-url').value = item.webLink;
   loadItemFiles(id);
+  itemAltUnit = item.altUnit ? { uomId: item.altUnit.uomId, unit: item.altUnit.unit, quantity: item.altUnit.quantity ?? '',
+    baseQuantity: item.altUnit.baseQuantity ?? '', price: item.altUnit.price ?? '', taxability: item.altUnit.taxability || 'Taxable' } : null;
   if (item.sourcing.length) itemEl('source-body').replaceChildren();
   item.sourcing.forEach((source, index) => {
     const row = addSourceRow({ focus: false });
@@ -3422,8 +3454,10 @@ async function editItem(id) {
     fillLookup(cell('supplier'), source.supplierId && { id: source.supplierId, name: source.supplierName });
     cell('cost').value = source.cost ?? '';
     cell('openingStock').value = source.openingStock ?? '';   // each stock point's own opening stock
-    if (index === 0) {                          // the selling price is kept per item
-      cell('sellingPrice').value = item.sellingPrice ?? '';
+    cell('sellingPrice').value = source.sellingPrice ?? '';   // each line's own selling price
+    if (index === 0) {
+      // Lines saved before the selling price was kept per line: the item's shows on the first.
+      if (source.sellingPrice == null) cell('sellingPrice').value = item.sellingPrice ?? '';
       // Lines saved before opening stock was kept per line: the item's total shows on the first.
       if (!item.sourcing.some(line => line.openingStock != null)) cell('openingStock').value = item.availableStock ?? '';
     }
@@ -3447,6 +3481,10 @@ function readItemForm() {
   const payload = {
     itemName: text('name'),
     barcode: text('barcode'),
+    containerNumber: text('container').replace(/\s+/g, ''),
+    // More functionality details (their popups).
+    vatPercent: itemExtras.vatPercent, vatDescription: itemExtras.vatDescription, packageCount: String(itemExtras.packageCount ?? ''),
+    packageType: itemExtras.packageType, unitsPerPackage: itemExtras.unitsPerPackage, sealNumber: itemExtras.sealNumber, containerSize: itemExtras.containerSize,
     uomId: id('uom-id'),
     categoryId: id('category-id'),
     subCategoryId: id('subcategory-id'),
@@ -3456,6 +3494,9 @@ function readItemForm() {
     rackId: id('rack-id'),
     status: text('status'),
     supplierUrl: text('supplier-url'),
+    // More › Alternative Units: kept only while the item has a unit of measure.
+    altUnit: itemAltUnit && id('uom-id') !== null ? { uomId: itemAltUnit.uomId, quantity: itemAltUnit.quantity, baseQuantity: itemAltUnit.baseQuantity,
+      price: itemAltUnit.price, taxability: itemAltUnit.taxability } : null,
   };
   if (payload.itemName === '') fail(itemEl('name'), 'Item designation is required.');
 
@@ -3478,7 +3519,7 @@ function readItemForm() {
 }
 
 const ITEM_FIELD_NODES = {
-  itemName: 'name', barcode: 'barcode', uomId: 'uom', categoryId: 'category', subCategoryId: 'subcategory',
+  itemName: 'name', barcode: 'barcode', containerNumber: 'container', uomId: 'uom', categoryId: 'category', subCategoryId: 'subcategory',
   warehouseId: 'rack', rackId: 'rack', status: 'status', comments: 'comments', supplierUrl: 'supplier-url',
 };
 let itemSaving = false;
@@ -3533,6 +3574,13 @@ function handleItemPageKeys(event) {
   if (isBrowserSaveKey(event)) { event.preventDefault(); return true; }
   // Shift+X adds a row, except in text fields outside the sourcing table, where X is something you'd type.
   const typingText = target.tagName === 'INPUT' && target.type === 'text' && !target.inputMode && !target.closest('.fp-source-row');
+  // Shift+M opens More Functionality from any field, text fields included (Item Designation has the focus when
+  // the page opens, and types capitals by itself); a capital M is typed with Caps Lock.
+  if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && key.toLowerCase() === 'm') {
+    event.preventDefault();
+    if (!event.repeat) openItemMore();
+    return true;
+  }
   if ((event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && key.toLowerCase() === 'x' && !typingText)
       || (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyA')) {
     event.preventDefault();
@@ -3611,7 +3659,683 @@ function fieldOutsideTable(row, forward) {
   return forward ? fields.find(after) : fields.filter(node => !after(node)).at(-1);
 }
 
+/* More Functionality (Item page · Shift+M): Yes / No options for item records, kept for this company and user
+   in this browser. The popup edits a copy; Save keeps it, Cancel / Esc drops it. */
+const ITEM_MORE_OPTIONS = [
+  { key: 'buyerDetails', label: 'Provide Buyer Details', default: false },
+  { key: 'multipleStockPoints', label: 'Provide Multiple Stock Points', default: false },
+  { key: 'alternativeUnits', label: 'Alternative Units Are Present', default: false },
+  { key: 'vatDescription', label: 'VAT Additional Description for Stock Items', default: true },
+  { key: 'numberOfPackages', label: 'All Number of Packages', default: false },
+  { key: 'containerNumber', label: 'Provide Container Number', default: false },
+  { key: 'rackBin', label: 'Rack / Bin', default: false },
+  { key: 'mediaAssets', label: 'Media & Specification Assets', default: false },
+];
+const itemMoreKey = () => `itemMore:${pageCompany || ''}:${userAccess.userId ?? ''}`;
+function itemMoreSettings() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(itemMoreKey()) || '{}') || {}; } catch { saved = {}; }
+  return Object.fromEntries(ITEM_MORE_OPTIONS.map(o => [o.key, typeof saved[o.key] === 'boolean' ? saved[o.key] : o.default]));
+}
+// Options that open a popup of their own when set to Yes; filled(): whether the item has something in it.
+const ITEM_MORE_POPUPS = {
+  buyerDetails: { open: options => openItemBuyer(options), filled: () => itemSupplierRows().length > 0 },
+  alternativeUnits: { open: options => openItemAltUnit(options), filled: () => itemAltUnit !== null },
+  vatDescription: { open: options => openItemOpt('vatDescription', options), filled: () => ITEM_OPT_POPUPS.vatDescription.filled() },
+  numberOfPackages: { open: options => openItemOpt('numberOfPackages', options), filled: () => ITEM_OPT_POPUPS.numberOfPackages.filled() },
+  containerNumber: { open: options => openItemOpt('containerNumber', options), filled: () => ITEM_OPT_POPUPS.containerNumber.filled() },
+  rackBin: { open: options => openItemOpt('rackBin', options), filled: () => ITEM_OPT_POPUPS.rackBin.filled() },
+  mediaAssets: { open: options => openItemOpt('mediaAssets', options), filled: () => ITEM_OPT_POPUPS.mediaAssets.filled() },
+};
+let itemMoreDraft = null;
+let itemMoreActive = 0;
+const itemMoreRows = () => [...byId('item-more-list').querySelectorAll('.imf-row')];
+function renderItemMore() {
+  byId('item-more-list').replaceChildren(...ITEM_MORE_OPTIONS.map((option, index) => {
+    const li = document.createElement('li');
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'imf-row';
+    row.dataset.index = index;
+    row.setAttribute('role', 'option');
+    const yes = itemMoreDraft[option.key];
+    row.setAttribute('aria-selected', String(index === itemMoreActive));
+    row.title = 'Enter or Space switches Yes / No · Y / N set it';
+    const num = document.createElement('span'); num.className = 'imf-num'; num.textContent = `${index + 1}.`;
+    const label = document.createElement('span'); label.className = 'imf-label'; label.textContent = option.label;
+    const value = document.createElement('span'); value.className = 'imf-value'; value.textContent = yes ? 'Yes' : 'No';
+    row.append(num, label, value);
+    li.append(row);
+    return li;
+  }));
+  setItemMoreActive(itemMoreActive);
+}
+function setItemMoreActive(index, focus = true) {
+  const rows = itemMoreRows();
+  itemMoreActive = Math.max(0, Math.min(rows.length - 1, index));
+  rows.forEach((row, i) => { row.classList.toggle('is-active', i === itemMoreActive); row.setAttribute('aria-selected', String(i === itemMoreActive)); });
+  if (focus) rows[itemMoreActive]?.focus();
+}
+// Returns true when it opened another popup (Buyer Details), which then has the keyboard.
+function setItemMoreValue(index, value) {
+  const option = ITEM_MORE_OPTIONS[index];
+  const before = itemMoreDraft[option.key];
+  itemMoreDraft[option.key] = value === undefined ? !before : value;
+  itemMoreRows()[index].querySelector('.imf-value').textContent = itemMoreDraft[option.key] ? 'Yes' : 'No';
+  // An option with a popup of its own, set to Yes (or Y pressed on it while Yes): that popup opens. Cancelled with nothing
+  // filled in, the option goes back to No.
+  const popup = ITEM_MORE_POPUPS[option.key];
+  if (popup && itemMoreDraft[option.key] && (value === true || !before)) {
+    popup.open({ onCancel: () => { if (!popup.filled()) setItemMoreValue(index, false); } });
+    return true;
+  }
+  return false;
+}
+let itemMoreReturnFocus = null;
+function openItemMore() {
+  const dialog = byId('item-more-dialog');
+  if (dialog.open) return;
+  itemMoreReturnFocus = document.activeElement;
+  itemMoreDraft = itemMoreSettings();
+  itemMoreActive = 0;
+  renderItemMore();
+  dialog.showModal();
+  setItemMoreActive(0);
+}
+function closeItemMore() {
+  if (byId('item-opt').open) closeItemOpt();
+  if (byId('item-buyer').open) closeItemBuyer();
+  if (byId('item-alt-unit').open) closeItemAltUnit();
+  byId('item-more-dialog').close();
+  (itemMoreReturnFocus?.isConnected ? itemMoreReturnFocus : itemEl('more')).focus();
+}
+function saveItemMore() {
+  localStorage.setItem(itemMoreKey(), JSON.stringify(itemMoreDraft));
+  closeItemMore();
+  showToast('More functionality saved', 'Your choices are kept for item records.');
+}
+function handleItemMoreKeys(event) {
+  const key = event.key;
+  const dialog = byId('item-more-dialog');
+  const onRow = event.target.closest?.('.imf-row');
+  const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+  if (key === 'Escape') { event.preventDefault(); closeItemMore(); return; }
+  if (key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) { event.preventDefault(); if (!event.repeat) saveItemMore(); return; }
+  if (!plain) return;
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    event.preventDefault();
+    const rows = itemMoreRows();
+    const footer = [...dialog.querySelectorAll('.imf-foot button')];
+    if (onRow) {
+      const next = itemMoreActive + (key === 'ArrowDown' ? 1 : -1);
+      if (next >= rows.length) footer.at(-1).focus(); else setItemMoreActive(next);
+    } else if (key === 'ArrowUp') setItemMoreActive(rows.length - 1);
+    return;
+  }
+  if ((key === 'ArrowLeft' || key === 'ArrowRight') && !onRow && dialog.contains(event.target)) {
+    event.preventDefault();
+    const footer = [...dialog.querySelectorAll('.imf-foot button')];
+    footer[key === 'ArrowLeft' ? 0 : footer.length - 1].focus();
+    return;
+  }
+  if (key === 'Home' || key === 'End') { event.preventDefault(); setItemMoreActive(key === 'Home' ? 0 : itemMoreRows().length - 1); return; }
+  if (!onRow) return;                                   // Enter / Space on Cancel or Save: the button's own click
+  if (key === 'Enter' || key === ' ') {
+    event.preventDefault();
+    if (event.repeat) return;
+    if (setItemMoreValue(itemMoreActive)) return;      // Buyer Details opened
+    if (key === 'Enter') {                              // Enter: flip, then on to the next option (Save after the last)
+      if (itemMoreActive < itemMoreRows().length - 1) setItemMoreActive(itemMoreActive + 1);
+      else dialog.querySelector('[data-imf="save"]').focus();
+    }
+    return;
+  }
+  const letter = key.toLowerCase();
+  if (letter === 'y' || letter === 'n') { event.preventDefault(); setItemMoreValue(itemMoreActive, letter === 'y'); return; }
+  if (/^[1-9]$/.test(key) && Number(key) <= itemMoreRows().length) { event.preventDefault(); setItemMoreActive(Number(key) - 1); }
+}
+/* Buyer Details (More › Provide Buyer Details = Yes): the suppliers the item is bought from. The popup shows the Sourcing
+   Matrix rows that have a supplier, and Save writes its rows back into them: Supplier → Supplier Entity, Buying Cost →
+   Cost, Selling Cost → Selling Price, Available Stock → Opening Stock (a new supplier fills an empty sourcing row, else
+   gets a new one; a supplier removed here takes its sourcing row with it). Cancel / Esc changes nothing. */
+let itemBuyerOnCancel = null;
+const itemBuyerSource = new WeakMap();       // popup row → the sourcing row it came from
+const itemBuyerRows = () => [...byId('item-buyer-rows').rows];
+const ibdCell = (row, field) => row.querySelector(`[data-ibd-field="${field}"]`);
+const srcCell = (row, field) => row.querySelector(`[data-field="${field}"]`);
+const itemSupplierRows = () => [...itemEl('source-body').rows].filter(row => srcCell(row, 'supplierId').value);
+const isBlankSourceRow = row => [...row.querySelectorAll('[data-field]')].every(cell => cell.value.trim() === '');
+function numberItemBuyerRows() {
+  itemBuyerRows().forEach((row, index) => { row.querySelector('[data-ibd-no]').textContent = `${index + 1}.`; });
+}
+function addItemBuyerRow(source = null, { focus = true } = {}) {
+  const row = byId('item-buyer-row-template').content.firstElementChild.cloneNode(true);
+  byId('item-buyer-rows').append(row);
+  if (source) {
+    itemBuyerSource.set(row, source);
+    fillLookup(ibdCell(row, 'supplier'), { id: srcCell(source, 'supplierId').value, name: srcCell(source, 'supplier').value });
+    ibdCell(row, 'buyingCost').value = srcCell(source, 'cost').value;
+    ibdCell(row, 'sellingCost').value = srcCell(source, 'sellingPrice').value;
+    ibdCell(row, 'availableStock').value = srcCell(source, 'openingStock').value;
+  }
+  numberItemBuyerRows();
+  if (focus) openLookup(ibdCell(row, 'supplier'), { byKeyboard: true });   // a new row: its supplier list opens
+  return row;
+}
+const showItemBuyerError = message => { byId('item-buyer-error').textContent = message; byId('item-buyer-error').hidden = !message; };
+function openItemBuyer({ onCancel = null } = {}) {
+  const dialog = byId('item-buyer');
+  if (dialog.open) return;
+  itemBuyerOnCancel = onCancel;
+  byId('item-buyer-rows').replaceChildren();
+  showItemBuyerError('');
+  const sources = itemSupplierRows();
+  sources.forEach(source => addItemBuyerRow(source, { focus: false }));
+  dialog.showModal();
+  if (sources.length) ibdCell(itemBuyerRows()[0], 'supplier').focus();
+  else addItemBuyerRow();
+}
+function closeItemBuyer({ cancelled = false } = {}) {
+  byId('item-buyer').close();
+  const onCancel = itemBuyerOnCancel;
+  itemBuyerOnCancel = null;
+  if (cancelled) onCancel?.();
+  if (byId('item-more-dialog').open) setItemMoreActive(itemMoreActive);   // back on Provide Buyer Details
+}
+function saveItemBuyer() {
+  showItemBuyerError('');
+  const lines = [];
+  const seen = new Set();
+  for (const row of itemBuyerRows()) {
+    const value = field => ibdCell(row, field).value.trim();
+    const supplierId = ibdCell(row, 'supplierId').value;
+    if (!supplierId && !value('buyingCost') && !value('sellingCost') && !value('availableStock')) continue;   // a blank row is left out
+    const fail = (node, message) => { showItemBuyerError(message); node.focus(); node.select?.(); return false; };
+    if (!supplierId) return fail(ibdCell(row, 'supplier'), 'Select the supplier on every row.');
+    if (seen.has(supplierId)) return fail(ibdCell(row, 'supplier'), 'This supplier is listed more than once.');
+    for (const [field, label] of [['buyingCost', 'buying cost'], ['sellingCost', 'selling cost'], ['availableStock', 'available stock']]) {
+      if (value(field) !== '' && !DECIMAL_3.test(value(field))) return fail(ibdCell(row, field), `Enter the ${label} as a number with up to 3 decimals.`);
+    }
+    seen.add(supplierId);
+    lines.push({ row, supplierId, supplierName: ibdCell(row, 'supplier').value,
+      cost: value('buyingCost'), sellingPrice: value('sellingCost'), openingStock: value('availableStock') });
+  }
+  // Into the Sourcing Matrix: each line onto its own sourcing row, else an empty one, else a new one.
+  const body = itemEl('source-body');
+  const before = [...body.rows].map(row => [...row.querySelectorAll('[data-field]')].map(cell => cell.value).join('|')).join('/');
+  const kept = new Set();
+  for (const line of lines) {
+    let source = itemBuyerSource.get(line.row);
+    if (!source?.isConnected) source = [...body.rows].find(row => !kept.has(row) && isBlankSourceRow(row)) || addSourceRow({ focus: false });
+    kept.add(source);
+    fillLookup(srcCell(source, 'supplier'), { id: line.supplierId, name: line.supplierName });
+    srcCell(source, 'cost').value = line.cost;
+    srcCell(source, 'sellingPrice').value = line.sellingPrice;
+    srcCell(source, 'openingStock').value = line.openingStock;
+  }
+  // Supplier rows taken out of the popup leave the matrix too; it always keeps one row.
+  for (const source of itemSupplierRows()) if (!kept.has(source)) source.remove();
+  if (!body.rows.length) addSourceRow({ focus: false });
+  showItemStock();
+  const after = [...body.rows].map(row => [...row.querySelectorAll('[data-field]')].map(cell => cell.value).join('|')).join('/');
+  if (after !== before) setItemDirty(true);
+  if (!lines.length && byId('item-more-dialog').open) {                // nothing listed: Provide Buyer Details goes back to No
+    const index = ITEM_MORE_OPTIONS.findIndex(option => option.key === 'buyerDetails');
+    itemMoreDraft.buyerDetails = false;
+    itemMoreRows()[index].querySelector('.imf-value').textContent = 'No';
+  }
+  closeItemBuyer();
+  return true;
+}
+// The order Enter goes through: Supplier → Buying Cost → Selling Cost → Available Stock → the next row's Supplier (Save after the last).
+function itemBuyerFields() {
+  return itemBuyerRows().flatMap(row => ['supplier', 'buyingCost', 'sellingCost', 'availableStock'].map(field => ibdCell(row, field)));
+}
+function itemBuyerEnterNext(field) {
+  const fields = itemBuyerFields();
+  const next = fields[fields.indexOf(field) + 1];
+  if (!next) { byId('item-buyer').querySelector('[data-ibd="save"]').focus(); return; }
+  if (isLookupField(next) && !lookupIdInput(next).value) { openLookup(next, { byKeyboard: true }); return; }
+  next.focus();
+  next.select?.();
+}
+function handleItemBuyerKeys(event) {
+  const { key, target } = event;
+  const dialog = byId('item-buyer');
+  if (key === 'Escape') { event.preventDefault(); if (!event.repeat) closeItemBuyer({ cancelled: true }); return; }
+  if (key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) { event.preventDefault(); if (!event.repeat) saveItemBuyer(); return; }
+  if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && key.toLowerCase() === 'x') {
+    event.preventDefault();
+    if (!event.repeat) addItemBuyerRow();
+    return;
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  const row = target.closest('.ibd-row');
+  if (key === 'Enter' && row && target.matches('input')) { event.preventDefault(); itemBuyerEnterNext(target); return; }
+  if ((key === 'ArrowUp' || key === 'ArrowDown') && row) {
+    const cells = [...row.querySelectorAll('input:not([type="hidden"]), button')];
+    const col = cells.indexOf(target);
+    const other = key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+    event.preventDefault();
+    if (other && col >= 0) [...other.querySelectorAll('input:not([type="hidden"]), button')][col]?.focus();
+    else if (!other && key === 'ArrowDown') dialog.querySelector('[data-ibd="save"]').focus();
+    return;
+  }
+  if (key === 'ArrowUp' && target.closest('.imf-foot')) {
+    const last = itemBuyerRows().at(-1);
+    if (last) { event.preventDefault(); ibdCell(last, 'supplier').focus(); }
+  }
+}
+function initItemBuyer() {
+  const dialog = byId('item-buyer');
+  byId('item-buyer-form').enterNext = itemBuyerEnterNext;     // a supplier picked: on to its Buying Cost
+  dialog.addEventListener('click', event => {
+    const action = event.target.closest('[data-ibd]')?.dataset.ibd;
+    if (action === 'add') addItemBuyerRow();
+    else if (action === 'save') saveItemBuyer();
+    else if (action === 'cancel') closeItemBuyer({ cancelled: true });
+    else if (action === 'remove') {
+      const row = event.target.closest('tr');
+      const next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      numberItemBuyerRows();
+      (next ? ibdCell(next, 'supplier') : dialog.querySelector('[data-ibd="add"]')).focus();
+    }
+  });
+  dialog.addEventListener('input', event => { if (event.target.dataset.ibdField) showItemBuyerError(''); });
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeItemBuyer({ cancelled: true }); });   // Esc
+}
+
+/* Alternative Units (More › Alternative Units Are Present = Yes): the item's unit (the form's Unit of Measure: picked
+   here it fills that field), an alternate unit, the conversion rule (100 NOS = 1 ASSY), the price of one alternate unit
+   and its taxability. Saved with the item (altUnit). The price is worked out from the first sourcing row's selling
+   price (selling price × unit qty ÷ alternate qty) until one is typed. Cancel / Esc changes nothing. */
+let itemAltUnit = null;                    // { uomId, unit, quantity, baseQuantity, price, taxability } of the open item, or null
+let itemAltUnitOnCancel = null;
+const iauEl = suffix => byId(`iau-${suffix}`);
+const showItemAltUnitError = message => { byId('item-alt-unit-error').textContent = message; byId('item-alt-unit-error').hidden = !message; };
+function syncItemAltUnit() {
+  const unit = iauEl('unit').value.trim();
+  const alt = iauEl('alt').value.trim();
+  iauEl('unit-name').textContent = unit || '—';
+  iauEl('alt-name').textContent = alt || '—';
+  iauEl('price-unit').textContent = alt ? `OMR / ${alt}` : 'OMR';
+  if (iauEl('price').dataset.typed) return;
+  const altQty = iauEl('alt-qty').value.trim();
+  const baseQty = iauEl('base-qty').value.trim();
+  const selling = itemEl('source-body').rows[0]?.querySelector('[data-field="sellingPrice"]').value.trim() ?? '';
+  const ok = [altQty, baseQty, selling].every(v => DECIMAL_3.test(v)) && Number(altQty) > 0;
+  iauEl('price').value = ok ? (Math.round(Number(selling) * Number(baseQty) / Number(altQty) * 1000) / 1000).toFixed(3) : '';
+}
+function openItemAltUnit({ onCancel = null } = {}) {
+  const dialog = byId('item-alt-unit');
+  if (dialog.open) return;
+  itemAltUnitOnCancel = onCancel;
+  showItemAltUnitError('');
+  fillLookup(iauEl('unit'), itemEl('uom-id').value && { id: itemEl('uom-id').value, name: itemEl('uom').value });
+  fillLookup(iauEl('alt'), itemAltUnit && { id: itemAltUnit.uomId, name: itemAltUnit.unit });
+  iauEl('alt-qty').value = itemAltUnit?.quantity ?? '';
+  iauEl('base-qty').value = itemAltUnit?.baseQuantity ?? '1';
+  iauEl('price').value = itemAltUnit?.price ?? '';
+  if (itemAltUnit?.price) iauEl('price').dataset.typed = '1'; else delete iauEl('price').dataset.typed;
+  iauEl('tax').value = itemAltUnit?.taxability || 'Taxable';
+  syncItemAltUnit();
+  dialog.showModal();
+  const first = !iauEl('unit-id').value ? iauEl('unit') : !iauEl('alt-id').value ? iauEl('alt') : iauEl('alt-qty');
+  if (isLookupField(first)) openLookup(first, { byKeyboard: true }); else { first.focus(); first.select(); }
+}
+function closeItemAltUnit({ cancelled = false } = {}) {
+  byId('item-alt-unit').close();
+  const onCancel = itemAltUnitOnCancel;
+  itemAltUnitOnCancel = null;
+  if (cancelled) onCancel?.();
+  if (byId('item-more-dialog').open) setItemMoreActive(itemMoreActive);   // back on Alternative Units Are Present
+}
+function saveItemAltUnit() {
+  showItemAltUnitError('');
+  const fail = (node, message) => { showItemAltUnitError(message); if (isLookupField(node)) node.focus(); else { node.focus(); node.select?.(); } return false; };
+  const unitId = iauEl('unit-id').value;
+  const altId = iauEl('alt-id').value;
+  const altQty = iauEl('alt-qty').value.trim();
+  const baseQty = iauEl('base-qty').value.trim();
+  const price = iauEl('price').value.trim();
+  if (!unitId) return fail(iauEl('unit'), 'Select the unit.');
+  if (!altId) return fail(iauEl('alt'), 'Select the alternate unit.');
+  if (altId === unitId) return fail(iauEl('alt'), 'The alternate unit must differ from the unit.');
+  for (const [node, value] of [[iauEl('alt-qty'), altQty], [iauEl('base-qty'), baseQty]]) {
+    if (!DECIMAL_3.test(value) || !(Number(value) > 0)) return fail(node, 'Enter the conversion rule: quantities above 0, up to 3 decimals.');
+  }
+  if (price !== '' && !DECIMAL_3.test(price)) return fail(iauEl('price'), 'Enter the price as a number with up to 3 decimals.');
+  const next = { uomId: Number(altId), unit: iauEl('alt').value, quantity: altQty, baseQuantity: baseQty, price, taxability: iauEl('tax').value };
+  const unitChanged = itemEl('uom-id').value !== unitId;
+  if (unitChanged) fillLookup(itemEl('uom'), { id: unitId, name: iauEl('unit').value });   // the item's Unit of Measure
+  if (unitChanged || JSON.stringify(next) !== JSON.stringify(itemAltUnit)) setItemDirty(true);
+  itemAltUnit = next;
+  closeItemAltUnit();
+  return true;
+}
+// Enter: Units → Alternate Units → the two quantities → price → Taxability (its list opens) → Save.
+const ITEM_ALT_UNIT_ORDER = ['unit', 'alt', 'alt-qty', 'base-qty', 'price', 'tax'];
+function itemAltUnitEnterNext(field) {
+  const index = ITEM_ALT_UNIT_ORDER.findIndex(suffix => iauEl(suffix) === field);
+  const next = index >= 0 ? iauEl(ITEM_ALT_UNIT_ORDER[index + 1] ?? '') : null;
+  if (!next) { byId('item-alt-unit').querySelector('[data-iau="save"]').focus(); return; }
+  if (isLookupField(next) && !lookupIdInput(next).value) { openLookup(next, { byKeyboard: true }); return; }
+  next.focus();
+  next.select?.();
+}
+function handleItemAltUnitKeys(event) {
+  const { key, target } = event;
+  if (key === 'Escape') { event.preventDefault(); if (!event.repeat) closeItemAltUnit({ cancelled: true }); return; }
+  if (key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) { event.preventDefault(); if (!event.repeat) saveItemAltUnit(); return; }
+  if (key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (target === iauEl('tax')) {
+    event.preventDefault();
+    if (!event.repeat && openSelectMenu(target)) return;   // a pick with Enter moves on (enterNext)
+    itemAltUnitEnterNext(target);
+    return;
+  }
+  if (target.matches('input') && byId('item-alt-unit-form').contains(target)) { event.preventDefault(); itemAltUnitEnterNext(target); }
+}
+function initItemAltUnit() {
+  const dialog = byId('item-alt-unit');
+  byId('item-alt-unit-form').enterNext = itemAltUnitEnterNext;   // a unit picked: on to the next field
+  dialog.addEventListener('click', event => {
+    const action = event.target.closest('[data-iau]')?.dataset.iau;
+    if (action === 'save') saveItemAltUnit();
+    else if (action === 'cancel') closeItemAltUnit({ cancelled: true });
+  });
+  dialog.addEventListener('input', event => {
+    if (event.target === iauEl('price')) { if (iauEl('price').value.trim()) iauEl('price').dataset.typed = '1'; else delete iauEl('price').dataset.typed; }
+    showItemAltUnitError('');
+    syncItemAltUnit();
+  });
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeItemAltUnit({ cancelled: true }); });   // Esc
+}
+
+/* More functionality details: one popup (#item-opt), in the Alternative Units layout, for the options below. Each popup lists
+   its fields (key, label, type: text · number · textarea · select · lookup · readonly · files, required, options, suffix,
+   check(value) → a message or '') and load() → { key: value }, save(values), filled() (the item has something in it).
+   Values live in itemExtras (saved with the item) or in the page's own fields. Cancel / Esc changes nothing (files picked
+   in Media are added to the item straight away, as on the page). */
+const ITEM_PACKAGE_TYPES = ['Box', 'Carton', 'Pallet', 'Bag', 'Drum', 'Crate', 'Bundle', 'Roll', 'Case', 'Other'];
+const ITEM_CONTAINER_SIZES = ['20 FT', '40 FT', '40 FT HC', '45 FT'];
+const ITEM_STATUS_CHOICES = ['ACTIVE / RELEASED', 'QUALITY HOLD', 'OBSOLETE', 'DRAFT'];
+const emptyItemExtras = () => ({ vatPercent: '', vatDescription: '', packageCount: '', packageType: '', unitsPerPackage: '', sealNumber: '', containerSize: '' });
+let itemExtras = emptyItemExtras();
+const itemUnitName = () => itemEl('uom').value.trim() || 'Units';
+const decimalCheck = (scale, label, max = null) => value => {
+  if (value === '') return '';
+  if (!new RegExp(`^\\d{1,9}(\\.\\d{1,${scale}})?$`).test(value)) return `Enter the ${label} as a number with up to ${scale} decimals.`;
+  return max !== null && Number(value) > max ? `The ${label} can be at most ${max}.` : '';
+};
+const ITEM_OPT_POPUPS = {
+  vatDescription: {
+    title: 'VAT Additional Description',
+    fields: [
+      { key: 'vatPercent', label: 'VAT Rate', type: 'number', suffix: '%', required: true, placeholder: '5.00', check: decimalCheck(2, 'VAT rate', 100) },
+      { key: 'vatDescription', label: 'Additional Description', type: 'textarea', required: true, maxlength: 2000,
+        placeholder: 'Description shown with this stock item on VAT documents...' },
+    ],
+    load: () => ({ vatPercent: itemExtras.vatPercent || '5', vatDescription: itemExtras.vatDescription }),
+    save: values => Object.assign(itemExtras, values),
+    filled: () => itemExtras.vatDescription !== '',
+  },
+  numberOfPackages: {
+    title: 'Number of Packages',
+    fields: [
+      { key: 'packageCount', label: 'Number of Packages', type: 'number', required: true, placeholder: '0',
+        check: value => (value === '' || /^\d{1,8}$/.test(value) ? '' : 'Enter the number of packages as a whole number.') },
+      { key: 'packageType', label: 'Package Type', type: 'select', required: true, options: ITEM_PACKAGE_TYPES },
+      { key: 'unitsPerPackage', label: 'Units per Package', type: 'number', suffix: itemUnitName, placeholder: '0.000', check: decimalCheck(3, 'units per package') },
+      { key: 'totalUnits', label: 'Total Quantity', type: 'readonly', suffix: itemUnitName,
+        compute: values => (/^\d+$/.test(values.packageCount) && DECIMAL_3.test(values.unitsPerPackage)
+          ? stockNumber.format(Math.round(Number(values.packageCount) * Number(values.unitsPerPackage) * 1000) / 1000) : '—') },
+    ],
+    load: () => ({ packageCount: String(itemExtras.packageCount ?? ''), packageType: itemExtras.packageType || 'Box', unitsPerPackage: itemExtras.unitsPerPackage }),
+    save: ({ packageCount, packageType, unitsPerPackage }) => Object.assign(itemExtras, { packageCount, packageType, unitsPerPackage }),
+    filled: () => String(itemExtras.packageCount ?? '') !== '',
+  },
+  containerNumber: {
+    title: 'Container Number',
+    fields: [
+      { key: 'containerNumber', label: 'Container Number', type: 'text', upper: true, mono: true, required: true, maxlength: 20, placeholder: 'E.G. MSCU1234567',
+        check: value => (/^[A-Z0-9-]*$/.test(value.replace(/\s+/g, '')) ? '' : 'The container number takes letters and digits only.') },
+      { key: 'sealNumber', label: 'Seal Number', type: 'text', upper: true, mono: true, maxlength: 30, placeholder: 'E.G. SL-204881' },
+      { key: 'containerSize', label: 'Container Size', type: 'select', options: ['', ...ITEM_CONTAINER_SIZES] },
+    ],
+    load: () => ({ containerNumber: itemEl('container').value.trim(), sealNumber: itemExtras.sealNumber, containerSize: itemExtras.containerSize }),
+    save: ({ containerNumber, sealNumber, containerSize }) => {
+      itemEl('container').value = containerNumber.replace(/\s+/g, '');
+      Object.assign(itemExtras, { sealNumber, containerSize });
+    },
+    filled: () => itemEl('container').value.trim() !== '',
+  },
+  rackBin: {
+    title: 'Rack / Bin',
+    fields: [
+      { key: 'rack', label: 'Rack / Bin', type: 'lookup', lookup: 'rack', required: true, placeholder: 'Select rack / bin...' },
+      { key: 'stockPoint', label: 'Stock Point', type: 'readonly',
+        compute: () => lookupCache.rack?.find(row => String(row.id) === byId('iopt-rack-id')?.value)?.warehouseName || '—' },
+      { key: 'status', label: 'Inventory Status', type: 'select', required: true, options: ITEM_STATUS_CHOICES },
+    ],
+    load: () => ({ rack: itemEl('rack-id').value ? { id: itemEl('rack-id').value, code: itemEl('rack').value } : null,
+      status: ITEM_STATUS_CHOICES.includes(itemEl('status').value.trim()) ? itemEl('status').value.trim() : ITEM_STATUS_CHOICES[0] }),
+    save: ({ rack, status }) => {
+      fillLookup(itemEl('rack'), rack);
+      itemEl('status').value = status;
+    },
+    filled: () => itemEl('rack-id').value !== '',
+  },
+  mediaAssets: {
+    title: 'Media & Specification Assets',
+    note: 'Files you add or remove here change the item straight away; they upload when the item is saved.',
+    fields: [
+      { key: 'spec', label: 'Doc / PDF Spec', type: 'files' },
+      { key: 'image', label: 'CAD / Image', type: 'files' },
+      { key: 'supplierUrl', label: 'Supplier URL', type: 'text', mono: true, placeholder: 'https://vendor-catalog-link...',
+        check: value => (value === '' || isHttpUrl(value) ? '' : 'The supplier URL must start with http:// or https://') },
+    ],
+    load: () => ({ supplierUrl: itemEl('supplier-url').value.trim() }),
+    save: ({ supplierUrl }) => { itemEl('supplier-url').value = supplierUrl; },
+    filled: () => Boolean(itemEl('supplier-url').value.trim() || itemFiles.stored.length || itemFiles.pending.spec.length || itemFiles.pending.image.length),
+  },
+};
+let itemOpt = { key: '', onCancel: null };
+const ioptEl = key => byId(`iopt-${key}`);
+const showItemOptError = message => { byId('item-opt-error').textContent = message; byId('item-opt-error').hidden = !message; };
+const LOOKUP_ICON = '<span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>';
+function itemOptControl(field) {
+  const id = `iopt-${field.key}`;
+  const suffix = field.suffix ? el('span', 'iau-suffix', typeof field.suffix === 'function' ? field.suffix() : field.suffix) : null;
+  const group = node => { if (!suffix) return node; const wrap = el('div', 'iau-group'); node.classList.add('iau-num'); wrap.append(node, suffix); return wrap; };
+  if (field.type === 'lookup') {
+    const wrap = el('div', 'fp-input-wrap fp-lookup-wrap');
+    wrap.innerHTML = `<input id="${id}" class="fp-input fp-lookup" type="text" data-lookup="${field.lookup}" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog"><input id="${id}-id" type="hidden">${LOOKUP_ICON}`;
+    wrap.querySelector('input').placeholder = field.placeholder || '';
+    return wrap;
+  }
+  if (field.type === 'select') {
+    const select = el('select', 'fp-input');
+    select.id = id;
+    select.dataset.enterOpens = '';
+    select.append(...field.options.map(value => { const option = el('option', '', value || '—'); option.value = value; return option; }));
+    return select;
+  }
+  if (field.type === 'files') {
+    const box = el('div', 'iau-files');
+    const button = el('button', 'fp-input fp-upload');
+    button.type = 'button';
+    button.id = id;
+    button.dataset.ioptFiles = field.key;
+    const list = el('ul', 'fp-file-list fp-file-list-sm');
+    list.id = `${id}-list`;
+    box.append(button, list);
+    return box;
+  }
+  if (field.type === 'readonly') {
+    const out = el('output', 'fp-input iau-readonly');
+    out.id = id;
+    if (suffix) out.classList.add('iau-num');
+    return group(out);
+  }
+  const input = el(field.type === 'textarea' ? 'textarea' : 'input', 'fp-input');
+  input.id = id;
+  if (field.type !== 'textarea') input.type = 'text';
+  if (field.type === 'number') input.inputMode = 'decimal';
+  if (field.mono) input.classList.add('fp-mono');
+  if (field.upper) input.dataset.upper = '';
+  if (field.maxlength) input.maxLength = field.maxlength;
+  input.autocomplete = 'off';
+  input.placeholder = field.placeholder || '';
+  return field.type === 'number' ? group(input) : input;
+}
+function itemOptValues() {
+  const popup = ITEM_OPT_POPUPS[itemOpt.key];
+  const values = {};
+  for (const field of popup.fields) {
+    if (field.type === 'lookup') {
+      const id = byId(`iopt-${field.key}-id`).value;
+      values[field.key] = id ? (lookupCache[field.lookup]?.find(row => String(row.id) === id) || { id, code: ioptEl(field.key).value, name: ioptEl(field.key).value }) : null;
+    } else if (!['readonly', 'files'].includes(field.type)) {
+      values[field.key] = ioptEl(field.key).value.trim();
+    }
+  }
+  return values;
+}
+function syncItemOpt() {
+  const popup = ITEM_OPT_POPUPS[itemOpt.key];
+  const values = itemOptValues();
+  for (const field of popup.fields) if (field.type === 'readonly') ioptEl(field.key).textContent = field.compute(values);
+}
+function renderItemOptFiles() {
+  for (const field of ITEM_OPT_POPUPS[itemOpt.key]?.fields || []) {
+    if (field.type !== 'files') continue;
+    const button = ioptEl(field.key);
+    button.innerHTML = itemEl(`${field.key}-btn`).innerHTML;      // the page's Upload button: its icon and "2 files · add more…"
+    ioptEl(`${field.key}-list`).replaceChildren(...[...itemEl(`${field.key}-files`).children].map(item => item.cloneNode(true)));
+  }
+}
+function openItemOpt(key, { onCancel = null } = {}) {
+  const dialog = byId('item-opt');
+  if (dialog.open) return;
+  const popup = ITEM_OPT_POPUPS[key];
+  itemOpt = { key, onCancel };
+  byId('item-opt-title').textContent = popup.title;
+  byId('item-opt-note').textContent = popup.note || '';
+  byId('item-opt-note').hidden = !popup.note;
+  showItemOptError('');
+  byId('item-opt-rows').replaceChildren(...popup.fields.map(field => {
+    const row = el('div', `iau-row${field.type === 'textarea' || field.type === 'files' ? ' iau-row-top' : ''}`);
+    const label = el(field.type === 'files' || field.type === 'readonly' ? 'span' : 'label', 'iau-label', field.label);
+    if (label.tagName === 'LABEL') label.htmlFor = `iopt-${field.key}`;
+    if (field.required) { label.append(' '); label.append(el('span', 'fp-req', '*')); }
+    row.append(label, itemOptControl(field));
+    return row;
+  }));
+  const values = popup.load();
+  for (const field of popup.fields) {
+    if (field.type === 'lookup') fillLookup(ioptEl(field.key), values[field.key]);
+    else if (!['readonly', 'files'].includes(field.type)) ioptEl(field.key).value = values[field.key] ?? '';
+  }
+  if (popup.fields.some(field => field.lookup === 'rack')) loadLookup('rack').then(() => { if (dialog.open) syncItemOpt(); });
+  renderItemOptFiles();
+  syncItemOpt();
+  dialog.showModal();
+  const first = itemOptOrder()[0];
+  if (first && isLookupField(first) && !lookupIdInput(first).value) openLookup(first, { byKeyboard: true });
+  else { first?.focus(); first?.select?.(); }
+}
+function closeItemOpt({ cancelled = false } = {}) {
+  byId('item-opt').close();
+  const { onCancel } = itemOpt;
+  itemOpt = { key: '', onCancel: null };
+  if (cancelled) onCancel?.();
+  if (byId('item-more-dialog').open) setItemMoreActive(itemMoreActive);
+}
+function saveItemOpt() {
+  showItemOptError('');
+  const popup = ITEM_OPT_POPUPS[itemOpt.key];
+  const values = itemOptValues();
+  for (const field of popup.fields) {
+    if (['readonly', 'files'].includes(field.type)) continue;
+    const value = values[field.key];
+    const node = ioptEl(field.key);
+    const message = field.required && (value === '' || value === null) ? `${field.label} is required.` : (field.check?.(value ?? '') || '');
+    if (message) {
+      showItemOptError(message);
+      node.focus();
+      node.select?.();
+      return false;
+    }
+  }
+  const before = JSON.stringify([itemExtras, popup.load()]);
+  popup.save(values);
+  if (JSON.stringify([itemExtras, popup.load()]) !== before) setItemDirty(true);
+  closeItemOpt();
+  return true;
+}
+// Enter goes through the fields in order (lookups and lists open on the way), then to Save.
+const itemOptOrder = () => [...byId('item-opt-rows').querySelectorAll('input:not([type="hidden"]), textarea, select, button')];
+function itemOptEnterNext(field) {
+  const order = itemOptOrder();
+  const next = order[order.indexOf(field) + 1];
+  if (!next) { byId('item-opt').querySelector('[data-iopt="save"]').focus(); return; }
+  if (isLookupField(next) && !lookupIdInput(next).value) { openLookup(next, { byKeyboard: true }); return; }
+  next.focus();
+  next.select?.();
+}
+function handleItemOptKeys(event) {
+  const { key, target } = event;
+  if (key === 'Escape') { event.preventDefault(); if (!event.repeat) closeItemOpt({ cancelled: true }); return; }
+  if (key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) { event.preventDefault(); if (!event.repeat) saveItemOpt(); return; }
+  if (key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || !byId('item-opt-rows').contains(target)) return;
+  if (target.tagName === 'BUTTON') return;                          // Upload: its own click
+  event.preventDefault();
+  if (target.tagName === 'SELECT' && !event.repeat && openSelectMenu(target)) return;   // a pick with Enter moves on
+  itemOptEnterNext(target);
+}
+function initItemOpt() {
+  const dialog = byId('item-opt');
+  byId('item-opt-form').enterNext = itemOptEnterNext;
+  dialog.addEventListener('click', event => {
+    const action = event.target.closest('[data-iopt]')?.dataset.iopt;
+    if (action === 'save') { saveItemOpt(); return; }
+    if (action === 'cancel') { closeItemOpt({ cancelled: true }); return; }
+    const upload = event.target.closest('[data-iopt-files]');
+    if (upload) { itemEl(`${upload.dataset.ioptFiles}-input`).click(); return; }
+    // × on a file: the same file's × on the page (it confirms and removes as there).
+    const remove = event.target.closest('[data-pending-file], [data-stored-file]');
+    if (remove) {
+      event.preventDefault();
+      const kind = remove.closest('ul').id.replace(/^iopt-|-list$/g, '');
+      const attr = remove.dataset.pendingFile !== undefined ? `[data-pending-file="${remove.dataset.pendingFile}"]` : `[data-stored-file="${remove.dataset.storedFile}"]`;
+      itemEl(`${kind}-files`).querySelector(attr)?.click();
+    }
+  });
+  dialog.addEventListener('input', () => { showItemOptError(''); syncItemOpt(); });
+  dialog.addEventListener('change', () => syncItemOpt());
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeItemOpt({ cancelled: true }); });   // Esc
+}
+
+function initItemMore() {
+  initItemOpt();
+  initItemBuyer();
+  initItemAltUnit();
+  const dialog = byId('item-more-dialog');
+  itemEl('more').addEventListener('click', openItemMore);
+  dialog.addEventListener('click', event => {
+    const row = event.target.closest('.imf-row');
+    if (row) { setItemMoreActive(Number(row.dataset.index)); setItemMoreValue(itemMoreActive); return; }   // Yes on Buyer Details opens its popup
+    const action = event.target.closest('[data-imf]')?.dataset.imf;
+    if (action === 'save') saveItemMore();
+    else if (action === 'cancel') closeItemMore();
+  });
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeItemMore(); });   // Esc
+}
+
 function initItemPage() {
+  initItemMore();
   itemEl('add-row').addEventListener('click', () => { addSourceRow(); setItemDirty(true); });
   itemEl('save').addEventListener('click', saveItem);
   itemEl('clear').addEventListener('click', clearItemForm);

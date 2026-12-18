@@ -316,6 +316,10 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg>
         <span>Clear All</span>
       </button>
+      <button type="button" id="item-more" class="fp-undo" title="More functionality (Shift+M)" aria-haspopup="dialog">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>
+        <span>More</span><kbd>Shift+M</kbd>
+      </button>
     </div>
   </header>
 
@@ -349,12 +353,17 @@
           <label class="fp-label" for="item-subcategory">Subcategory</label>
           <div class="fp-input-wrap fp-lookup-wrap"><input id="item-subcategory" class="fp-input fp-lookup" type="text" data-lookup="subcategory" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select subcategory..." data-lookup-parent="item-category"><input id="item-subcategory-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div>
         </div>
-        <div class="fp-field fp-span-4">
+        <div class="fp-field fp-span-3">
           <label class="fp-label" for="item-barcode">Barcode</label>
           <input id="item-barcode" name="barcode" class="fp-input fp-mono" type="text" maxlength="64" autocomplete="off" spellcheck="false"
                  placeholder="Scan or enter barcode (EAN / UPC)...">
         </div>
-        <div class="fp-field fp-span-8">
+        <div class="fp-field fp-span-3">
+          <label class="fp-label" for="item-container">Container Number</label>
+          <input id="item-container" name="containerNumber" class="fp-input fp-mono" type="text" maxlength="20" data-upper autocomplete="off" spellcheck="false"
+                 placeholder="E.G. MSCU1234567">
+        </div>
+        <div class="fp-field fp-span-6">
           <label class="fp-label" for="item-comments">Comments</label>
           <input id="item-comments" name="comments" class="fp-input" type="text" autocomplete="off" placeholder="Enter operational comments, technical remarks, or batch notes...">
         </div>
@@ -8061,6 +8070,121 @@
   <td class="pb-col-transfer"><button type="button" class="pb-icon-btn pb-transfer-btn" data-action="transfer" title="Stock Transfer: send accepted stock to other stock points" aria-label="Stock transfer" aria-haspopup="dialog"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"></path></svg><span class="pb-transfer-badge" data-transfer-badge hidden></span></button><input type="hidden" data-field="transfers" value=""></td>
   <td><output class="pb-line-total pb-line-total-plain" data-total>0.000</output></td>
 </tr></template>
+
+<!-- ITEM › MORE FUNCTIONALITY (Shift+M on Item Creation): Yes / No options. ↑ / ↓ move, Enter / Space flips, Y / N set, Ctrl+Enter or Shift+Enter saves, Esc cancels. -->
+<dialog id="item-more-dialog" class="lookup imf" aria-labelledby="item-more-title">
+  <form method="dialog" class="imf-box" novalidate>
+    <header class="imf-head"><h2 id="item-more-title" class="fp-section-title imf-title">More Functionality</h2></header>
+    <ol id="item-more-list" class="imf-list" role="listbox" aria-labelledby="item-more-title"></ol>
+    <footer class="imf-foot">
+      <button type="button" class="fp-btn fp-btn-secondary" data-imf="cancel">Cancel</button>
+      <button type="button" class="fp-btn fp-btn-primary" data-imf="save">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ITEM › MORE FUNCTIONALITY DETAILS: one popup for VAT Additional Description, All Number of Packages, Provide Container
+     Number, Rack / Bin and Media & Specification Assets (More › the option set to Yes). Its rows are built from ITEM_OPT_POPUPS
+     in dashboard.js, in the Alternative Units layout. Enter moves on, Ctrl+Enter or Shift+Enter saves, Esc cancels. -->
+<dialog id="item-opt" class="lookup iau" aria-labelledby="item-opt-title">
+  <form id="item-opt-form" method="dialog" class="ibd-box" novalidate>
+    <header class="ibd-head"><h2 id="item-opt-title" class="fp-section-title ibd-title"></h2></header>
+    <div class="iau-body">
+      <div id="item-opt-rows"></div>
+      <p id="item-opt-note" class="iau-note" hidden></p>
+      <p id="item-opt-error" class="gt-error" role="alert" hidden></p>
+    </div>
+    <footer class="imf-foot">
+      <button type="button" class="fp-btn fp-btn-secondary" data-iopt="cancel">Cancel</button>
+      <button type="button" class="fp-btn fp-btn-primary" data-iopt="save">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ITEM › ALTERNATIVE UNITS (More › Alternative Units Are Present = Yes): the item's unit (the form's Unit of Measure),
+     an alternate unit and the conversion between them (100 NOS = 1 ASSY), the price of one alternate unit and its taxability.
+     Saved with the item. Enter moves on, Ctrl+Enter or Shift+Enter saves, Esc cancels. -->
+<dialog id="item-alt-unit" class="lookup iau" aria-labelledby="item-alt-unit-title">
+  <form id="item-alt-unit-form" method="dialog" class="ibd-box" novalidate>
+    <header class="ibd-head"><h2 id="item-alt-unit-title" class="fp-section-title ibd-title">Alternative Units</h2></header>
+    <div class="iau-body">
+      <div class="iau-row">
+        <label class="iau-label" for="iau-unit">Units <span class="fp-req">*</span></label>
+        <div class="fp-input-wrap fp-lookup-wrap"><input id="iau-unit" class="fp-input fp-lookup" type="text" data-lookup="uom" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select unit..." aria-label="Units"><input id="iau-unit-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div>
+      </div>
+      <div class="iau-row">
+        <label class="iau-label" for="iau-alt">Alternate Units <span class="fp-req">*</span></label>
+        <div class="fp-input-wrap fp-lookup-wrap"><input id="iau-alt" class="fp-input fp-lookup" type="text" data-lookup="uom" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select alternate unit..." aria-label="Alternate units"><input id="iau-alt-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div>
+      </div>
+      <div class="iau-row">
+        <label class="iau-label" for="iau-alt-qty">Conversion Rule <span class="fp-req">*</span></label>
+        <div class="iau-rule">
+          <div class="iau-group"><input id="iau-alt-qty" class="fp-input iau-num" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Quantity of the alternate unit"><span class="iau-suffix" id="iau-alt-name">—</span></div>
+          <span class="iau-eq" aria-hidden="true">=</span>
+          <div class="iau-group"><input id="iau-base-qty" class="fp-input iau-num" type="text" inputmode="decimal" autocomplete="off" placeholder="1" aria-label="Quantity of the unit"><span class="iau-suffix" id="iau-unit-name">—</span></div>
+        </div>
+      </div>
+      <div class="iau-row">
+        <label class="iau-label" for="iau-price">Alternate Unit Price</label>
+        <div class="iau-group"><input id="iau-price" class="fp-input iau-num" type="text" inputmode="decimal" autocomplete="off" placeholder="0.000" title="Worked out from the first sourcing row's selling price until you type one"><span class="iau-suffix" id="iau-price-unit">OMR</span></div>
+      </div>
+      <div class="iau-row">
+        <label class="iau-label" for="iau-tax">Taxability <span class="fp-req">*</span></label>
+        <select id="iau-tax" class="fp-input" data-enter-opens><option>Taxable</option><option>Exempt</option><option>Zero Rated</option></select>
+      </div>
+      <p id="item-alt-unit-error" class="gt-error" role="alert" hidden></p>
+    </div>
+    <footer class="imf-foot">
+      <button type="button" class="fp-btn fp-btn-secondary" data-iau="cancel">Cancel</button>
+      <button type="button" class="fp-btn fp-btn-primary" data-iau="save">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ITEM › BUYER DETAILS (More › Provide Buyer Details = Yes): the suppliers the item is bought from. Save writes them into
+     the Sourcing Matrix: Supplier → Supplier Entity, Buying Cost → Cost, Selling Cost → Selling Price, Available Stock → Opening Stock.
+     Shift+X adds a supplier, Enter moves on, Ctrl+Enter or Shift+Enter saves, Esc cancels. -->
+<dialog id="item-buyer" class="lookup ibd" aria-labelledby="item-buyer-title">
+  <form id="item-buyer-form" method="dialog" class="ibd-box" novalidate>
+    <header class="ibd-head">
+      <h2 id="item-buyer-title" class="fp-section-title ibd-title">Buyer Details</h2>
+      <button type="button" class="fp-add-row" data-ibd="add" title="Add a supplier (Shift+X)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span>Add Supplier</span></button>
+    </header>
+    <div class="ibd-body">
+      <div class="fp-table-wrap ibd-table-wrap">
+        <table class="fp-table ibd-table">
+          <thead>
+            <tr>
+              <th class="ibd-col-no">#</th>
+              <th>Supplier</th>
+              <th class="ibd-col-num">Buying Cost (OMR)</th>
+              <th class="ibd-col-num">Selling Cost (OMR)</th>
+              <th class="ibd-col-num">Available Stock</th>
+              <th class="ibd-col-act">Action</th>
+            </tr>
+          </thead>
+          <tbody id="item-buyer-rows"></tbody>
+        </table>
+      </div>
+      <p id="item-buyer-error" class="gt-error" role="alert" hidden></p>
+    </div>
+    <footer class="imf-foot">
+      <button type="button" class="fp-btn fp-btn-secondary" data-ibd="cancel">Cancel</button>
+      <button type="button" class="fp-btn fp-btn-primary" data-ibd="save">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<template id="item-buyer-row-template">
+  <tr class="ibd-row">
+    <td class="ibd-col-no" data-ibd-no></td>
+    <td><div class="fp-input-wrap fp-lookup-wrap"><input class="fp-cell fp-lookup" data-ibd-field="supplier" type="text" data-lookup="supplier" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select supplier..." aria-label="Supplier"><input data-ibd-field="supplierId" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div></td>
+    <td><input class="fp-cell fp-cell-num" data-ibd-field="buyingCost" type="text" inputmode="decimal" autocomplete="off" placeholder="0.000" aria-label="Buying cost (OMR)"></td>
+    <td><input class="fp-cell fp-cell-num" data-ibd-field="sellingCost" type="text" inputmode="decimal" autocomplete="off" placeholder="0.000" aria-label="Selling cost (OMR)"></td>
+    <td><input class="fp-cell fp-cell-num ibd-stock" data-ibd-field="availableStock" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Available stock" title="Becomes the sourcing row's Opening Stock"></td>
+    <td class="ibd-col-act"><button type="button" class="pb-icon-btn pb-icon-danger" data-ibd="remove" title="Remove supplier" aria-label="Remove supplier"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"></path></svg></button></td>
+  </tr>
+</template>
 
 <!-- GRN STOCK TRANSFER: a line's accepted stock sent on to other stock points. Shift+X adds a row, Esc closes. -->
 <dialog id="grn-transfer" class="lookup gt" aria-labelledby="grn-transfer-title">
