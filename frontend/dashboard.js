@@ -3768,8 +3768,8 @@ function handleItemMoreKeys(event) {
     const footer = [...dialog.querySelectorAll('.imf-foot button')];
     if (onRow) {
       const next = itemMoreActive + (key === 'ArrowDown' ? 1 : -1);
-      if (next >= rows.length) footer.at(-1).focus(); else setItemMoreActive(next);
-    } else if (key === 'ArrowUp') setItemMoreActive(rows.length - 1);
+      if (next >= rows.length) footer.at(-1).focus(); else setItemMoreActive(next);   // ↑ on the first option stays
+    } else if (key === 'ArrowUp') setItemMoreActive(rows.length - 1);              // from Cancel / Save back to the last option
     return;
   }
   if ((key === 'ArrowLeft' || key === 'ArrowRight') && !onRow && dialog.contains(event.target)) {
@@ -3783,11 +3783,7 @@ function handleItemMoreKeys(event) {
   if (key === 'Enter' || key === ' ') {
     event.preventDefault();
     if (event.repeat) return;
-    if (setItemMoreValue(itemMoreActive)) return;      // Buyer Details opened
-    if (key === 'Enter') {                              // Enter: flip, then on to the next option (Save after the last)
-      if (itemMoreActive < itemMoreRows().length - 1) setItemMoreActive(itemMoreActive + 1);
-      else dialog.querySelector('[data-imf="save"]').focus();
-    }
+    setItemMoreValue(itemMoreActive);                   // Enter / Space: Yes ↔ No in place (a Yes may open its popup)
     return;
   }
   const letter = key.toLowerCase();
@@ -3921,9 +3917,31 @@ function handleItemBuyerKeys(event) {
     else if (!other && key === 'ArrowDown') dialog.querySelector('[data-ibd="save"]').focus();
     return;
   }
-  if (key === 'ArrowUp' && target.closest('.imf-foot')) {
-    const last = itemBuyerRows().at(-1);
-    if (last) { event.preventDefault(); ibdCell(last, 'supplier').focus(); }
+  // ← / → along a row (in a number box once the caret is at its edge): Supplier → costs → stock → Remove.
+  if ((key === 'ArrowLeft' || key === 'ArrowRight') && row) {
+    const cells = [...row.querySelectorAll('input:not([type="hidden"]), button')];
+    const col = cells.indexOf(target);
+    const typing = target.matches('input[inputmode="decimal"]');
+    const atEdge = !typing || (target.selectionStart === target.selectionEnd
+      && (key === 'ArrowLeft' ? target.selectionStart === 0 : target.selectionEnd === target.value.length));
+    const beside = cells[col + (key === 'ArrowLeft' ? -1 : 1)];
+    if (col < 0 || !atEdge || !beside) return;
+    event.preventDefault();
+    beside.focus();
+    beside.select?.();
+    return;
+  }
+  // The footer: ← / → between Cancel and Save, ↑ back to the last row.
+  const footer = [...dialog.querySelectorAll('.imf-foot button')];
+  const at = footer.indexOf(target);
+  if (at >= 0 && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) {
+    event.preventDefault();
+    if (key === 'ArrowLeft') footer[Math.max(0, at - 1)].focus();
+    else if (key === 'ArrowRight') footer[Math.min(footer.length - 1, at + 1)].focus();
+    else if (key === 'ArrowUp') {
+      const last = itemBuyerRows().at(-1);
+      (last ? ibdCell(last, 'supplier') : dialog.querySelector('[data-ibd="add"]')).focus();
+    }
   }
 }
 function initItemBuyer() {
@@ -4028,6 +4046,7 @@ function handleItemAltUnitKeys(event) {
   const { key, target } = event;
   if (key === 'Escape') { event.preventDefault(); if (!event.repeat) closeItemAltUnit({ cancelled: true }); return; }
   if (key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) { event.preventDefault(); if (!event.repeat) saveItemAltUnit(); return; }
+  if (handlePopupArrows(event, ITEM_ALT_UNIT_ORDER.map(iauEl), byId('item-alt-unit'))) return;
   if (key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey) return;
   if (target === iauEl('tax')) {
     event.preventDefault();
@@ -4289,6 +4308,7 @@ function handleItemOptKeys(event) {
   const { key, target } = event;
   if (key === 'Escape') { event.preventDefault(); if (!event.repeat) closeItemOpt({ cancelled: true }); return; }
   if (key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) { event.preventDefault(); if (!event.repeat) saveItemOpt(); return; }
+  if (handlePopupArrows(event, itemOptOrder(), byId('item-opt'))) return;
   if (key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || !byId('item-opt-rows').contains(target)) return;
   if (target.tagName === 'BUTTON') return;                          // Upload: its own click
   event.preventDefault();
@@ -4318,7 +4338,47 @@ function initItemOpt() {
   dialog.addEventListener('cancel', event => { event.preventDefault(); closeItemOpt({ cancelled: true }); });   // Esc
 }
 
+/* Arrow keys in the form-style popups (Alternative Units, the More details): ↑ / ↓ go to the field above / below (in a text
+   box only from its first / last line), ← / → to the field beside in the same row once the caret is at the edge (the two
+   quantities of the conversion rule); ↓ past the last field goes to Save, and in the footer ← / → move between Cancel and
+   Save and ↑ goes back to the last field. Returns true when it moved the focus. */
+function handlePopupArrows(event, fields, dialog) {
+  const { key, target } = event;
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+  const go = node => { if (!node) return; node.focus(); if (node.matches?.('input')) node.select?.(); };
+  const footer = [...dialog.querySelectorAll('.imf-foot button')];
+  const at = footer.indexOf(target);
+  if (at >= 0) {
+    event.preventDefault();
+    if (key === 'ArrowLeft') go(footer[Math.max(0, at - 1)]);
+    else if (key === 'ArrowRight') go(footer[Math.min(footer.length - 1, at + 1)]);
+    else if (key === 'ArrowUp') go(fields.at(-1));
+    return true;
+  }
+  const index = fields.indexOf(target);
+  if (index < 0) return false;
+  const typing = target.matches('input[type="text"]:not([inputmode="none"]), textarea');
+  const caretAt = edge => !typing || (target.selectionStart === target.selectionEnd
+    && (edge === 'start' ? target.selectionStart === 0 : target.selectionEnd === target.value.length));
+  if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    const beside = fields[index + (key === 'ArrowLeft' ? -1 : 1)];
+    if (!beside || beside.closest('.iau-row') !== target.closest('.iau-row') || !caretAt(key === 'ArrowLeft' ? 'start' : 'end')) return false;
+    event.preventDefault();
+    go(beside);
+    return true;
+  }
+  if (target.tagName === 'TEXTAREA' && !caretAt(key === 'ArrowUp' ? 'start' : 'end')) return false;   // moving between its lines
+  event.preventDefault();
+  if (key === 'ArrowUp') go(fields[index - 1] || target);
+  else go(fields[index + 1] || footer.at(-1));
+  return true;
+}
+
 function initItemMore() {
+  byId('item-more-list').addEventListener('focusin', event => {       // Tab or a click: the highlight follows the focus
+    const row = event.target.closest('.imf-row');
+    if (row) setItemMoreActive(Number(row.dataset.index), false);
+  });
   initItemOpt();
   initItemBuyer();
   initItemAltUnit();

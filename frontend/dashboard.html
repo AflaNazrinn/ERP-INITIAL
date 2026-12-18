@@ -8071,12 +8071,13 @@
   <td><output class="pb-line-total pb-line-total-plain" data-total>0.000</output></td>
 </tr></template>
 
-<!-- ITEM › MORE FUNCTIONALITY (Shift+M on Item Creation): Yes / No options. ↑ / ↓ move, Enter / Space flips, Y / N set, Ctrl+Enter or Shift+Enter saves, Esc cancels. -->
+<!-- ITEM › MORE FUNCTIONALITY (Shift+M on Item Creation): Yes / No options. ↑ / ↓ move, Enter / Space flip in place, Y / N set, Ctrl+Enter or Shift+Enter saves, Esc cancels. -->
 <dialog id="item-more-dialog" class="lookup imf" aria-labelledby="item-more-title">
   <form method="dialog" class="imf-box" novalidate>
     <header class="imf-head"><h2 id="item-more-title" class="fp-section-title imf-title">More Functionality</h2></header>
     <ol id="item-more-list" class="imf-list" role="listbox" aria-labelledby="item-more-title"></ol>
     <footer class="imf-foot">
+      <div class="gt-keys" aria-label="Keyboard shortcuts"><span><kbd>↑ ↓</kbd> Move</span><span><kbd>Enter</kbd> / <kbd>Space</kbd> Yes ↔ No</span><span><kbd>Y</kbd> / <kbd>N</kbd> Set</span><span><kbd>Shift+Enter</kbd> Save</span></div>
       <button type="button" class="fp-btn fp-btn-secondary" data-imf="cancel">Cancel</button>
       <button type="button" class="fp-btn fp-btn-primary" data-imf="save">Save</button>
     </footer>
