@@ -86,7 +86,7 @@ function party_rows_input(Input $in, string $kind): array
             return $allBlank($v) ? null : $v;
         }),
         'quotations' => party_read_rows($in, 'quotations', 'Quotation', static function (Input $r) use ($allBlank) {
-            $v = ['itemName' => $r->text('itemName', 'Item name', 200), 'description' => $r->text('description', 'Description', 255),
+            $v = ['itemName' => $r->text('itemName', 'Item name', 500), 'description' => $r->text('description', 'Description', 255),
                   'unit' => $r->text('unit', 'Unit', 40), 'rate' => $r->decimal('rate', 'Rate', 15, 3),
                   'deliveryTime' => $r->text('deliveryTime', 'Delivery time', 60), 'warranty' => $r->text('warranty', 'Warranty', 60)];
             return $allBlank($v) ? null : $v;

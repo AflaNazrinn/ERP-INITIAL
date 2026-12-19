@@ -83,7 +83,7 @@ function sm_read_lines(Input $in, array $extras, bool $zeroQty, string $qtyLabel
     foreach ($in->rows('items') as $index => $raw) {
         $r = new Input($raw);
         $itemId = $r->id('itemId', 'item', 'items');
-        $name = $r->text('itemName', 'Item name', 500);   // a typed line's description (an Item master name is at most 200)
+        $name = $r->text('itemName', 'Item name', 500);   // a typed line's description (an Item master name is at most 500 too)
         if ($itemId === null && $name === '' && trim((string) ($raw['itemCode'] ?? '')) === '') {
             continue;
         }

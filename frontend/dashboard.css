@@ -626,7 +626,8 @@ kbd {
 .is-invalid, .is-invalid:focus { border-color: var(--danger) !important; box-shadow: 0 0 0 3px rgba(225, 29, 72, .18) !important; }
 
 /* Sourcing table */
-.fp-card-sourcing { flex: 1; min-height: 220px; display: flex; flex-direction: column; overflow: hidden; }
+/* As tall as its rows, every row shown: a long list makes the page longer (it scrolls with the window), not the table. */
+.fp-card-sourcing { flex: none; display: flex; flex-direction: column; }
 .fp-add-row {
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 8px; cursor: pointer;
   font: inherit; font-size: 12px; font-weight: 700; color: var(--accent-hover);
@@ -683,7 +684,7 @@ kbd {
 .fp-btn-primary { background: var(--accent); color: #fff; border: 1px solid var(--accent); box-shadow: var(--shadow-xs); }
 .fp-btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 
-/* On a laptop-or-larger screen the whole form fits the window; only the sourcing table scrolls. */
+/* On a laptop-or-larger screen a form fits the window (form-page-auto pages grow past it instead). */
 @media (min-width: 1024px) and (min-height: 720px) {
   .form-page { height: calc(100vh - 40px); }
 }
@@ -709,11 +710,13 @@ kbd {
 .fp-span-full { grid-column: 1 / -1; }
 .fp-grid-gap-bottom { margin-bottom: 14px; }
 .fp-pair > .fp-card { min-width: 0; }
+.fp-pair[hidden], .fp-pair > .fp-card[hidden] { display: none; }
+.fp-pair:has(> .fp-card[hidden]) { grid-template-columns: minmax(0, 1fr); }   /* one card left: it takes the row */
 .fp-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .fp-auto-badge { margin-bottom: 6px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-muted); font-size: 10px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-500); }
 .fp-brand-letter { font-size: 18px; font-weight: 800; }
 
-/* Tables outside the Item page size to their rows. */
+/* Tables that size to their rows (the Item page's Sourcing Matrix included): no scrolling inside the table. */
 .fp-table-wrap-auto { flex: none; max-height: none; overflow-y: visible; }
 .fp-row-label { font-size: 14px; font-weight: 700; color: var(--ink-800); white-space: nowrap; padding-left: 14px !important; }
 .fp-table .fp-col-del { text-align: center; }
@@ -5448,9 +5451,16 @@ button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-
 .imf-value { flex: none; width: 56px; font-weight: 800; text-transform: none; color: var(--ink-900); }
 .imf-value::before { content: ":"; margin-right: 10px; font-weight: 600; color: var(--ink-600); }
 .imf-foot { flex: none; display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); }
+/* One popup at a time: while Buyer Details, Alternative Units or a details popup is open over More Functionality,
+   More Functionality (and its backdrop) steps out of sight; it comes back when that popup closes. */
+body:has(#item-buyer[open], #item-stock-points[open], #item-alt-unit[open], #item-opt[open]) #item-more-dialog,
+body:has(#item-buyer[open], #item-stock-points[open], #item-alt-unit[open], #item-opt[open]) #item-more-dialog::backdrop { visibility: hidden; }
+body:has(#item-stock-clash[open]) :is(#item-buyer, #item-stock-points),
+body:has(#item-stock-clash[open]) :is(#item-buyer, #item-stock-points)::backdrop { visibility: hidden; }   /* the stock question alone */
 
 /* ---------- Item › Buyer Details popup (More › Provide Buyer Details) ---------- */
-.lookup.ibd { width: min(760px, calc(100vw - 32px)); border-radius: 10px; }
+.lookup.ibd { width: min(940px, calc(100vw - 32px)); border-radius: 10px; }
+.ibd-table th.ibd-col-point { width: 24%; }
 .ibd-box { display: flex; flex-direction: column; min-height: 0; max-height: calc(100vh - 48px); margin: 0; }
 .ibd-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
 .ibd-title { margin: 0; font-size: 16px; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; }
@@ -5464,6 +5474,34 @@ button.lv-doc[aria-pressed="true"] .lv-doc-circle { outline: 4px solid var(--lv-
 .ibd-table th.ibd-col-num { width: 17%; text-align: right; }
 .ibd-col-act { width: 56px; text-align: center !important; }
 .ibd-table .ibd-stock { background: var(--surface-muted); font-weight: 700; }
+/* Stock Points popup (More › Provide Multiple Stock Points): Buyer Details' layout, the row's supplier shown read-only. */
+.lookup.isp { width: min(680px, calc(100vw - 32px)); }
+.isp .ibd-table th.ibd-col-point { width: auto; }
+.isp .isp-col-supplier { width: 30%; color: var(--ink-600); font-size: 12px; font-weight: 600; }
+.isp th.ibd-col-num { width: 22%; }
+/* The stock question (Buyer Details and Stock Points both filled a row's stock). */
+.lookup.isc { width: min(680px, calc(100vw - 32px)); }
+.isc-body { padding: 18px 22px 20px; gap: 14px; }
+.isc-text { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink-700); }
+.isc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.isc-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 12px; border-left: 3px solid var(--accent-bar); border-radius: 4px; background: var(--surface-muted); font-size: 12px; }
+.isc-where { font-weight: 700; color: var(--ink-800); text-transform: uppercase; letter-spacing: .02em; }
+.isc-figures { color: var(--ink-600); }
+/* Three choice cards: the figure each gives, big; what it is; where it comes from. */
+.isc-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.isc-choice {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 10px 14px; cursor: pointer; text-align: center;
+  font: inherit; color: var(--ink-800); background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+}
+.isc-choice:hover { background: var(--surface-muted); }
+.isc-choice:focus-visible { outline: none; border-color: var(--accent-bar); box-shadow: 0 0 0 3px var(--accent-soft-2); }
+.isc-choice-main { border-color: var(--accent-line); background: var(--accent-soft); }
+.isc-choice-main:hover { background: var(--accent-soft-2); }
+.isc-value { font-size: 26px; font-weight: 800; line-height: 1.1; color: var(--ink-900); font-variant-numeric: tabular-nums; }
+.isc-choice-main .isc-value { color: var(--accent-hover); }
+.isc-label { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; }
+.isc-note { font-size: 11px; color: var(--ink-500); }
+@media (max-width: 560px) { .isc-choices { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Item › Alternative Units popup (More › Alternative Units Are Present) ---------- */
 .lookup.iau { width: min(600px, calc(100vw - 32px)); border-radius: 10px; }

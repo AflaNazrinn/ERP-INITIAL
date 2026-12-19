@@ -215,7 +215,7 @@ function pb_read_lines(Input $in, string $kind): array
     foreach ($in->rows('items') as $index => $raw) {
         $r = new Input($raw);
         $itemId = $r->id('itemId', 'item', 'items');
-        $name = $r->text('itemName', 'Item name', 500);   // a typed line's description (an Item master name is at most 200)
+        $name = $r->text('itemName', 'Item name', 500);   // a typed line's description (an Item master name is at most 500 too)
         if ($itemId === null && $name === '' && trim((string) ($raw['itemCode'] ?? '')) === '') {
             continue;   // blank row
         }

@@ -295,7 +295,7 @@
   </section>
 </section>
 
-<section id="item-page" class="form-page" aria-labelledby="item-title" hidden>
+<section id="item-page" class="form-page form-page-auto" aria-labelledby="item-title" hidden>
 
   <header class="fp-header">
     <div class="fp-brand">
@@ -338,7 +338,7 @@
         </div>
         <div class="fp-field fp-span-9">
           <label class="fp-label" for="item-name">Item Designation &amp; Specification <span class="fp-req">*</span></label>
-          <input id="item-name" name="itemName" class="fp-input" type="text" maxlength="200" data-upper required autocomplete="off"
+          <input id="item-name" name="itemName" class="fp-input" type="text" maxlength="500" data-upper required autocomplete="off"
                  placeholder="Enter comprehensive item designation, technical specification, and model numbers...">
         </div>
         <div class="fp-field fp-span-4">
@@ -363,7 +363,12 @@
           <input id="item-container" name="containerNumber" class="fp-input fp-mono" type="text" maxlength="20" data-upper autocomplete="off" spellcheck="false"
                  placeholder="E.G. MSCU1234567">
         </div>
-        <div class="fp-field fp-span-6">
+        <div class="fp-field fp-span-3">
+          <label class="fp-label" for="item-packages">Number of Packages</label>
+          <input id="item-packages" name="packageCount" class="fp-input" type="text" inputmode="numeric" maxlength="8" autocomplete="off"
+                 placeholder="0" title="How many packages the item comes in (type and units per package: More › All Number of Packages)">
+        </div>
+        <div class="fp-field fp-span-3">
           <label class="fp-label" for="item-comments">Comments</label>
           <input id="item-comments" name="comments" class="fp-input" type="text" autocomplete="off" placeholder="Enter operational comments, technical remarks, or batch notes...">
         </div>
@@ -378,7 +383,7 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span>Add Sourcing Row</span><kbd>Shift+X</kbd>
         </button>
       </div>
-      <div class="fp-table-wrap">
+      <div class="fp-table-wrap fp-table-wrap-auto">
         <table class="fp-table">
           <thead>
             <tr>
@@ -396,9 +401,10 @@
       </div>
     </section>
 
-    <!-- 3 + 4. Stock location · media -->
-    <div class="fp-pair">
-      <section class="fp-card fp-card-compact">
+    <!-- 3 + 4. Stock location · media: each card shows only once its More Functionality popup (Rack / Bin, Media &
+         Specification Assets) has something in it (syncItemOptionalCards in dashboard.js). -->
+    <div class="fp-pair" id="item-optional-pair" hidden>
+      <section class="fp-card fp-card-compact" id="item-storage-card" hidden>
         <h2 class="fp-section-title">3. Storage Location &amp; Status</h2>
         <div class="fp-grid-2">
           <div class="fp-field">
@@ -413,7 +419,7 @@
         </div>
       </section>
 
-      <section class="fp-card fp-card-compact">
+      <section class="fp-card fp-card-compact" id="item-media-card" hidden>
         <h2 class="fp-section-title">4. Media &amp; Specification Assets</h2>
         <div class="fp-grid-3">
           <div class="fp-field">
@@ -440,7 +446,7 @@
     </div>
 
     <!-- Footer bar: Available Stock is the stock on hand (opening stock, GRNs, sales, returns …); a new item has only its opening stock. -->
-    <div class="fp-footer">
+    <div class="fp-footer fp-footer-end">
       <div class="fp-footer-stat" aria-live="polite">
         <span class="fp-footer-stat-label">Available Stock</span>
         <strong id="item-stock" class="fp-footer-stat-value">0</strong>
@@ -8077,7 +8083,6 @@
     <header class="imf-head"><h2 id="item-more-title" class="fp-section-title imf-title">More Functionality</h2></header>
     <ol id="item-more-list" class="imf-list" role="listbox" aria-labelledby="item-more-title"></ol>
     <footer class="imf-foot">
-      <div class="gt-keys" aria-label="Keyboard shortcuts"><span><kbd>↑ ↓</kbd> Move</span><span><kbd>Enter</kbd> / <kbd>Space</kbd> Yes ↔ No</span><span><kbd>Y</kbd> / <kbd>N</kbd> Set</span><span><kbd>Shift+Enter</kbd> Save</span></div>
       <button type="button" class="fp-btn fp-btn-secondary" data-imf="cancel">Cancel</button>
       <button type="button" class="fp-btn fp-btn-primary" data-imf="save">Save</button>
     </footer>
@@ -8143,7 +8148,7 @@
 </dialog>
 
 <!-- ITEM › BUYER DETAILS (More › Provide Buyer Details = Yes): the suppliers the item is bought from. Save writes them into
-     the Sourcing Matrix: Supplier → Supplier Entity, Buying Cost → Cost, Selling Cost → Selling Price, Available Stock → Opening Stock.
+     the Sourcing Matrix: Supplier → Supplier Entity, Stock Point → Stock Point, Buying Cost → Cost, Selling Cost → Selling Price, Available Stock → Opening Stock.
      Shift+X adds a supplier, Enter moves on, Ctrl+Enter or Shift+Enter saves, Esc cancels. -->
 <dialog id="item-buyer" class="lookup ibd" aria-labelledby="item-buyer-title">
   <form id="item-buyer-form" method="dialog" class="ibd-box" novalidate>
@@ -8158,6 +8163,7 @@
             <tr>
               <th class="ibd-col-no">#</th>
               <th>Supplier</th>
+              <th class="ibd-col-point">Stock Point</th>
               <th class="ibd-col-num">Buying Cost (OMR)</th>
               <th class="ibd-col-num">Selling Cost (OMR)</th>
               <th class="ibd-col-num">Available Stock</th>
@@ -8180,10 +8186,74 @@
   <tr class="ibd-row">
     <td class="ibd-col-no" data-ibd-no></td>
     <td><div class="fp-input-wrap fp-lookup-wrap"><input class="fp-cell fp-lookup" data-ibd-field="supplier" type="text" data-lookup="supplier" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select supplier..." aria-label="Supplier"><input data-ibd-field="supplierId" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div></td>
+    <td><div class="fp-input-wrap fp-lookup-wrap"><input class="fp-cell fp-lookup" data-ibd-field="stockPoint" type="text" data-lookup="warehouse" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select stock point..." aria-label="Stock point" title="Optional: the stock point this supplier's stock is kept at"><input data-ibd-field="warehouseId" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div></td>
     <td><input class="fp-cell fp-cell-num" data-ibd-field="buyingCost" type="text" inputmode="decimal" autocomplete="off" placeholder="0.000" aria-label="Buying cost (OMR)"></td>
     <td><input class="fp-cell fp-cell-num" data-ibd-field="sellingCost" type="text" inputmode="decimal" autocomplete="off" placeholder="0.000" aria-label="Selling cost (OMR)"></td>
     <td><input class="fp-cell fp-cell-num ibd-stock" data-ibd-field="availableStock" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Available stock" title="Becomes the sourcing row's Opening Stock"></td>
     <td class="ibd-col-act"><button type="button" class="pb-icon-btn pb-icon-danger" data-ibd="remove" title="Remove supplier" aria-label="Remove supplier"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"></path></svg></button></td>
+  </tr>
+</template>
+
+<!-- ITEM › STOCK QUESTION: a sourcing row got stock from both Buyer Details (Available Stock) and Stock Points (Opening
+     Stock). Add Both, Keep Available Stock or Keep Opening Stock; Cancel / Esc goes back to the popup. ← / → move. -->
+<dialog id="item-stock-clash" class="lookup isc" aria-labelledby="item-stock-clash-title" aria-describedby="item-stock-clash-text">
+  <form method="dialog" class="ibd-box" novalidate>
+    <header class="ibd-head"><h2 id="item-stock-clash-title" class="fp-section-title ibd-title">Stock Filled Twice</h2></header>
+    <div class="ibd-body isc-body">
+      <p id="item-stock-clash-text" class="isc-text">You have filled both <strong>Buyer Details</strong> (Available Stock) and <strong>Multiple Stock Points</strong> (Opening Stock) for the same stock point. Which should be its opening stock?</p>
+      <ul id="item-stock-clash-list" class="isc-list"></ul>
+      <div class="isc-choices" role="group" aria-label="Opening stock">
+        <button type="button" class="isc-choice isc-choice-main" data-isc="sum"><span class="isc-value" data-isc-value></span><span class="isc-label">Add Both</span><span class="isc-note" data-isc-note></span></button>
+        <button type="button" class="isc-choice" data-isc="buyer"><span class="isc-value" data-isc-value></span><span class="isc-label">Keep Available Stock</span><span class="isc-note">From Buyer Details</span></button>
+        <button type="button" class="isc-choice" data-isc="point"><span class="isc-value" data-isc-value></span><span class="isc-label">Keep Opening Stock</span><span class="isc-note">From Stock Points</span></button>
+      </div>
+    </div>
+    <footer class="imf-foot isc-foot">
+      <button type="button" class="fp-btn fp-btn-secondary" data-isc="cancel">Cancel</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ITEM › STOCK POINTS (More › Provide Multiple Stock Points = Yes): the stock points the item is kept at, with their opening
+     stock. Save writes them into the Sourcing Matrix: Stock Point → Stock Point, Opening Stock → Opening Stock.
+     Shift+X adds a stock point, Enter moves on, Ctrl+Enter or Shift+Enter saves, Esc cancels. -->
+<dialog id="item-stock-points" class="lookup ibd isp" aria-labelledby="item-stock-points-title">
+  <form id="item-stock-points-form" method="dialog" class="ibd-box" novalidate>
+    <header class="ibd-head">
+      <h2 id="item-stock-points-title" class="fp-section-title ibd-title">Stock Points</h2>
+      <button type="button" class="fp-add-row" data-isp="add" title="Add a stock point (Shift+X)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span>Add Stock Point</span></button>
+    </header>
+    <div class="ibd-body">
+      <div class="fp-table-wrap ibd-table-wrap">
+        <table class="fp-table ibd-table">
+          <thead>
+            <tr>
+              <th class="ibd-col-no">#</th>
+              <th>Stock Point</th>
+              <th class="isp-col-supplier">Supplier</th>
+              <th class="ibd-col-num">Opening Stock</th>
+              <th class="ibd-col-act">Action</th>
+            </tr>
+          </thead>
+          <tbody id="item-stock-points-rows"></tbody>
+        </table>
+      </div>
+      <p id="item-stock-points-error" class="gt-error" role="alert" hidden></p>
+    </div>
+    <footer class="imf-foot">
+      <button type="button" class="fp-btn fp-btn-secondary" data-isp="cancel">Cancel</button>
+      <button type="button" class="fp-btn fp-btn-primary" data-isp="save">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<template id="item-stock-points-row-template">
+  <tr class="ibd-row">
+    <td class="ibd-col-no" data-isp-no></td>
+    <td><div class="fp-input-wrap fp-lookup-wrap"><input class="fp-cell fp-lookup" data-isp-field="stockPoint" type="text" data-lookup="warehouse" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select stock point..." aria-label="Stock point"><input data-isp-field="warehouseId" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div></td>
+    <td class="isp-col-supplier" data-isp-field="supplier" title="From the Sourcing Matrix row">—</td>
+    <td><input class="fp-cell fp-cell-num ibd-stock" data-isp-field="openingStock" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Opening stock" title="Becomes the sourcing row's Opening Stock"></td>
+    <td class="ibd-col-act"><button type="button" class="pb-icon-btn pb-icon-danger" data-isp="remove" title="Remove stock point" aria-label="Remove stock point"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"></path></svg></button></td>
   </tr>
 </template>
 

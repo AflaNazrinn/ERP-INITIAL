@@ -800,6 +800,18 @@ function initKeyboardNavigation() {
       event.stopPropagation();
       return;
     }
+    // Item › the stock question (Buyer Details and Stock Points both gave a row a figure): its buttons, ← / →, Esc.
+    if (byId('item-stock-clash').open) {
+      handleItemStockClashKeys(event);
+      event.stopPropagation();
+      return;
+    }
+    // Item › Stock Points (over More Functionality): a stock point field's own keys first, then the popup's.
+    if (byId('item-stock-points').open && byId('item-stock-points').contains(event.target)) {
+      if (!handleLookupFieldKeys(event)) handleItemStockPointsKeys(event);
+      event.stopPropagation();
+      return;
+    }
     // Item › More Functionality: its own keys (arrows, Enter / Space, Y / N, Ctrl+Enter / Shift+Enter saves, Esc).
     // Item › More functionality details (VAT, packages, container, rack / bin, media): a lookup's own keys first.
     if (byId('item-opt').open && byId('item-opt').contains(event.target)) {
@@ -3270,6 +3282,15 @@ function resetItemFiles() {
   for (const kind of Object.keys(ITEM_FILE_KINDS)) renderItemFiles(kind);
 }
 
+// Item page: Storage Location & Status and Media & Specification Assets show only when they hold something, filled in
+// through More Functionality (Rack / Bin, Media & Specification Assets).
+function syncItemOptionalCards() {
+  const storage = !ITEM_OPT_POPUPS.rackBin.filled();
+  const media = !ITEM_OPT_POPUPS.mediaAssets.filled();
+  itemEl('storage-card').hidden = storage;
+  itemEl('media-card').hidden = media;
+  itemEl('optional-pair').hidden = storage && media;
+}
 async function loadItemFiles(itemId) {
   itemFiles.loadingFor = itemId;
   let files;
@@ -3282,6 +3303,7 @@ async function loadItemFiles(itemId) {
   if (itemFiles.loadingFor !== itemId || itemEditing?.id !== itemId) return;   // another item was opened meanwhile
   itemFiles.stored = files;
   for (const kind of Object.keys(ITEM_FILE_KINDS)) renderItemFiles(kind);
+  syncItemOptionalCards();
 }
 
 function renderItemFiles(kind) {
@@ -3407,6 +3429,8 @@ function resetItemForm() {
   resetItemFiles();
   itemAltUnit = null;
   itemExtras = emptyItemExtras();
+  itemMoreState = null;                      // More Functionality back to its defaults
+  syncItemOptionalCards();
   setItemDirty(false);
   // Enter skips Subcategory when the chosen category has none: that needs this list. Rack / Bin lists every location.
   loadLookup('subcategory');
@@ -3432,6 +3456,7 @@ async function editItem(id) {
   itemEl('name').value = item.name;
   itemEl('barcode').value = item.barcode || '';
   itemEl('container').value = item.containerNumber || '';
+  itemEl('packages').value = item.packageCount ?? '';
   itemExtras = { vatPercent: item.vatPercent ?? '', vatDescription: item.vatDescription || '', packageCount: item.packageCount ?? '',
     packageType: item.packageType || '', unitsPerPackage: item.unitsPerPackage ?? '', sealNumber: item.sealNumber || '', containerSize: item.containerSize || '' };
   fillLookup(itemEl('uom'), item.uomId && { id: item.uomId, name: item.unit });
@@ -3464,6 +3489,7 @@ async function editItem(id) {
   });
   itemStockBase = { onHand: pbNum(item.stockOnHand ?? item.availableStock), opening: itemOpeningTotal() };
   showItemStock();
+  syncItemOptionalCards();
   setItemDirty(false);                        // the saved item is the starting point
 }
 
@@ -3483,7 +3509,7 @@ function readItemForm() {
     barcode: text('barcode'),
     containerNumber: text('container').replace(/\s+/g, ''),
     // More functionality details (their popups).
-    vatPercent: itemExtras.vatPercent, vatDescription: itemExtras.vatDescription, packageCount: String(itemExtras.packageCount ?? ''),
+    vatPercent: itemExtras.vatPercent, vatDescription: itemExtras.vatDescription, packageCount: text('packages'),
     packageType: itemExtras.packageType, unitsPerPackage: itemExtras.unitsPerPackage, sealNumber: itemExtras.sealNumber, containerSize: itemExtras.containerSize,
     uomId: id('uom-id'),
     categoryId: id('category-id'),
@@ -3499,6 +3525,7 @@ function readItemForm() {
       price: itemAltUnit.price, taxability: itemAltUnit.taxability } : null,
   };
   if (payload.itemName === '') fail(itemEl('name'), 'Item designation is required.');
+  if (!/^\d{0,8}$/.test(payload.packageCount)) fail(itemEl('packages'), 'Enter the number of packages as a whole number.');
 
   for (const row of itemEl('source-body').rows) {
     const cell = field => row.querySelector(`[data-field="${field}"]`);
@@ -3519,7 +3546,7 @@ function readItemForm() {
 }
 
 const ITEM_FIELD_NODES = {
-  itemName: 'name', barcode: 'barcode', containerNumber: 'container', uomId: 'uom', categoryId: 'category', subCategoryId: 'subcategory',
+  itemName: 'name', barcode: 'barcode', containerNumber: 'container', packageCount: 'packages', uomId: 'uom', categoryId: 'category', subCategoryId: 'subcategory',
   warehouseId: 'rack', rackId: 'rack', status: 'status', comments: 'comments', supplierUrl: 'supplier-url',
 };
 let itemSaving = false;
@@ -3659,8 +3686,8 @@ function fieldOutsideTable(row, forward) {
   return forward ? fields.find(after) : fields.filter(node => !after(node)).at(-1);
 }
 
-/* More Functionality (Item page · Shift+M): Yes / No options for item records, kept for this company and user
-   in this browser. The popup edits a copy; Save keeps it, Cancel / Esc drops it. */
+/* More Functionality (Item page · Shift+M): Yes / No options for the item on the form (see itemMoreSettings).
+   The popup edits a copy; Save keeps it, Cancel / Esc drops it. */
 const ITEM_MORE_OPTIONS = [
   { key: 'buyerDetails', label: 'Provide Buyer Details', default: false },
   { key: 'multipleStockPoints', label: 'Provide Multiple Stock Points', default: false },
@@ -3671,15 +3698,18 @@ const ITEM_MORE_OPTIONS = [
   { key: 'rackBin', label: 'Rack / Bin', default: false },
   { key: 'mediaAssets', label: 'Media & Specification Assets', default: false },
 ];
-const itemMoreKey = () => `itemMore:${pageCompany || ''}:${userAccess.userId ?? ''}`;
+// The choices belong to the item on the form: a new item starts with the defaults (everything No but VAT Additional
+// Description); an item being edited shows Yes for each option whose details it has. Saved here, they last until the form
+// is reset (another item, Clear All, a saved item).
+let itemMoreState = null;
 function itemMoreSettings() {
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(itemMoreKey()) || '{}') || {}; } catch { saved = {}; }
-  return Object.fromEntries(ITEM_MORE_OPTIONS.map(o => [o.key, typeof saved[o.key] === 'boolean' ? saved[o.key] : o.default]));
+  if (itemMoreState) return { ...itemMoreState };
+  return Object.fromEntries(ITEM_MORE_OPTIONS.map(o => [o.key, o.default || Boolean(itemEditing && ITEM_MORE_POPUPS[o.key]?.filled())]));
 }
 // Options that open a popup of their own when set to Yes; filled(): whether the item has something in it.
 const ITEM_MORE_POPUPS = {
   buyerDetails: { open: options => openItemBuyer(options), filled: () => itemSupplierRows().length > 0 },
+  multipleStockPoints: { open: options => openItemStockPoints(options), filled: () => itemStockPointSourceRows().length > 0 },
   alternativeUnits: { open: options => openItemAltUnit(options), filled: () => itemAltUnit !== null },
   vatDescription: { open: options => openItemOpt('vatDescription', options), filled: () => ITEM_OPT_POPUPS.vatDescription.filled() },
   numberOfPackages: { open: options => openItemOpt('numberOfPackages', options), filled: () => ITEM_OPT_POPUPS.numberOfPackages.filled() },
@@ -3745,14 +3775,15 @@ function openItemMore() {
 function closeItemMore() {
   if (byId('item-opt').open) closeItemOpt();
   if (byId('item-buyer').open) closeItemBuyer();
+  if (byId('item-stock-points').open) closeItemStockPoints();
   if (byId('item-alt-unit').open) closeItemAltUnit();
   byId('item-more-dialog').close();
   (itemMoreReturnFocus?.isConnected ? itemMoreReturnFocus : itemEl('more')).focus();
 }
 function saveItemMore() {
-  localStorage.setItem(itemMoreKey(), JSON.stringify(itemMoreDraft));
+  itemMoreState = { ...itemMoreDraft };
   closeItemMore();
-  showToast('More functionality saved', 'Your choices are kept for item records.');
+  showToast('More functionality saved', 'Your choices are kept for this item.');
 }
 function handleItemMoreKeys(event) {
   const key = event.key;
@@ -3790,10 +3821,119 @@ function handleItemMoreKeys(event) {
   if (letter === 'y' || letter === 'n') { event.preventDefault(); setItemMoreValue(itemMoreActive, letter === 'y'); return; }
   if (/^[1-9]$/.test(key) && Number(key) <= itemMoreRows().length) { event.preventDefault(); setItemMoreActive(Number(key) - 1); }
 }
+/* Opening stock from two popups. Buyer Details' Available Stock and Stock Points' Opening Stock are kept apart on each
+   sourcing row (data-buyer-stock, data-point-stock), so neither overwrites the other. When a row has both, the user picks
+   once (askItemStockClash) whether its Opening Stock is the two added up, the Available Stock or the Opening Stock
+   (data-stock-rule); the matrix cell shows the result. Typing in the matrix's Opening Stock cell drops both: the typed
+   figure is the stock. */
+const ITEM_STOCK_KEYS = { buyer: 'buyerStock', point: 'pointStock' };
+const ITEM_STOCK_OTHER = { buyer: 'point', point: 'buyer' };
+const itemStockSum = (a, b) => String(Math.round((Number(a) + Number(b)) * 1000) / 1000);
+function resolveItemRowStock(source) {
+  const buyer = source.dataset.buyerStock ?? '';
+  const point = source.dataset.pointStock ?? '';
+  if (buyer === '' || point === '') return buyer || point;
+  const rule = source.dataset.stockRule;
+  return rule === 'buyer' ? buyer : rule === 'point' ? point : itemStockSum(buyer, point);
+}
+// The figure a popup shows for a row: its own, else blank when only the other popup filled it, else the matrix cell.
+function itemRowStock(source, from) {
+  const own = source.dataset[ITEM_STOCK_KEYS[from]];
+  if (own !== undefined) return own;
+  return source.dataset[ITEM_STOCK_KEYS[ITEM_STOCK_OTHER[from]]] !== undefined ? '' : srcCell(source, 'openingStock').value;
+}
+// Whether saving `value` from one popup onto this row needs the question: the other popup has a figure there too, and
+// no choice was made yet or this popup's figure changed.
+function itemStockNeedsAsk(source, from, value) {
+  if (!source || value === '' || !source.dataset[ITEM_STOCK_KEYS[ITEM_STOCK_OTHER[from]]]) return false;
+  return !source.dataset.stockRule || source.dataset[ITEM_STOCK_KEYS[from]] !== value;
+}
+function setItemRowStock(source, from, value, rule = null) {
+  source.dataset[ITEM_STOCK_KEYS[from]] = value;
+  if (rule) source.dataset.stockRule = rule;
+  srcCell(source, 'openingStock').value = resolveItemRowStock(source);
+}
+// A popup lets go of a row (its supplier / stock point removed): the other popup's figure is left, if any.
+function dropItemRowStock(source, from) {
+  const had = source.dataset[ITEM_STOCK_KEYS[from]] !== undefined;
+  delete source.dataset[ITEM_STOCK_KEYS[from]];
+  delete source.dataset.stockRule;
+  if (had || source.dataset[ITEM_STOCK_KEYS[ITEM_STOCK_OTHER[from]]] !== undefined) srcCell(source, 'openingStock').value = resolveItemRowStock(source);
+}
+// clashes: [{ label, buyer, point }]. Resolves 'sum', 'buyer', 'point', or null for Cancel / Esc (back to the popup).
+let resolveItemStockClash = null;
+let itemStockClashOpener = null;
+function askItemStockClash(clashes) {
+  itemStockClashOpener = document.activeElement;
+  const one = clashes.length === 1 ? clashes[0] : null;
+  // One stock point: its name, and each card shows the figure it gives. Several: each listed with its figures, the cards
+  // only name the choice (it applies to all of them).
+  byId('item-stock-clash-list').replaceChildren(...clashes.map(clash => {
+    const li = document.createElement('li');
+    li.append(el('span', 'isc-where', clash.label));
+    if (!one) li.append(el('span', 'isc-figures', `Available ${clash.buyer} · Opening ${clash.point} · Both ${itemStockSum(clash.buyer, clash.point)}`));
+    return li;
+  }));
+  const dialog = byId('item-stock-clash');
+  const card = (rule, value, note) => {
+    const button = dialog.querySelector(`[data-isc="${rule}"]`);
+    button.querySelector('[data-isc-value]').textContent = value;
+    button.querySelector('[data-isc-value]').hidden = !one;
+    if (note !== undefined) button.querySelector('[data-isc-note]').textContent = note;
+  };
+  card('sum', one ? itemStockSum(one.buyer, one.point) : '', one ? `${one.buyer} + ${one.point}` : 'Each stock point’s two figures');
+  card('buyer', one?.buyer ?? '');
+  card('point', one?.point ?? '');
+  dialog.showModal();
+  dialog.querySelector('[data-isc="sum"]').focus();
+  return new Promise(resolve => { resolveItemStockClash = resolve; });
+}
+function closeItemStockClash(rule) {
+  const dialog = byId('item-stock-clash');
+  if (!dialog.open) return;
+  dialog.close();
+  if (!rule && itemStockClashOpener?.isConnected) itemStockClashOpener.focus();
+  resolveItemStockClash?.(rule);
+  resolveItemStockClash = null;
+}
+function handleItemStockClashKeys(event) {
+  const { key, target } = event;
+  if (key === 'Escape') { event.preventDefault(); if (!event.repeat) closeItemStockClash(null); return; }
+  // ← / → across the three choices, ↓ to Cancel, ↑ back to the choices.
+  const dialog = byId('item-stock-clash');
+  const choices = [...dialog.querySelectorAll('.isc-choice')];
+  const at = choices.indexOf(target);
+  if (at >= 0 && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+    event.preventDefault();
+    choices[Math.max(0, Math.min(choices.length - 1, at + (key === 'ArrowLeft' ? -1 : 1)))].focus();
+  } else if (at >= 0 && key === 'ArrowDown') { event.preventDefault(); dialog.querySelector('[data-isc="cancel"]').focus(); }
+  else if (target.dataset.isc === 'cancel' && key === 'ArrowUp') { event.preventDefault(); choices[0].focus(); }
+}
+function initItemStockClash() {
+  const dialog = byId('item-stock-clash');
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeItemStockClash(null); });   // Esc
+  dialog.addEventListener('click', event => {
+    const action = event.target.closest('[data-isc]')?.dataset.isc;
+    if (action) closeItemStockClash(action === 'cancel' ? null : action);
+  });
+  // A figure typed straight into the matrix is the stock: the popups' figures for that row are dropped.
+  itemEl('source-body').addEventListener('input', event => {
+    if (event.target.dataset.field !== 'openingStock') return;
+    const row = event.target.closest('tr');
+    delete row.dataset.buyerStock;
+    delete row.dataset.pointStock;
+    delete row.dataset.stockRule;
+  });
+}
+const itemStockClashLabel = (source, stockPoint, supplier) =>
+  [stockPoint ?? srcCell(source, 'stockPoint').value, supplier ?? srcCell(source, 'supplier').value].filter(Boolean).join(' · ') || 'Sourcing row';
+
 /* Buyer Details (More › Provide Buyer Details = Yes): the suppliers the item is bought from. The popup shows the Sourcing
-   Matrix rows that have a supplier, and Save writes its rows back into them: Supplier → Supplier Entity, Buying Cost →
-   Cost, Selling Cost → Selling Price, Available Stock → Opening Stock (a new supplier fills an empty sourcing row, else
-   gets a new one; a supplier removed here takes its sourcing row with it). Cancel / Esc changes nothing. */
+   Matrix rows that have a supplier, and Save writes its rows back into them: Supplier → Supplier Entity, Stock Point →
+   Stock Point (optional), Buying Cost →
+   Cost, Selling Cost → Selling Price, Available Stock → Opening Stock (a new supplier goes onto the first sourcing row
+   without one, else a new one; a supplier removed here takes its sourcing row with it, unless the row has a stock point,
+   which stays). Cancel / Esc changes nothing. */
 let itemBuyerOnCancel = null;
 const itemBuyerSource = new WeakMap();       // popup row → the sourcing row it came from
 const itemBuyerRows = () => [...byId('item-buyer-rows').rows];
@@ -3810,9 +3950,11 @@ function addItemBuyerRow(source = null, { focus = true } = {}) {
   if (source) {
     itemBuyerSource.set(row, source);
     fillLookup(ibdCell(row, 'supplier'), { id: srcCell(source, 'supplierId').value, name: srcCell(source, 'supplier').value });
+    ibdCell(row, 'stockPoint').value = srcCell(source, 'stockPoint').value;
+    ibdCell(row, 'warehouseId').value = srcCell(source, 'warehouseId').value;
     ibdCell(row, 'buyingCost').value = srcCell(source, 'cost').value;
     ibdCell(row, 'sellingCost').value = srcCell(source, 'sellingPrice').value;
-    ibdCell(row, 'availableStock').value = srcCell(source, 'openingStock').value;
+    ibdCell(row, 'availableStock').value = itemRowStock(source, 'buyer');
   }
   numberItemBuyerRows();
   if (focus) openLookup(ibdCell(row, 'supplier'), { byKeyboard: true });   // a new row: its supplier list opens
@@ -3838,39 +3980,78 @@ function closeItemBuyer({ cancelled = false } = {}) {
   if (cancelled) onCancel?.();
   if (byId('item-more-dialog').open) setItemMoreActive(itemMoreActive);   // back on Provide Buyer Details
 }
-function saveItemBuyer() {
+let itemStockSaving = false;                 // a popup's Save is waiting on the stock question
+async function saveItemBuyer() {
+  if (itemStockSaving) return false;
   showItemBuyerError('');
   const lines = [];
-  const seen = new Set();
+  const seen = new Set();                    // supplier | stock point of each line
   for (const row of itemBuyerRows()) {
     const value = field => ibdCell(row, field).value.trim();
     const supplierId = ibdCell(row, 'supplierId').value;
-    if (!supplierId && !value('buyingCost') && !value('sellingCost') && !value('availableStock')) continue;   // a blank row is left out
+    if (!supplierId && !ibdCell(row, 'warehouseId').value && !value('buyingCost') && !value('sellingCost') && !value('availableStock')) continue;   // a blank row is left out
     const fail = (node, message) => { showItemBuyerError(message); node.focus(); node.select?.(); return false; };
     if (!supplierId) return fail(ibdCell(row, 'supplier'), 'Select the supplier on every row.');
-    if (seen.has(supplierId)) return fail(ibdCell(row, 'supplier'), 'This supplier is listed more than once.');
+    // The same supplier twice is fine only at different stock points.
+    const warehouseId = ibdCell(row, 'warehouseId').value;
+    const pair = `${supplierId}|${warehouseId}`;
+    if (seen.has(pair)) return fail(ibdCell(row, warehouseId ? 'stockPoint' : 'supplier'),
+      warehouseId ? 'This supplier is listed twice at the same stock point.' : 'This supplier is listed more than once.');
     for (const [field, label] of [['buyingCost', 'buying cost'], ['sellingCost', 'selling cost'], ['availableStock', 'available stock']]) {
       if (value(field) !== '' && !DECIMAL_3.test(value(field))) return fail(ibdCell(row, field), `Enter the ${label} as a number with up to 3 decimals.`);
     }
-    seen.add(supplierId);
-    lines.push({ row, supplierId, supplierName: ibdCell(row, 'supplier').value,
+    seen.add(pair);
+    lines.push({ row, supplierId, supplierName: ibdCell(row, 'supplier').value, warehouseId, stockPoint: ibdCell(row, 'stockPoint').value,
       cost: value('buyingCost'), sellingPrice: value('sellingCost'), openingStock: value('availableStock') });
   }
-  // Into the Sourcing Matrix: each line onto its own sourcing row, else an empty one, else a new one.
+  // Into the Sourcing Matrix: each line onto its own sourcing row, else a free one, else a new one. Planned first, so a
+  // row whose stock Stock Points also filled can be asked about before anything changes.
   const body = itemEl('source-body');
   const before = [...body.rows].map(row => [...row.querySelectorAll('[data-field]')].map(cell => cell.value).join('|')).join('/');
   const kept = new Set();
-  for (const line of lines) {
+  const plan = lines.map(line => {
     let source = itemBuyerSource.get(line.row);
-    if (!source?.isConnected) source = [...body.rows].find(row => !kept.has(row) && isBlankSourceRow(row)) || addSourceRow({ focus: false });
-    kept.add(source);
+    const isNew = !source?.isConnected;
+    // A new supplier goes onto a sourcing row without one: at its stock point if it has one (else a row with no stock
+    // point), else the first; failing that, a new row.
+    if (isNew) {
+      const free = [...body.rows].filter(row => !kept.has(row) && !srcCell(row, 'supplierId').value);
+      source = (line.warehouseId ? free.find(row => srcCell(row, 'warehouseId').value === line.warehouseId)
+        || free.find(row => !srcCell(row, 'warehouseId').value) : free[0]) || null;
+    }
+    if (source) kept.add(source);
+    return { line, source, isNew, ask: itemStockNeedsAsk(source, 'buyer', line.openingStock) };
+  });
+  const clashes = plan.filter(p => p.ask).map(p => ({ buyer: p.line.openingStock, point: p.source.dataset.pointStock,
+    label: itemStockClashLabel(p.source, p.line.warehouseId ? p.line.stockPoint : null, p.line.supplierName) }));
+  let rule = null;
+  if (clashes.length) {
+    itemStockSaving = true;
+    try { rule = await askItemStockClash(clashes); } finally { itemStockSaving = false; }
+    if (!rule) return false;                                           // Cancel: back to Buyer Details, nothing changed
+  }
+  for (const { line, isNew, ask, source: planned } of plan) {
+    const source = planned || addSourceRow({ focus: false });
     fillLookup(srcCell(source, 'supplier'), { id: line.supplierId, name: line.supplierName });
+    // Stock point: as chosen here (a row from the matrix takes the change, a cleared one included); a new supplier
+    // with none keeps the row's.
+    if (!isNew || line.warehouseId) {
+      srcCell(source, 'stockPoint').value = line.stockPoint;
+      srcCell(source, 'warehouseId').value = line.warehouseId;
+    }
     srcCell(source, 'cost').value = line.cost;
     srcCell(source, 'sellingPrice').value = line.sellingPrice;
-    srcCell(source, 'openingStock').value = line.openingStock;
+    // A new supplier with no stock typed onto a row whose stock came from elsewhere leaves that stock alone.
+    if (!(isNew && line.openingStock === '' && source.dataset.pointStock === undefined)) setItemRowStock(source, 'buyer', line.openingStock, ask ? rule : null);
   }
-  // Supplier rows taken out of the popup leave the matrix too; it always keeps one row.
-  for (const source of itemSupplierRows()) if (!kept.has(source)) source.remove();
+  // Suppliers taken out of the popup leave the matrix too: a row with a stock point keeps it (and its stock), any other row
+  // goes. The matrix always keeps one row.
+  for (const source of itemSupplierRows()) {
+    if (kept.has(source)) continue;
+    if (!srcCell(source, 'warehouseId').value) { source.remove(); continue; }
+    for (const field of ['supplier', 'supplierId', 'cost', 'sellingPrice']) srcCell(source, field).value = '';
+    dropItemRowStock(source, 'buyer');                                  // the stock point's own Opening Stock is left
+  }
   if (!body.rows.length) addSourceRow({ focus: false });
   showItemStock();
   const after = [...body.rows].map(row => [...row.querySelectorAll('[data-field]')].map(cell => cell.value).join('|')).join('/');
@@ -3883,9 +4064,10 @@ function saveItemBuyer() {
   closeItemBuyer();
   return true;
 }
-// The order Enter goes through: Supplier → Buying Cost → Selling Cost → Available Stock → the next row's Supplier (Save after the last).
+// The order Enter goes through: Supplier → Stock Point → Buying Cost → Selling Cost → Available Stock → the next row's
+// Supplier (Save after the last).
 function itemBuyerFields() {
-  return itemBuyerRows().flatMap(row => ['supplier', 'buyingCost', 'sellingCost', 'availableStock'].map(field => ibdCell(row, field)));
+  return itemBuyerRows().flatMap(row => ['supplier', 'stockPoint', 'buyingCost', 'sellingCost', 'availableStock'].map(field => ibdCell(row, field)));
 }
 function itemBuyerEnterNext(field) {
   const fields = itemBuyerFields();
@@ -3895,26 +4077,34 @@ function itemBuyerEnterNext(field) {
   next.focus();
   next.select?.();
 }
-function handleItemBuyerKeys(event) {
+const ITEM_BUYER_KEYS = {
+  dialog: () => byId('item-buyer'), close: () => closeItemBuyer({ cancelled: true }), save: () => saveItemBuyer(), add: () => addItemBuyerRow(),
+  enterNext: field => itemBuyerEnterNext(field), lastRowField: () => { const last = itemBuyerRows().at(-1); return last && ibdCell(last, 'supplier'); },
+  saveButton: '[data-ibd="save"]', addButton: '[data-ibd="add"]',
+};
+const handleItemBuyerKeys = event => handleItemRowPopupKeys(event, ITEM_BUYER_KEYS);
+// Keys of a row popup over More Functionality (Buyer Details, Stock Points): Esc cancels, Ctrl / Shift+Enter saves,
+// Shift+X adds a row, Enter moves on, arrows move along and between rows and across Cancel / Save.
+function handleItemRowPopupKeys(event, popup) {
   const { key, target } = event;
-  const dialog = byId('item-buyer');
-  if (key === 'Escape') { event.preventDefault(); if (!event.repeat) closeItemBuyer({ cancelled: true }); return; }
-  if (key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) { event.preventDefault(); if (!event.repeat) saveItemBuyer(); return; }
+  const dialog = popup.dialog();
+  if (key === 'Escape') { event.preventDefault(); if (!event.repeat) popup.close(); return; }
+  if (key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) { event.preventDefault(); if (!event.repeat) popup.save(); return; }
   if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && key.toLowerCase() === 'x') {
     event.preventDefault();
-    if (!event.repeat) addItemBuyerRow();
+    if (!event.repeat) popup.add();
     return;
   }
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   const row = target.closest('.ibd-row');
-  if (key === 'Enter' && row && target.matches('input')) { event.preventDefault(); itemBuyerEnterNext(target); return; }
+  if (key === 'Enter' && row && target.matches('input')) { event.preventDefault(); popup.enterNext(target); return; }
   if ((key === 'ArrowUp' || key === 'ArrowDown') && row) {
     const cells = [...row.querySelectorAll('input:not([type="hidden"]), button')];
     const col = cells.indexOf(target);
     const other = key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
     event.preventDefault();
     if (other && col >= 0) [...other.querySelectorAll('input:not([type="hidden"]), button')][col]?.focus();
-    else if (!other && key === 'ArrowDown') dialog.querySelector('[data-ibd="save"]').focus();
+    else if (!other && key === 'ArrowDown') dialog.querySelector(popup.saveButton).focus();
     return;
   }
   // ← / → along a row (in a number box once the caret is at its edge): Supplier → costs → stock → Remove.
@@ -3938,10 +4128,7 @@ function handleItemBuyerKeys(event) {
     event.preventDefault();
     if (key === 'ArrowLeft') footer[Math.max(0, at - 1)].focus();
     else if (key === 'ArrowRight') footer[Math.min(footer.length - 1, at + 1)].focus();
-    else if (key === 'ArrowUp') {
-      const last = itemBuyerRows().at(-1);
-      (last ? ibdCell(last, 'supplier') : dialog.querySelector('[data-ibd="add"]')).focus();
-    }
+    else if (key === 'ArrowUp') (popup.lastRowField() || dialog.querySelector(popup.addButton)).focus();
   }
 }
 function initItemBuyer() {
@@ -3962,6 +4149,159 @@ function initItemBuyer() {
   });
   dialog.addEventListener('input', event => { if (event.target.dataset.ibdField) showItemBuyerError(''); });
   dialog.addEventListener('cancel', event => { event.preventDefault(); closeItemBuyer({ cancelled: true }); });   // Esc
+}
+
+/* Stock Points (More › Provide Multiple Stock Points = Yes): the stock points the item is kept at, each with its opening
+   stock. The popup shows the Sourcing Matrix rows that have a stock point (with their supplier, if any), and Save writes its
+   rows back into them: Stock Point → Stock Point, Opening Stock → Opening Stock. A new stock point goes onto the first
+   sourcing row without one (so it sits beside a supplier from Buyer Details), else onto a new row. A stock point removed
+   here comes off its sourcing row; a row left with nothing goes. Cancel / Esc changes nothing. */
+let itemStockPointsOnCancel = null;
+const itemStockPointSource = new WeakMap();  // popup row → the sourcing row it came from
+const itemStockPointRows = () => [...byId('item-stock-points-rows').rows];
+const ispCell = (row, field) => row.querySelector(`[data-isp-field="${field}"]`);
+const itemStockPointSourceRows = () => [...itemEl('source-body').rows].filter(row => srcCell(row, 'warehouseId').value);
+function numberItemStockPointRows() {
+  itemStockPointRows().forEach((row, index) => { row.querySelector('[data-isp-no]').textContent = `${index + 1}.`; });
+}
+function addItemStockPointRow(source = null, { focus = true } = {}) {
+  const row = byId('item-stock-points-row-template').content.firstElementChild.cloneNode(true);
+  byId('item-stock-points-rows').append(row);
+  if (source) {
+    itemStockPointSource.set(row, source);
+    ispCell(row, 'stockPoint').value = srcCell(source, 'stockPoint').value;
+    ispCell(row, 'warehouseId').value = srcCell(source, 'warehouseId').value;
+    ispCell(row, 'supplier').textContent = srcCell(source, 'supplier').value || '—';
+    ispCell(row, 'openingStock').value = itemRowStock(source, 'point');
+  }
+  numberItemStockPointRows();
+  if (focus) openLookup(ispCell(row, 'stockPoint'), { byKeyboard: true });   // a new row: the stock point list opens
+  return row;
+}
+const showItemStockPointsError = message => { byId('item-stock-points-error').textContent = message; byId('item-stock-points-error').hidden = !message; };
+function openItemStockPoints({ onCancel = null } = {}) {
+  const dialog = byId('item-stock-points');
+  if (dialog.open) return;
+  itemStockPointsOnCancel = onCancel;
+  byId('item-stock-points-rows').replaceChildren();
+  showItemStockPointsError('');
+  const sources = itemStockPointSourceRows();
+  sources.forEach(source => addItemStockPointRow(source, { focus: false }));
+  dialog.showModal();
+  if (sources.length) ispCell(itemStockPointRows()[0], 'stockPoint').focus();
+  else addItemStockPointRow();
+}
+function closeItemStockPoints({ cancelled = false } = {}) {
+  byId('item-stock-points').close();
+  const onCancel = itemStockPointsOnCancel;
+  itemStockPointsOnCancel = null;
+  if (cancelled) onCancel?.();
+  if (byId('item-more-dialog').open) setItemMoreActive(itemMoreActive);   // back on Provide Multiple Stock Points
+}
+async function saveItemStockPoints() {
+  if (itemStockSaving) return false;
+  showItemStockPointsError('');
+  const lines = [];
+  const seen = new Set();
+  for (const row of itemStockPointRows()) {
+    const warehouseId = ispCell(row, 'warehouseId').value;
+    const stock = ispCell(row, 'openingStock').value.trim();
+    if (!warehouseId && !stock) continue;                               // a blank row is left out
+    const fail = (node, message) => { showItemStockPointsError(message); node.focus(); node.select?.(); return false; };
+    if (!warehouseId) return fail(ispCell(row, 'stockPoint'), 'Select the stock point on every row.');
+    if (stock !== '' && !DECIMAL_3.test(stock)) return fail(ispCell(row, 'openingStock'), 'Enter the opening stock as a number with up to 3 decimals.');
+    // The same stock point twice is fine only on sourcing rows with different suppliers.
+    const source = itemStockPointSource.get(row);
+    const pair = `${warehouseId}|${source?.isConnected ? srcCell(source, 'supplierId').value : ''}`;
+    if (seen.has(pair)) return fail(ispCell(row, 'stockPoint'), 'This stock point is listed more than once.');
+    seen.add(pair);
+    lines.push({ row, source: source?.isConnected ? source : null, warehouseId, name: ispCell(row, 'stockPoint').value, stock });
+  }
+  const body = itemEl('source-body');
+  const snapshot = () => [...body.rows].map(row => [...row.querySelectorAll('[data-field]')].map(cell => cell.value).join('|')).join('/');
+  const before = snapshot();
+  // Planned first (a new stock point onto the first row without one, else a new row), so a row whose stock Buyer Details
+  // also filled can be asked about before anything changes.
+  const kept = new Set(lines.map(line => line.source).filter(Boolean));
+  const plan = lines.map(line => {
+    let source = line.source;
+    const isNew = !source;
+    if (isNew) {
+      source = [...body.rows].find(row => !kept.has(row) && !srcCell(row, 'warehouseId').value) || null;
+      if (source) kept.add(source);
+    }
+    return { line, source, isNew, ask: itemStockNeedsAsk(source, 'point', line.stock) };
+  });
+  const clashes = plan.filter(p => p.ask).map(p => ({ buyer: p.source.dataset.buyerStock, point: p.line.stock,
+    label: itemStockClashLabel(p.source, p.line.name, null) }));
+  let rule = null;
+  if (clashes.length) {
+    itemStockSaving = true;
+    try { rule = await askItemStockClash(clashes); } finally { itemStockSaving = false; }
+    if (!rule) return false;                                           // Cancel: back to Stock Points, nothing changed
+  }
+  for (const { line, isNew, ask, source: planned } of plan) {
+    const source = planned || addSourceRow({ focus: false });
+    // A new stock point with no stock typed onto a row whose stock came from elsewhere leaves that stock alone.
+    if (!(isNew && line.stock === '' && source.dataset.buyerStock === undefined)) setItemRowStock(source, 'point', line.stock, ask ? rule : null);
+    srcCell(source, 'stockPoint').value = line.name;
+    srcCell(source, 'warehouseId').value = line.warehouseId;
+  }
+  // Stock points taken out of the popup come off their sourcing rows (Buyer Details' Available Stock stays); a row left
+  // blank goes. The matrix keeps one row.
+  for (const source of itemStockPointSourceRows()) {
+    if (kept.has(source)) continue;
+    srcCell(source, 'stockPoint').value = '';
+    srcCell(source, 'warehouseId').value = '';
+    if (source.dataset.buyerStock === undefined) srcCell(source, 'openingStock').value = '';
+    dropItemRowStock(source, 'point');
+    if (isBlankSourceRow(source)) source.remove();
+  }
+  if (!body.rows.length) addSourceRow({ focus: false });
+  showItemStock();
+  if (snapshot() !== before) setItemDirty(true);
+  if (!lines.length && byId('item-more-dialog').open) {                // nothing listed: the option goes back to No
+    const index = ITEM_MORE_OPTIONS.findIndex(option => option.key === 'multipleStockPoints');
+    itemMoreDraft.multipleStockPoints = false;
+    itemMoreRows()[index].querySelector('.imf-value').textContent = 'No';
+  }
+  closeItemStockPoints();
+  return true;
+}
+// Enter: Stock Point → Opening Stock → the next row's Stock Point (Save after the last).
+function itemStockPointsEnterNext(field) {
+  const fields = itemStockPointRows().flatMap(row => [ispCell(row, 'stockPoint'), ispCell(row, 'openingStock')]);
+  const next = fields[fields.indexOf(field) + 1];
+  if (!next) { byId('item-stock-points').querySelector('[data-isp="save"]').focus(); return; }
+  if (isLookupField(next) && !lookupIdInput(next).value) { openLookup(next, { byKeyboard: true }); return; }
+  next.focus();
+  next.select?.();
+}
+const ITEM_STOCK_POINT_KEYS = {
+  dialog: () => byId('item-stock-points'), close: () => closeItemStockPoints({ cancelled: true }), save: () => saveItemStockPoints(),
+  add: () => addItemStockPointRow(), enterNext: field => itemStockPointsEnterNext(field),
+  lastRowField: () => { const last = itemStockPointRows().at(-1); return last && ispCell(last, 'stockPoint'); },
+  saveButton: '[data-isp="save"]', addButton: '[data-isp="add"]',
+};
+const handleItemStockPointsKeys = event => handleItemRowPopupKeys(event, ITEM_STOCK_POINT_KEYS);
+function initItemStockPoints() {
+  const dialog = byId('item-stock-points');
+  byId('item-stock-points-form').enterNext = itemStockPointsEnterNext;   // a stock point picked: on to its Opening Stock
+  dialog.addEventListener('click', event => {
+    const action = event.target.closest('[data-isp]')?.dataset.isp;
+    if (action === 'add') addItemStockPointRow();
+    else if (action === 'save') saveItemStockPoints();
+    else if (action === 'cancel') closeItemStockPoints({ cancelled: true });
+    else if (action === 'remove') {
+      const row = event.target.closest('tr');
+      const next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      numberItemStockPointRows();
+      (next ? ispCell(next, 'stockPoint') : dialog.querySelector('[data-isp="add"]')).focus();
+    }
+  });
+  dialog.addEventListener('input', event => { if (event.target.dataset.ispField) showItemStockPointsError(''); });
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeItemStockPoints({ cancelled: true }); });   // Esc
 }
 
 /* Alternative Units (More › Alternative Units Are Present = Yes): the item's unit (the form's Unit of Measure: picked
@@ -4093,12 +4433,12 @@ const ITEM_OPT_POPUPS = {
     title: 'VAT Additional Description',
     fields: [
       { key: 'vatPercent', label: 'VAT Rate', type: 'number', suffix: '%', required: true, placeholder: '5.00', check: decimalCheck(2, 'VAT rate', 100) },
-      { key: 'vatDescription', label: 'Additional Description', type: 'textarea', required: true, maxlength: 2000,
+      { key: 'vatDescription', label: 'Additional Description', type: 'textarea', maxlength: 2000,   // optional
         placeholder: 'Description shown with this stock item on VAT documents...' },
     ],
     load: () => ({ vatPercent: itemExtras.vatPercent || '5', vatDescription: itemExtras.vatDescription }),
     save: values => Object.assign(itemExtras, values),
-    filled: () => itemExtras.vatDescription !== '',
+    filled: () => itemExtras.vatPercent !== '' || itemExtras.vatDescription !== '',   // a VAT rate alone counts
   },
   numberOfPackages: {
     title: 'Number of Packages',
@@ -4111,9 +4451,13 @@ const ITEM_OPT_POPUPS = {
         compute: values => (/^\d+$/.test(values.packageCount) && DECIMAL_3.test(values.unitsPerPackage)
           ? stockNumber.format(Math.round(Number(values.packageCount) * Number(values.unitsPerPackage) * 1000) / 1000) : '—') },
     ],
-    load: () => ({ packageCount: String(itemExtras.packageCount ?? ''), packageType: itemExtras.packageType || 'Box', unitsPerPackage: itemExtras.unitsPerPackage }),
-    save: ({ packageCount, packageType, unitsPerPackage }) => Object.assign(itemExtras, { packageCount, packageType, unitsPerPackage }),
-    filled: () => String(itemExtras.packageCount ?? '') !== '',
+    // The count is the page's Number of Packages field; the popup adds the type and units per package.
+    load: () => ({ packageCount: itemEl('packages').value.trim(), packageType: itemExtras.packageType || 'Box', unitsPerPackage: itemExtras.unitsPerPackage }),
+    save: ({ packageCount, packageType, unitsPerPackage }) => {
+      itemEl('packages').value = packageCount;
+      Object.assign(itemExtras, { packageCount, packageType, unitsPerPackage });
+    },
+    filled: () => itemEl('packages').value.trim() !== '',
   },
   containerNumber: {
     title: 'Container Number',
@@ -4270,6 +4614,7 @@ function closeItemOpt({ cancelled = false } = {}) {
   const { onCancel } = itemOpt;
   itemOpt = { key: '', onCancel: null };
   if (cancelled) onCancel?.();
+  syncItemOptionalCards();                   // Rack / Bin or media filled in (or emptied): its card shows (or goes)
   if (byId('item-more-dialog').open) setItemMoreActive(itemMoreActive);
 }
 function saveItemOpt() {
@@ -4381,6 +4726,8 @@ function initItemMore() {
   });
   initItemOpt();
   initItemBuyer();
+  initItemStockPoints();
+  initItemStockClash();
   initItemAltUnit();
   const dialog = byId('item-more-dialog');
   itemEl('more').addEventListener('click', openItemMore);
@@ -4397,6 +4744,11 @@ function initItemMore() {
 function initItemPage() {
   initItemMore();
   itemEl('add-row').addEventListener('click', () => { addSourceRow(); setItemDirty(true); });
+  // Number of Packages takes digits only (a whole number).
+  itemEl('packages').addEventListener('input', event => {
+    const digits = event.target.value.replace(/\D+/g, '');
+    if (digits !== event.target.value) event.target.value = digits;
+  });
   itemEl('save').addEventListener('click', saveItem);
   itemEl('clear').addEventListener('click', clearItemForm);
   for (const type of ['input', 'change']) itemEl('form').addEventListener(type, () => setItemDirty(true));
@@ -12299,9 +12651,10 @@ function createMasterList(config) {
   }
   function exportSelected() {
     const rows = selectedRows();
-    const { columns } = config;
+    const columns = config.exportColumns || config.columns;
+    const lines = config.exportLines ? rows.flatMap(config.exportLines) : rows;   // items: a row per stock point
     downloadCsv(masterFileName(list, `selected-${today.toISOString().slice(0, 10)}`),
-      [columns.map(column => column.label), ...rows.map(row => columns.map(column => row[column.key] ?? ''))]);
+      [columns.map(column => column.label), ...lines.map(row => columns.map(column => row[column.key] ?? ''))]);
     showToast('Export ready', `${list.count(rows.length)} saved as CSV.`);
   }
   // The ticked records in one request (DELETE ?bulk=1, up to 500 a request): the server deletes each as its own
@@ -14638,6 +14991,8 @@ function masterRowsFromSheet(list, sheet) {
   if (partyLike) contactAt.clear();
   const looseSet = new Set(looseAt);
   const rows = [], errors = [], sources = new Set();
+  // config.lineRow (items): a row with no name that only fills a line's columns belongs to the record above it.
+  let lineOwner = null;          // { line, row } of the last record row; row null when that row had an error
   for (const { cells: written, line } of body) {
     const raw = {}, rest = [];
     const cells = [...written];
@@ -14718,6 +15073,25 @@ function masterRowsFromSheet(list, sheet) {
     // A list's own sorting (items: the unit and quantity out of the name, the Unit / Quantity cells and the columns
     // no heading explains), before the fields are read.
     list.config.sortImportRow?.(raw, looseAt.map(at => cells[at]).filter(Boolean));
+    if (!raw[required] && list.config.lineRow?.is(raw) && lineOwner) {
+      if (!lineOwner.row) { errors.push({ line, raw, message: `Belongs to the ${list.one} on row ${lineOwner.line}, which has an error` }); continue; }
+      try {
+        lineOwner.row.extraLines.push({ ...list.config.lineRow.read(raw, columns), sheetLine: line });
+        lineOwner.row.sheetNote = [lineOwner.row.sheetNote.replace(/ ?·? ?\+\d+ more stock point rows?$/, ''),
+          `+${lineOwner.row.extraLines.length} more stock point row${lineOwner.row.extraLines.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+      } catch (error) {
+        // A bad line keeps its whole item out: the item is moved to the errors too.
+        errors.push({ line, raw, message: error.message.charAt(0).toUpperCase() + error.message.slice(1) });
+        const at = rows.indexOf(lineOwner.row);
+        if (at >= 0) {
+          rows.splice(at, 1);
+          errors.push({ line: lineOwner.line, raw: lineOwner.row.sheetRaw, message: `Not imported: its stock point row ${line} has an error` });
+        }
+        lineOwner = { line: lineOwner.line, row: null };
+      }
+      continue;
+    }
+    lineOwner = { line, row: null };
     if (!raw[required]) { errors.push({ line, raw, message: `${requiredLabel} is missing` }); continue; }
     if (looksLike.email(raw[required]) || looksLike.phone(raw[required]) || !/[a-z0-9]/i.test(raw[required])) {
       errors.push({ line, raw, message: `${requiredLabel} "${raw[required]}" is not a name` });
@@ -14738,7 +15112,10 @@ function masterRowsFromSheet(list, sheet) {
     const sortNote = [raw.__note, currency && `currency ${currency} from the country`].filter(Boolean).join(' · ');
     delete raw.__note;
     if (problems.length) errors.push({ line, raw, message: problems.join('; ') });
-    else rows.push({ ...row, sheetLine: line, sheetRaw: raw, sheetNote: [note, sortNote].filter(Boolean).join(' · ') });
+    else {
+      rows.push({ ...row, sheetLine: line, sheetRaw: raw, sheetNote: [note, sortNote].filter(Boolean).join(' · '), ...(list.config.lineRow ? { extraLines: [] } : {}) });
+      lineOwner = { line, row: rows[rows.length - 1] };
+    }
   }
   // Columns emails / phones were taken from, and the columns nothing was read from.
   const contactLabels = ['email', 'phone'].map(kind => columns.find(column => column.kind === kind)?.label).filter(Boolean);
@@ -15321,11 +15698,15 @@ function initMasterImport() {
       renderMasterImportRows();
     }
     else if (action === 'template') {
-      const { list } = masterImport;
-      const columns = (list.config.importColumns || list.config.columns).filter(column => !(column.contact > 1));   // one contact person is enough to show how
-      const samples = list.config.importSamples || [list.config.sample];
-      downloadCsv(masterFileName(list, 'import-template'), [columns.map(column => column.label), ...samples.map(sample => columns.map(column => sample[column.key] ?? ''))]);
-      showToast('Template downloaded', list.config.importHint || `Fill one ${list.one} per row. Leave Code blank to number it automatically.`);
+      (async () => {
+        const { list } = masterImport;
+        // inTemplate: false: a column the import recognises (so its cells are not read as other fields) but does not save.
+        const columns = (list.config.importColumns || list.config.columns).filter(column => !(column.contact > 1) && column.inTemplate !== false);   // one contact person is enough to show how
+        // templateSamples(): example rows built from the company's own records (items: its stock points, suppliers, units).
+        const samples = (list.config.templateSamples && await list.config.templateSamples().catch(() => null)) || list.config.importSamples || [list.config.sample];
+        downloadCsv(masterFileName(list, 'import-template'), [columns.map(column => column.label), ...samples.map(sample => columns.map(column => sample[column.key] ?? ''))]);
+        showToast('Template downloaded', list.config.importHint || `Fill one ${list.one} per row. Leave Code blank to number it automatically.`);
+      })();
     }
   });
   miEl('input').addEventListener('change', event => loadMasterImportFile(event.target.files[0]));
@@ -16605,9 +16986,21 @@ function splitItemName(name, have) {
   }
   return { name: parts.join('').trim(), ...taken };
 }
-const ITEM_NAME_MAX = 200;   // as item_save() on the server (Item designation)
+const ITEM_NAME_MAX = 500;   // as item_save() on the server (Item designation)
+// A cell holding CSV-quoted text (pasted from a .csv into Excel): '"PIPE 2"" ID"' → 'PIPE 2" ID'. Wrapped in quotes
+// with every inner quote doubled: the quotes are taken off and the doubled ones made single. A lone quote at the
+// start ('"HOSE 3/4" …', its closing quote lost) is taken off too; a quote anywhere else (an inch mark) stays.
+function unquoteImportCell(text) {
+  const value = String(text ?? '').trim();
+  if (!value.startsWith('"')) return value;
+  const inner = value.slice(1, -1);
+  if (value.length > 1 && value.endsWith('"') && !inner.replace(/""/g, '').includes('"')) return inner.replace(/""/g, '"').trim();
+  return value.slice(1).trim();
+}
 function sortItemImportRow(raw, looseCells) {
   const marks = [];   // what the row's preview says was changed
+  if (raw.name) raw.name = unquoteImportCell(raw.name);
+  if (raw.description) raw.description = unquoteImportCell(raw.description);
   // A negative quantity (sold past zero in the program it came from) is no opening stock: 0, and the row says so.
   if (/^\s*-\s*\d/.test(raw.quantity || '')) {
     marks.push(`Quantity ${raw.quantity.trim()} in the sheet: opening stock left at 0`);
@@ -16665,6 +17058,130 @@ const readImportNumber = (what, decimals = 3) => value => {
   return (text.split('.')[1] || '').length > decimals ? String(Number(Number(text).toFixed(decimals))) : text;
 };
 
+/* ---------- Item import / export: More Functionality ----------
+   Export adds these columns after the list's own; Import reads them when the sheet has them. A sheet without them
+   (or with them blank) imports as before. On an update a blank cell keeps what the item has.
+   Several stock points (Buyer Details, Multiple Stock Points): one sheet row each. The item's row has its details and
+   its first stock point; each further stock point is the next row with Item Name blank, filling only Stock Point,
+   Supplier, Brand, Buying Rate, Quantity (its opening stock) and Selling Price (ITEM_LINE_KEYS, see lineRow).
+   Media files cannot go in a sheet: Image Link and Supplier URL can. */
+const ITEM_LINE_KEYS = ['stockPoint', 'supplier', 'brand', 'buyingRate', 'quantity', 'sellingPrice'];
+const ITEM_IMPORT_TAXABILITY = ['Taxable', 'Exempt', 'Zero Rated'];
+// One of a fixed list, whatever its case ("carton" → Carton); '' when blank.
+const readImportChoice = (what, options) => value => {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  const found = options.find(option => option.replace(/\s+/g, '').toLowerCase() === text.replace(/\s+/g, '').toLowerCase());
+  if (!found) throw new Error(`${what} "${text}" is not one of ${options.join(', ')}`);
+  return found;
+};
+const ITEM_MORE_COLUMNS = [
+  { key: 'vatPercent', label: 'VAT Rate %', group: 'More Functionality', inTable: false, headers: ['vat rate', 'vat percent', 'vat rate percent'],
+    read: value => {
+      const rate = readImportNumber('VAT rate', 2)(String(value ?? '').replace('%', ''));
+      if (rate !== '' && Number(rate) > 100) throw new Error(`VAT rate "${value}" is over 100`);
+      return rate;
+    } },
+  { key: 'vatDescription', label: 'VAT Description', group: 'More Functionality', inTable: false, headers: ['vat additional description', 'vat remarks'] },
+  { key: 'packageCount', label: 'Number of Packages', group: 'More Functionality', inTable: false, headers: ['no of packages', 'packages', 'package count', 'all number of packages'],
+    read: value => {
+      const text = String(value ?? '').replace(/,/g, '').trim();
+      if (text !== '' && !/^\d{1,8}$/.test(text)) throw new Error(`number of packages "${value}" is not a whole number`);
+      return text;
+    } },
+  { key: 'packageType', label: 'Package Type', group: 'More Functionality', inTable: false, read: readImportChoice('package type', ITEM_PACKAGE_TYPES) },
+  { key: 'unitsPerPackage', label: 'Units per Package', group: 'More Functionality', inTable: false, headers: ['qty per package', 'units per pack'],
+    read: readImportNumber('units per package') },
+  { key: 'containerNumber', label: 'Container Number', group: 'More Functionality', inTable: false, headers: ['container no'],
+    read: value => String(value ?? '').replace(/\s+/g, '').toUpperCase() },
+  { key: 'sealNumber', label: 'Seal Number', group: 'More Functionality', inTable: false, headers: ['seal no'], read: value => String(value ?? '').trim().toUpperCase() },
+  { key: 'containerSize', label: 'Container Size', group: 'More Functionality', inTable: false, read: readImportChoice('container size', ITEM_CONTAINER_SIZES) },
+  { key: 'altUnitName', label: 'Alternate Unit', group: 'More Functionality', inTable: false, headers: ['alternative unit', 'alt unit'] },
+  { key: 'altUnitQty', label: 'Alternate Unit Qty', group: 'More Functionality', inTable: false, headers: ['alternative unit qty', 'alt unit qty'],
+    read: readImportNumber('alternate unit qty') },
+  { key: 'altBaseQty', label: 'Equals Unit Qty', group: 'More Functionality', inTable: false, headers: ['equals qty', 'base unit qty'],
+    read: readImportNumber('equals unit qty') },
+  { key: 'altUnitPrice', label: 'Alternate Unit Price', group: 'More Functionality', inTable: false, headers: ['alternative unit price', 'alt unit price'],
+    read: readImportNumber('alternate unit price') },
+  { key: 'altTaxability', label: 'Alternate Unit Taxability', group: 'More Functionality', inTable: false, headers: ['taxability', 'alt unit taxability'],
+    read: readImportChoice('taxability', ITEM_IMPORT_TAXABILITY) },
+  { key: 'imageLink', label: 'Image Link', group: 'More Functionality', inTable: false, headers: ['image url', 'cad link', 'cad image url'] },
+  { key: 'supplierUrl', label: 'Supplier URL', group: 'More Functionality', inTable: false, headers: ['supplier link', 'supplier website'] },
+];
+// A saved item's More Functionality as the export's cells.
+function itemMoreExportFields(record) {
+  const alt = record.altUnit;
+  return {
+    vatPercent: record.vatPercent ?? '', vatDescription: record.vatDescription ?? '',
+    packageCount: record.packageCount ?? '', packageType: record.packageType ?? '', unitsPerPackage: record.unitsPerPackage ?? '',
+    containerNumber: record.containerNumber ?? '', sealNumber: record.sealNumber ?? '', containerSize: record.containerSize ?? '',
+    altUnitName: alt?.unit ?? '', altUnitQty: alt?.quantity ?? '', altBaseQty: alt?.baseQuantity ?? '', altUnitPrice: alt?.price ?? '', altTaxability: alt?.taxability ?? '',
+    imageLink: record.imagePath ?? '', supplierUrl: record.webLink ?? '',
+  };
+}
+// The template's rows (importSamples) with names the company has: its first two stock points, its first supplier, and
+// its PCS / BOX units (else its first two). A name it lacks is left blank, so importing the template never fails on it.
+async function itemTemplateSamples() {
+  const [points, suppliers, units] = await Promise.all(['warehouse', 'supplier', 'uom'].map(kind => loadLookup(kind).catch(() => [])));
+  const unitNamed = (code, fallback) => (units.find(row => sameText(row.name, code) || sameText(row.code, code)) || units[fallback])?.name || '';
+  const unit = unitNamed('PCS', 0);
+  let alt = unitNamed('BOX', 1);
+  if (alt === unit) alt = units.find(row => row.name !== unit)?.name || '';
+  const [one, two] = [points[0]?.name || '', (points[1] || points[0])?.name || ''];
+  const supplier = suppliers[0]?.name || '';
+  const [plain, more, next] = itemList.config.importSamples;
+  const second = two && two !== one;
+  return [
+    { ...plain, unit, stockPoint: one },
+    { ...more, unit, stockPoint: one, supplier, quantity: second ? '30' : '50',
+      altUnitName: alt, altUnitQty: alt ? '1' : '', altBaseQty: alt ? '24' : '', altUnitPrice: alt ? '60' : '', altTaxability: alt ? 'Taxable' : '' },
+    ...(second ? [{ ...next, stockPoint: two, supplier }] : []),     // its second stock point: Item Name blank
+  ];
+}
+// Export: an item's rows, one per sourcing line (stock point / supplier). The first has the item's details too;
+// an item without lines has one row (its own stock point and opening stock), as before.
+function itemExportLines(row) {
+  const lines = (row.sourcingLines || []).filter(line => Object.values(line).some(value => value !== ''));
+  const base = { ...row, stockPoint: row.warehouseName || '', brand: row.brandName || '', supplier: '', quantity: row.openingTotal ?? '' };
+  if (!lines.length) return [base];
+  const noLineStock = lines.every(line => line.openingStock === '');      // older items: the opening stock is the item's
+  return lines.map((line, index) => {
+    const fields = { stockPoint: line.stockPoint, supplier: line.supplier, brand: line.brand, buyingRate: line.cost,
+      quantity: index === 0 && noLineStock ? base.quantity : line.openingStock, sellingPrice: line.sellingPrice || (index === 0 ? row.sellingPrice ?? '' : '') };
+    return index === 0 ? { ...base, ...fields } : fields;
+  });
+}
+// The import row's More Functionality as save payload fields: only what the sheet gives (a blank cell sends nothing).
+async function itemImportMore(row) {
+  const out = {};
+  for (const key of ['vatPercent', 'vatDescription', 'packageCount', 'packageType', 'unitsPerPackage', 'containerNumber', 'sealNumber', 'containerSize']) {
+    if (row[key] !== undefined && row[key] !== '') out[key] = row[key];
+  }
+  for (const [key, label] of [['imageLink', 'Image link'], ['supplierUrl', 'Supplier URL']]) {
+    if (!row[key]) continue;
+    if (!isHttpUrl(row[key])) throw new Error(`${label} "${row[key]}" must start with http:// or https://`);
+    out[key] = row[key];
+  }
+  if (row.altUnitName) {
+    if (!row.altUnitQty || !row.altBaseQty) throw new Error(`alternate unit "${row.altUnitName}" needs Alternate Unit Qty and Equals Unit Qty`);
+    out.altUnit = { uomId: await importLookupId('uom', row.altUnitName, undefined, createImportUnit), quantity: row.altUnitQty,
+      baseQuantity: row.altBaseQty, price: row.altUnitPrice ?? '', taxability: row.altTaxability || 'Taxable' };
+  }
+  // More than one stock point row, or a supplier named: the rows are the item's sourcing lines, in sheet order.
+  if (row.extraLines?.length || row.supplier) {
+    out.sourcing = [];
+    for (const line of [row, ...(row.extraLines || [])]) {
+      out.sourcing.push({
+        warehouseId: await importLookupId('warehouse', line.stockPoint),
+        brandId: await importLookupId('brand', line.brand, undefined, createImportBrand),
+        supplierId: await importLookupId('supplier', line.supplier),
+        cost: line.buyingRate ?? '', openingStock: line.quantity ?? '', sellingPrice: line.sellingPrice ?? '',
+      });
+    }
+  }
+  return out;
+}
+
 const itemList = createMasterList({
   key: 'item', route: 'masters/item', newRoute: `#/${ITEM_ROUTE}`, noun: 'Item', nouns: 'Items',
   api: 'api/items.php', lookups: ['item'], formPage: 'item', edit: id => editItem(id), related: itemViewSections,
@@ -16686,11 +17203,28 @@ const itemList = createMasterList({
     detail({ key: 'sellingPrice', label: `Selling Price (${BASE_CURRENCY})`, type: 'mono', group: 'Pricing' }),
     detail({ key: 'description', label: 'Comments', type: 'wrap', group: 'Other Details', headers: ['comments', 'remarks', 'notes'] })],
   // Available Stock: the stock on hand from the documents (the Item page edits the opening stock).
-  fromApi: record => ({ ...record, availableStock: record.stockOnHand ?? record.availableStock, stockPoint: record.stockPoints ?? record.warehouseName, rack: record.rackCode ?? '', buyingRate: record.buyingRate ?? '', sellingPrice: record.sellingPrice ?? '' }),
+  fromApi: record => ({ ...record, openingTotal: record.availableStock, stockOnHand: record.stockOnHand ?? record.availableStock, availableStock: record.stockOnHand ?? record.availableStock, stockPoint: record.stockPoints ?? record.warehouseName, rack: record.rackCode ?? '', buyingRate: record.buyingRate ?? '', sellingPrice: record.sellingPrice ?? '',
+    ...itemMoreExportFields(record) }),
   async toPayload(row) {
     // A unit, category or sub-category that does not exist yet is created (see importCreate).
     const categoryId = await importLookupId('category', row.category, undefined, createImportCategory);
+    // More Functionality columns (blank or missing: the item is imported as before, without them).
+    const more = await itemImportMore(row);
+    if (more.sourcing) {
+      // The item's stock point rows are its sourcing lines (stock point, supplier, brand, cost, opening stock, selling
+      // price each): the item-wide Quantity / Buying Rate / Selling Price / Brand are not sent apart.
+      return {
+        itemName: row.name, barcode: row.barcode ?? '', status: row.status, categoryId,
+        comments: [row.description, row.hsnCode && `HSN Code: ${row.hsnCode}`].filter(Boolean).join(', '),
+        subCategoryId: await importLookupId('subcategory', row.subCategory, rows => (categoryId ? rows.filter(sub => sub.categoryId === categoryId) : rows),
+          createImportSubCategory(categoryId)),
+        uomId: await importLookupId('uom', row.unit, undefined, createImportUnit),
+        warehouseId: more.sourcing[0].warehouseId, openingStock: '', sellingPrice: '', buyingRate: '',
+        ...more,
+      };
+    }
     return {
+      ...more,
       itemName: row.name, barcode: row.barcode ?? '', status: row.status, categoryId,
       // No field takes the HSN Code: it is kept in the Comments.
       comments: [row.description, row.hsnCode && `HSN Code: ${row.hsnCode}`].filter(Boolean).join(', '),
@@ -16702,6 +17236,32 @@ const itemList = createMasterList({
       openingStock: row.quantity ?? '', sellingPrice: row.sellingPrice ?? '', buyingRate: row.buyingRate ?? '',
     };
   },
+  // The template's two rows with the company's own stock points, supplier and units, so the template imports as it is.
+  templateSamples: itemTemplateSamples,
+  importHint: 'Row 1 is an item without More Functionality, row 2 one with it: leave any More Functionality column blank when the item has none. '
+    + 'Another stock point for the same item goes on the next row with Item Name blank (Stock Point, Supplier, Brand, Buying Rate, Quantity, Selling Price).',
+  // A row with no Item Name that fills only stock point columns: the item above's next stock point.
+  lineRow: {
+    // It must name a stock point or a supplier: a row of figures only (another program's subtotal) is not one.
+    is: raw => !raw.code && !raw.barcode && ['stockPoint', 'supplier'].some(key => String(raw[key] ?? '').trim()),
+    read: (raw, columns) => Object.fromEntries(ITEM_LINE_KEYS.map(key => {
+      const column = columns.find(each => each.key === key);
+      return [key, column?.read ? column.read(raw[key] || '') : String(raw[key] ?? '').trim()];
+    })),
+  },
+  exportLines: itemExportLines,
+  // Two template rows: one item without More Functionality (as before), one with it.
+  importSamples: [
+    { name: 'GATE VALVE 2" CAST IRON', category: 'Pneumatics & Hydraulics', subCategory: 'Ball Valves', unit: 'Pieces', quantity: '25', sellingPrice: '12.500', stockPoint: 'Central WH North', status: 'ACTIVE / RELEASED' },
+    { name: 'BALL VALVE 1" BRASS', category: 'Pneumatics & Hydraulics', subCategory: 'Ball Valves', unit: 'Pieces', status: 'ACTIVE / RELEASED',
+      vatPercent: '5', vatDescription: 'Standard rated', packageCount: '12', packageType: 'Carton', unitsPerPackage: '24',
+      containerNumber: 'MSCU1234567', sealNumber: 'SL-204881', containerSize: '40 FT',
+      altUnitName: 'Box', altUnitQty: '1', altBaseQty: '24', altUnitPrice: '60', altTaxability: 'Taxable',
+      stockPoint: 'Central WH North', supplier: 'Global Supplies LLC', buyingRate: '2.100', quantity: '30', sellingPrice: '3.000',
+      supplierUrl: 'https://example.com/ball-valve' },
+    // The same item's second stock point: Item Name blank.
+    { stockPoint: 'Central WH South', supplier: 'Global Supplies LLC', buyingRate: '2.100', quantity: '20', sellingPrice: '3.000' },
+  ],
   sample: { name: 'GATE VALVE 2" CAST IRON', category: 'Pneumatics & Hydraulics', subCategory: 'Ball Valves', unit: 'Pieces', quantity: '25', sellingPrice: '12.500', stockPoint: 'Central WH North', status: 'ACTIVE / RELEASED' },
   // Import: Quantity (the opening stock) in place of Available Stock; the unit and quantity taken apart first.
   importColumns: null,
@@ -16724,13 +17284,21 @@ itemList.config.importColumns = itemList.config.columns.flatMap(column => {
     return [column, detail({ key: 'brand', label: 'Brand', group: 'Classification', headers: ['brand name', 'make', 'item brand'] }),
       detail({ key: 'hsnCode', label: 'HSN Code', group: 'Classification', headers: ['hsn', 'hsn no', 'hsn sac', 'hs code'] })];
   }
+  // Supplier: the stock point row's supplier (one that is not in the Supplier master is an error).
+  if (column.key === 'stockPoint') return [column, detail({ key: 'supplier', label: 'Supplier', group: 'Storage', headers: ['supplier name', 'vendor', 'vendor name'] })];
+  // Rack / Bin is read, not saved; Stock on Hand (the export's) and Supplier Multi (another program's) are only
+  // recognised so they are not read as other fields. None is in the template.
+  if (column.key === 'rack') return [{ ...column, inTemplate: false }, { key: 'stockOnHand', label: 'Stock on Hand', group: 'Storage', inTable: false, inTemplate: false },
+    { key: 'supplierMulti', label: 'Supplier Multi', group: 'Storage', inTable: false, inTemplate: false, export: false }];
   if (column.key === 'buyingRate') return [{ ...column, read: readImportNumber('buying rate', 4), headers: ['buying rate', 'buying price', 'cost price', 'purchase price', 'purchase rate'] }];
   if (column.key === 'sellingPrice') {
     return [{ ...column, read: readImportNumber('selling price'),
       headers: ['selling price', 'sale price', 'sales price', 'selling rate', 'sale rate', 'unit price', 'price', 'rate', 'mrp', 'sp'] }];
   }
   return [column];
-});
+}).concat(ITEM_MORE_COLUMNS);
+// Export: the import's columns (so an export imports back as it is), with Stock on Hand, then More Functionality.
+itemList.config.exportColumns = itemList.config.importColumns.filter(column => column.export !== false);
 
 const uomList = createMasterList({
   key: 'uom', route: 'masters/uom', newRoute: '#/masters/uom/new', noun: 'UOM', nouns: 'UOMs',
@@ -17697,7 +18265,7 @@ async function saveItemDescRich() {
   const { row, form, itemId } = itemDesc;
   const { text, html } = itemDescEdited();
   if (!text) { showItemDescError('Enter the item name.'); idpEl('rich').focus(); return; }
-  if (text.length > 200) { showItemDescError('The item name can have at most 200 characters.'); idpEl('rich').focus(); return; }
+  if (text.length > ITEM_NAME_MAX) { showItemDescError(`The item name can have at most ${ITEM_NAME_MAX} characters.`); idpEl('rich').focus(); return; }
   const unit = await itemDescUnit();
   if (unit === false) {
     showItemDescError(`"${idpEl('unit-input').value.trim()}" is not in the Unit of Measure list. Type a unit such as PCS or KG.`);
@@ -24626,11 +25194,12 @@ function handleListExportKeys(event, list) {
 
 // The rows the list shows (search and filters, every page) as CSV.
 function exportListRows(list) {
-  const { columns } = list.config;
+  const columns = list.config.exportColumns || list.config.columns;
   const rows = list.shown;
   if (!rows.length) { showToast('Nothing to export', `No ${list.many} to export.`, true); return; }
+  const lines = list.config.exportLines ? rows.flatMap(list.config.exportLines) : rows;   // items: a row per stock point
   downloadCsv(masterFileName(list, `${listFiltered(list) ? 'filtered-' : ''}${today.toISOString().slice(0, 10)}`),
-    [columns.map(column => column.label), ...rows.map(row => columns.map(column => row[column.key] ?? ''))]);
+    [columns.map(column => column.label), ...lines.map(row => columns.map(column => row[column.key] ?? ''))]);
   showToast('Export ready', `${list.count(rows.length)} saved as an Excel file.`);
 }
 

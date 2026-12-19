@@ -133,7 +133,26 @@ function items_list(string $search = '', bool $all = false): array
         $sql .= ' AND (i.item_code LIKE ? OR i.item_name LIKE ? OR i.barcode LIKE ? OR i.container_number LIKE ?)';
         $params = [like($search), like($search), like($search), like($search)];
     }
-    return array_map(static fn ($row) => item_format($row) + item_stock_fields((int) $row['id']), query($sql . ' ORDER BY i.id DESC', $params)->fetchAll());
+    $items = array_map(static fn ($row) => item_format($row) + item_stock_fields((int) $row['id']), query($sql . ' ORDER BY i.id DESC', $params)->fetchAll());
+    if (!$all) {
+        return $items;                               // the lookups: as before
+    }
+    // The Item list (?all=1): each item's sourcing lines too, for its Export (one query for every item).
+    $lines = [];
+    $num = static fn ($value) => $value === null ? '' : (rtrim(rtrim((string) $value, '0'), '.') ?: '0');
+    foreach (query('SELECT ib.item_id, w.warehouse_name, ib.brand_name, s.supplier_name, ib.price_per_unit, ib.opening_stock, ib.selling_price
+                    FROM item_brands ib LEFT JOIN warehouses w ON w.id = ib.warehouse_id LEFT JOIN suppliers s ON s.id = ib.supplier_id
+                    ORDER BY ib.item_id, ib.sort_order, ib.id')->fetchAll() as $line) {
+        $lines[(int) $line['item_id']][] = [
+            'stockPoint' => $line['warehouse_name'] ?? '', 'brand' => $line['brand_name'] ?? '', 'supplier' => $line['supplier_name'] ?? '',
+            'cost' => $num($line['price_per_unit']), 'openingStock' => $num($line['opening_stock']), 'sellingPrice' => $num($line['selling_price']),
+        ];
+    }
+    foreach ($items as &$item) {
+        $item['sourcingLines'] = $lines[$item['id']] ?? [];
+    }
+    unset($item);
+    return $items;
 }
 
 function item_find(int $id): array
@@ -242,7 +261,7 @@ function item_save(array $data, ?int $id = null): array
         $data['sourcing'] = $lines;
     }
     $in = new Input($data);
-    $name = $in->name('itemName', 'Item designation', 200);
+    $name = $in->name('itemName', 'Item designation', 500);
     $barcode = trim((string) preg_replace('/\s+/u', ' ', $in->text('barcode', 'Barcode', 64)));
     $uomId = $in->id('uomId', 'unit of measure', 'uoms');
     // More functionality: container, VAT description, packages.

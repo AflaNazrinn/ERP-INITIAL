@@ -70,7 +70,7 @@ function customer_find(int $id): array
 function customer_po_items_input(Input $in): array
 {
     return party_read_rows($in, 'poItems', 'Purchase order line', static function (Input $r) {
-        $v = ['itemName' => $r->text('itemName', 'Item name', 200), 'description' => $r->text('description', 'Description', 255),
+        $v = ['itemName' => $r->text('itemName', 'Item name', 500), 'description' => $r->text('description', 'Description', 255),
               'unit' => $r->text('unit', 'Unit', 40), 'qty' => $r->decimal('qty', 'Qty', 15, 3), 'rate' => $r->decimal('rate', 'Rate', 15, 3)];
         return implode('', array_map(static fn ($x) => (string) $x, $v)) === '' ? null : $v;
     });
