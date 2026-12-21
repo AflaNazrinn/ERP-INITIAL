@@ -7571,6 +7571,240 @@
   </dialog>
 </section>
 
+<!-- PAYMENT / RECEIPT VOUCHERS LIST  (#/entry/payment-voucher and #/entry/receipt-voucher · Quick Menu › Transaction Entry ›
+     Accounting). The saved vouchers with their totals (all, cleared, pending), search and filters, View / PDF, Edit
+     (#/…/edit) and Delete, pages of 10 and Export; New Payment / New Receipt opens the voucher (#/…/new).
+     dashboard.js "Voucher list". -->
+<section id="vchl-page" class="form-page vchl" aria-labelledby="vchl-title" data-kind="payment" hidden>
+  <header class="vchl-card vchl-head">
+    <div class="vchl-head-title">
+      <span class="vchl-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M7 15h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+      <h1 id="vchl-title">Payment Vouchers</h1>
+    </div>
+    <div class="vchl-head-actions">
+      <button type="button" class="vchl-btn" data-vchl="refresh" title="Reload the vouchers"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Refresh</button>
+      <button type="button" class="vchl-btn" data-vchl="back" title="Back (Esc)" aria-keyshortcuts="Escape"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Back</button>
+      <button type="button" class="vchl-btn vchl-btn-main" data-vchl="new" title="New voucher (Shift+N)" aria-keyshortcuts="Shift+N"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span id="vchl-new-label">New Payment</span></button>
+    </div>
+  </header>
+
+  <div class="vchl-stats">
+    <div class="vchl-card vchl-stat"><span class="vchl-stat-icon is-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z M10 8h4M10 12h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
+      <div><div class="vchl-stat-label" id="vchl-stat-count-label">Total Payments</div><div class="vchl-stat-value" id="vchl-stat-count">0</div></div></div>
+    <div class="vchl-card vchl-stat"><span class="vchl-stat-icon is-total" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3v18M16.5 7.5C16 6 14.3 5 12 5 9.5 5 8 6.3 8 8s1.5 2.6 4 3 4 1.4 4 3.2S14.5 19 12 19c-2.4 0-4.1-1-4.6-2.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+      <div><div class="vchl-stat-label" id="vchl-stat-total-label">Total Paid</div><div class="vchl-stat-value"><span id="vchl-stat-total">0.000</span> <small data-vchl-cur>OMR</small></div></div></div>
+    <div class="vchl-card vchl-stat"><span class="vchl-stat-icon is-cleared" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <div><div class="vchl-stat-label">Cleared</div><div class="vchl-stat-value"><span id="vchl-stat-cleared">0.000</span> <small data-vchl-cur>OMR</small></div></div></div>
+    <div class="vchl-card vchl-stat"><span class="vchl-stat-icon is-pending" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+      <div><div class="vchl-stat-label">Pending</div><div class="vchl-stat-value"><span id="vchl-stat-pending">0.000</span> <small data-vchl-cur>OMR</small></div></div></div>
+  </div>
+
+  <div class="vchl-card vchl-table-card">
+    <div class="vchl-filters">
+      <label class="vchl-search"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="vchl-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search voucher no, payee or invoice" aria-label="Search"></label>
+      <select id="vchl-mode" class="vchl-select" aria-label="Mode"><option value="">All Modes</option></select>
+      <select id="vchl-status" class="vchl-select" aria-label="Status"><option value="">All Status</option></select>
+      <span class="vch-date vchl-date"><button type="button" class="vch-date-btn" tabindex="-1" aria-label="Open calendar"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><input id="vchl-from" class="vch-in vch-in-date" type="text" placeholder="DD-MM-YYYY" aria-label="From date" data-vch-date><input class="vch-date-picker" type="date" data-date-picker tabindex="-1" aria-hidden="true"></span>
+      <span class="vchl-to">to</span>
+      <span class="vch-date vchl-date"><button type="button" class="vch-date-btn" tabindex="-1" aria-label="Open calendar"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><input id="vchl-to" class="vch-in vch-in-date" type="text" placeholder="DD-MM-YYYY" aria-label="To date" data-vch-date><input class="vch-date-picker" type="date" data-date-picker tabindex="-1" aria-hidden="true"></span>
+    </div>
+    <div class="vchl-table-wrap">
+      <table class="vchl-table">
+        <thead><tr>
+          <th>Voucher No</th><th id="vchl-h-date">Payment Date</th><th id="vchl-h-party">Payee</th><th id="vchl-h-type">Payment Type</th>
+          <th id="vchl-h-mode">Payment Mode</th><th>Status</th><th class="num" id="vchl-h-amount">Amount (OMR)</th><th class="vchl-c-act">Action</th>
+        </tr></thead>
+        <tbody id="vchl-rows"></tbody>
+      </table>
+      <p class="vchl-empty" id="vchl-empty" hidden>Loading…</p>
+    </div>
+    <footer class="vchl-pager">
+      <span id="vchl-showing">Showing 0 of 0</span>
+      <nav class="vchl-pages" id="vchl-pages" aria-label="Pages"></nav>
+    </footer>
+  </div>
+
+  <div class="vchl-card vchl-bottom">
+    <button type="button" class="vchl-btn vchl-btn-export" data-vchl="export" title="Download the listed vouchers as an Excel sheet"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button>
+  </div>
+</section>
+
+<!-- ACCOUNTING VOUCHER  (#/entry/payment-voucher and #/entry/receipt-voucher · Quick Menu › Transaction Entry › Accounting).
+     One page for both: a Payment Voucher (PV-2026-0001, money out of a bank or cash account) or a Receipt Voucher
+     (RV-2026-0001, money in). A supplier / customer is paid / received against their open invoices (Agst Ref), an
+     advance or on account; anyone else (rent, salary, tax …) against ledger accounts. api/payment-vouchers.php,
+     api/receipt-vouchers.php (src/vouchers.php); dashboard.js "Accounting Voucher". -->
+<section id="vch-page" class="form-page form-page-auto vch" aria-labelledby="vch-title" data-kind="payment" hidden>
+  <form id="vch-form" class="vch-sheet" novalidate autocomplete="off">
+    <header class="vch-bar">
+      <h1 id="vch-title" class="vch-bar-title">Accounting Voucher Creation</h1>
+      <div class="vch-bar-side">
+        <div class="vch-bar-keys" aria-label="Keyboard shortcuts">
+          <span><kbd>Enter</kbd> Next</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> Move</span>
+          <span><kbd>Shift+Enter</kbd> Save</span>
+          <span><kbd>Esc</kbd> Back</span>
+        </div>
+        <button type="button" class="vch-bar-btn" data-vch="clear" tabindex="-1" title="Clear all fields and start a new voucher">Clear All</button>
+      </div>
+    </header>
+
+    <div class="vch-body">
+      <div class="vch-head">
+        <div class="vch-head-no">
+          <span class="vch-badge" id="vch-badge">Payment</span>
+          <span class="vch-no">No. <strong id="vch-code">PV-2026-0001</strong></span>
+          <span class="vch-editing" id="vch-editing" hidden>Editing saved voucher</span>
+        </div>
+        <div class="vch-head-date"><strong id="vch-today"></strong><span id="vch-weekday"></span></div>
+      </div>
+
+      <div class="vch-grid">
+        <div class="vch-f" title="Filled in automatically: the day this voucher is created">
+          <span class="vch-l">Voucher Date :</span>
+          <strong class="vch-static" id="vch-vdate"></strong>
+        </div>
+        <div class="vch-f">
+          <label class="vch-l" for="vch-date"><span data-vch-word>Payment</span> Date :</label>
+          <span class="vch-date"><button type="button" class="vch-date-btn" tabindex="-1" title="Open the calendar (F4)" aria-label="Open the calendar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg></button><input id="vch-date" class="vch-in vch-in-date" type="text" inputmode="numeric" maxlength="10" placeholder="DD-MM-YYYY" autocomplete="off" data-vch-date required><input class="vch-date-picker" type="date" tabindex="-1" aria-hidden="true" data-date-picker data-enter-skip></span>
+        </div>
+        <div class="vch-f">
+          <span class="vch-l">Financial Year :</span>
+          <strong class="vch-static" id="vch-fy">2026</strong>
+        </div>
+        <div class="vch-f">
+          <label class="vch-l" for="vch-type"><span data-vch-word>Payment</span> Type :</label>
+          <span class="fp-lookup-wrap vch-lk"><input id="vch-type" class="vch-in" type="text" data-lookup="vchType" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select type"><input id="vch-type-id" type="hidden"></span>
+        </div>
+        <div class="vch-f">
+          <label class="vch-l" for="vch-currency">Currency :</label>
+          <span class="fp-lookup-wrap vch-lk"><input id="vch-currency" class="vch-in" type="text" data-lookup="vchCurrency" data-enter-skip title="Currency: click to change (Enter passes it by)" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select"><input id="vch-currency-id" type="hidden"></span>
+        </div>
+
+        <div class="vch-f">
+          <label class="vch-l" for="vch-mode"><span data-vch-word>Payment</span> Mode :</label>
+          <select id="vch-mode" class="vch-in vch-sel"><option value="">Select mode</option></select>
+        </div>
+        <div class="vch-f vch-f-source">
+          <label class="vch-l" for="vch-source"><span data-vch-source-label>Paid From</span> :</label>
+          <div class="vch-stack">
+            <select id="vch-source" class="vch-in vch-sel"><option value="">Select account</option></select>
+            <span class="vch-sub" id="vch-source-bal" hidden>Cur Bal: <strong></strong></span>
+          </div>
+        </div>
+        <div class="vch-f" data-vch-instrument>
+          <label class="vch-l" for="vch-inst-no"><span id="vch-inst-no-label">Cheque Number</span> :</label>
+          <input id="vch-inst-no" class="vch-in" type="text" maxlength="40" data-upper placeholder="e.g. CHQ-1001">
+        </div>
+        <div class="vch-f" data-vch-instrument>
+          <label class="vch-l" for="vch-inst-date"><span id="vch-inst-date-label">Cheque Date</span> :</label>
+          <span class="vch-date"><button type="button" class="vch-date-btn" tabindex="-1" title="Open the calendar (F4)" aria-label="Open the calendar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg></button><input id="vch-inst-date" class="vch-in vch-in-date" type="text" inputmode="numeric" maxlength="10" placeholder="DD-MM-YYYY" autocomplete="off" data-vch-date><input class="vch-date-picker" type="date" tabindex="-1" aria-hidden="true" data-date-picker data-enter-skip></span>
+        </div>
+        <div class="vch-f">
+          <label class="vch-l" for="vch-status"><span data-vch-word>Payment</span> Status :</label>
+          <select id="vch-status" class="vch-in vch-sel"><option value="">Choose the mode first</option></select>
+        </div>
+
+        <div class="vch-f">
+          <label class="vch-l" for="vch-project">Project :</label>
+          <select id="vch-project" class="vch-in vch-sel"><option value="">Select project</option></select>
+        </div>
+      </div>
+
+      <div class="vch-narr">
+        <label class="vch-l" for="vch-narration">Narration :</label>
+        <textarea id="vch-narration" class="vch-narr-box" rows="2" maxlength="2000" placeholder="Explanation or purpose of the payment"></textarea>
+      </div>
+
+      <div class="vch-part">
+        <div class="vch-part-head"><span>Particulars</span><span>Amount (<span id="vch-cur-head">OMR</span>)</span></div>
+
+        <div class="vch-party">
+          <div class="vch-party-row">
+            <div class="vch-party-who">
+              <span class="fp-lookup-wrap vch-lk vch-lk-ptype"><input id="vch-ptype" class="vch-in vch-in-ptype" type="text" data-lookup="vchPartyType" data-enter-skip-filled spellcheck="false" inputmode="none" aria-haspopup="dialog" title="Payee type: click to change"><input id="vch-ptype-id" type="hidden"></span>
+              <span class="fp-lookup-wrap vch-lk vch-lk-party" id="vch-party-wrap"><input id="vch-party" class="vch-in vch-in-party" type="text" data-lookup="vchParty" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select supplier"><input id="vch-party-id" type="hidden"></span>
+              <span class="fp-input-wrap fp-suggest-wrap vch-sg vch-lk-party" id="vch-party-name-wrap" hidden><input id="vch-party-name" class="vch-in vch-in-party" type="text" maxlength="150" data-suggest="vchNamed" data-suggest-free data-upper role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="Select or type the payee name"><input type="hidden" data-transient="true"><ul class="fp-suggest" role="listbox" aria-label="Names used before" hidden></ul></span>
+            </div>
+            <input id="vch-party-amount" class="vch-amt" type="text" inputmode="decimal" placeholder="0.000" title="Amount to pay: it is shared over the open invoices, oldest first">
+          </div>
+          <div class="vch-meta" id="vch-meta">
+            <span data-meta="bal" hidden>Cur Bal: <strong></strong></span>
+            <span data-meta="ledger" hidden>Ledger: <strong></strong></span>
+            <span data-meta="contact" hidden>Contact: <strong></strong></span>
+            <span data-meta="address" hidden>Address: <strong></strong></span>
+            <label data-meta="contact-in" hidden>Contact: <input id="vch-contact" class="vch-in vch-in-meta" type="text" maxlength="40" placeholder="+968 …"></label>
+            <label data-meta="address-in" hidden>Address: <input id="vch-address" class="vch-in vch-in-meta vch-in-wide" type="text" maxlength="255" placeholder="Address (optional)"></label>
+          </div>
+
+          <div class="vch-lines" id="vch-refs-box">
+            <table class="vch-table">
+              <thead><tr><th class="vch-c-type">Type of Ref</th><th class="vch-c-inv">Invoice Number</th><th class="vch-c-date">Invoice Date</th><th class="num">Invoice Amount</th><th class="num"><span data-vch-word>Payment</span> Allocation</th><th class="num">Remaining Balance</th><th class="vch-c-x"><span class="sr-only">Remove</span></th></tr></thead>
+              <tbody id="vch-refs"></tbody>
+            </table>
+            <p class="vch-hint" id="vch-refs-hint"></p>
+          </div>
+
+          <div class="vch-lines" id="vch-accs-box" hidden>
+            <table class="vch-table">
+              <thead><tr><th class="vch-c-acc">Account (Ledger)</th><th>Description</th><th class="num vch-c-amt">Amount</th><th class="vch-c-x"><span class="sr-only">Remove</span></th></tr></thead>
+              <tbody id="vch-accs"></tbody>
+            </table>
+            <p class="vch-hint" id="vch-accs-hint"></p>
+          </div>
+        </div>
+
+        <div class="vch-charges" id="vch-charges-row">
+          <label for="vch-charges" id="vch-charges-label">Add: Bank Charges</label>
+          <input id="vch-charges" class="vch-amt" type="text" inputmode="decimal" placeholder="0.000">
+        </div>
+      </div>
+
+      <div class="vch-bottom">
+        <div class="vch-bottom-left">
+        <div class="vch-words" id="vch-words-row" hidden><span class="vch-l">Amount in Words :</span> <strong id="vch-words">Zero Omani Rials Only</strong></div>
+        <div class="vch-attach">
+          <span class="vch-l">Attachments :</span>
+          <div class="vch-attach-slots">
+            <div class="vch-slot" data-slot="proof"><button type="button" class="vch-slot-btn" data-vch-attach="proof" tabindex="-1"><span data-vch-word>Payment</span> Proof</button><span class="vch-files"></span></div>
+            <div class="vch-slot" data-slot="cheque"><button type="button" class="vch-slot-btn" data-vch-attach="cheque" tabindex="-1">Cheque Copy</button><span class="vch-files"></span></div>
+            <div class="vch-slot" data-slot="other"><button type="button" class="vch-slot-btn" data-vch-attach="other" tabindex="-1">Other Documents</button><span class="vch-files"></span></div>
+          </div>
+          <input id="vch-file" type="file" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx">
+        </div>
+        </div>
+        <dl class="vch-sum">
+          <div data-sum="book"><dt>Total Outstanding</dt><dd class="is-due" id="vch-sum-out">0.000</dd></div>
+          <div data-sum="book"><dt>Open Invoices</dt><dd id="vch-sum-open">0</dd></div>
+          <div data-sum="book" id="vch-sum-adv-row" hidden><dt><span id="vch-sum-adv-label">Advance Already Paid</span></dt><dd id="vch-sum-adv">0.000</dd></div>
+          <div><dt><span id="vch-sum-now-label">Paying Now</span></dt><dd id="vch-sum-now">0.000</dd></div>
+          <div data-sum="book" class="vch-sum-rule"><dt><span id="vch-sum-after-label">Balance After Payment</span></dt><dd id="vch-sum-after">0.000</dd></div>
+          <div class="vch-sum-total"><dt><span id="vch-sum-total-label">Total Payment</span></dt><dd id="vch-sum-total">0.000</dd></div>
+        </dl>
+      </div>
+    </div>
+
+    <footer class="vch-foot">
+      <button type="button" class="vch-btn vch-btn-plain" data-vch="cancel">Cancel</button>
+      <button type="submit" class="vch-btn vch-btn-main" id="vch-save"><span id="vch-save-label">Save Payment</span></button>
+    </footer>
+  </form>
+
+  <!-- Saved Vouchers: this kind's saved vouchers, newest first; a click opens one to view or change. -->
+  <dialog id="vch-saved" class="vch-dlg" aria-labelledby="vch-saved-title">
+    <div class="vch-dlg-head"><h2 id="vch-saved-title">Saved Payment Vouchers</h2><button type="button" class="vch-dlg-x" data-vch="saved-close" aria-label="Close">×</button></div>
+    <div class="vch-dlg-search"><input id="vch-saved-q" type="search" placeholder="Search by number, party, cheque / reference or account…"></div>
+    <div class="vch-dlg-body">
+      <table class="vch-table vch-saved-table">
+        <thead><tr><th>No.</th><th>Date</th><th>Party</th><th>Mode</th><th>Status</th><th class="num">Amount</th></tr></thead>
+        <tbody id="vch-saved-rows"></tbody>
+      </table>
+      <p class="vch-hint" id="vch-saved-empty" hidden></p>
+    </div>
+  </dialog>
+</section>
+
 <!-- ITEM REPORT  (#/supply/item-report · Quick Menu › Supply Management). Every item of the Item master in one row: stock in,
      out and available over all the stock points, its buying and selling costs (the Stock Ledger's figures); View per item. -->
 <section id="itr-page" class="form-page form-page-auto fp-theme-purchase fp-theme-supply stk" aria-labelledby="itr-title" hidden>
@@ -9037,6 +9271,18 @@
         <kbd class="qm-kbd">L</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </button>
+      <button type="button" class="qm-item" data-qm-open="banking" data-key="b" aria-keyshortcuts="B">
+        <span class="qm-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M3 10h18M5 6l7-3 7 3"></path><path d="M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">B</span>anking</span><span class="qm-desc">Cheques, bank and cash books, reconciliation</span></span>
+        <kbd class="qm-kbd">B</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </button>
+      <button type="button" class="qm-item" data-qm-open="assets" data-key="a" aria-keyshortcuts="A">
+        <span class="qm-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"></rect><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">A</span>ssets</span><span class="qm-desc">Fixed asset register and disposals</span></span>
+        <kbd class="qm-kbd">A</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </button>
     </nav>
     <div class="qm-foot">
       <button type="button" class="qm-quit" data-qm="close" data-key="q" aria-keyshortcuts="Q">
@@ -9255,6 +9501,26 @@
         <kbd class="qm-kbd">G</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
+      <!-- Payable: names only, the pages are not built yet ("Not built yet"). -->
+      <h3 class="qm-section">Payable</h3>
+      <a class="qm-item qm-item-sm" href="#/purchase-book/supplier-outstanding" data-key="o" aria-keyshortcuts="O">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Supplier <span class="qm-key">O</span>utstanding</span><span class="qm-desc">What is still owed to each supplier</span></span>
+        <kbd class="qm-kbd">O</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/purchase-book/supplier-ledger" data-key="l" aria-keyshortcuts="L">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path><path d="M8 7h8M8 11h6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Supplier <span class="qm-key">L</span>edger</span><span class="qm-desc">Every entry with a supplier</span></span>
+        <kbd class="qm-kbd">L</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/purchase-book/supplier-aging" data-key="a" aria-keyshortcuts="A">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><rect x="7" y="12" width="3" height="6"></rect><rect x="12" y="8" width="3" height="10"></rect><rect x="17" y="5" width="3" height="13"></rect></svg></span>
+        <span class="qm-text"><span class="qm-name">Supplier <span class="qm-key">A</span>ging</span><span class="qm-desc">Supplier dues by age</span></span>
+        <kbd class="qm-kbd">A</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
     </nav>
     <div class="qm-foot">
       <button type="button" class="qm-quit" data-qm="close" data-key="q" aria-keyshortcuts="Q">
@@ -9347,6 +9613,26 @@
         <kbd class="qm-kbd">D</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
+      <!-- Receivable: names only, the pages are not built yet ("Not built yet"). -->
+      <h3 class="qm-section">Receivable</h3>
+      <a class="qm-item qm-item-sm" href="#/trade/customer-outstanding" data-key="o" aria-keyshortcuts="O">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Customer <span class="qm-key">O</span>utstanding</span><span class="qm-desc">What each customer still owes</span></span>
+        <kbd class="qm-kbd">O</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/trade/customer-ledger" data-key="l" aria-keyshortcuts="L">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path><path d="M8 7h8M8 11h6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Customer <span class="qm-key">L</span>edger</span><span class="qm-desc">Every entry with a customer</span></span>
+        <kbd class="qm-kbd">L</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/trade/customer-aging" data-key="a" aria-keyshortcuts="A">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><rect x="7" y="12" width="3" height="6"></rect><rect x="12" y="8" width="3" height="10"></rect><rect x="17" y="5" width="3" height="13"></rect></svg></span>
+        <span class="qm-text"><span class="qm-name">Customer <span class="qm-key">A</span>ging</span><span class="qm-desc">Customer dues by age</span></span>
+        <kbd class="qm-kbd">A</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
     </nav>
     <div class="qm-foot">
       <button type="button" class="qm-quit" data-qm="close" data-key="q" aria-keyshortcuts="Q">
@@ -9437,6 +9723,38 @@
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="m7 15 4-4 3 3 6-7"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">M</span>argin Report</span><span class="qm-desc">The margin profit of each sale</span></span>
         <kbd class="qm-kbd">M</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <!-- Accounting: Payment Voucher and Receipt Voucher open the Accounting Voucher page (#vch-page); General Ledger, Credit Note and Debit Note are names only, not built yet ("Not built yet"). -->
+      <h3 class="qm-section">Accounting</h3>
+      <a class="qm-item qm-item-sm" href="#/entry/payment-voucher" data-key="v" aria-keyshortcuts="V">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20M6 15h4"></path><path d="m16 13 2 2-2 2"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Payment <span class="qm-key">V</span>oucher</span><span class="qm-desc">Money paid out</span></span>
+        <kbd class="qm-kbd">V</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/entry/receipt-voucher" data-key="r" aria-keyshortcuts="R">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20M6 15h4"></path><path d="m18 13-2 2 2 2"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">R</span>eceipt Voucher</span><span class="qm-desc">Money received</span></span>
+        <kbd class="qm-kbd">R</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/entry/general-ledger" data-key="g" aria-keyshortcuts="G">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path><path d="M8 7h8M8 11h6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">G</span>eneral Ledger</span><span class="qm-desc">Every account and its entries</span></span>
+        <kbd class="qm-kbd">G</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/entry/credit-note" data-key="c" aria-keyshortcuts="C">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M12 12v6M9 15h6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">C</span>redit Note</span><span class="qm-desc">Credit notes issued</span></span>
+        <kbd class="qm-kbd">C</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/entry/debit-note" data-key="d" aria-keyshortcuts="D">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M9 15h6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">D</span>ebit Note</span><span class="qm-desc">Debit notes issued</span></span>
+        <kbd class="qm-kbd">D</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
     </nav>
@@ -9803,6 +10121,83 @@
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"></circle><path d="M2 21a7 7 0 0 1 11-5.7"></path><circle cx="18" cy="17" r="2.5"></circle><path d="M18 12.5v2M18 19.5v2M13.5 17h2M20.5 17h2"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">U</span>ser Setting</span><span class="qm-desc">User accounts and access</span></span>
         <kbd class="qm-kbd">U</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+    </nav>
+    <div class="qm-foot">
+      <button type="button" class="qm-quit" data-qm="close" data-key="q" aria-keyshortcuts="Q">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"></path><path d="m16 17 5-5-5-5M21 12H9"></path></svg>
+        <span>Quit</span>
+      </button>
+    </div>
+  </section>
+  <!-- Banking view (B on the dashboard). The pages are not built yet: each route shows "Not built yet". -->
+  <section class="qm-view" data-view="banking" aria-labelledby="quick-menu-banking-title" hidden>
+    <div class="qm-head">
+      <button type="button" class="qm-back" data-qm="back" aria-label="Back">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+      </button>
+      <h2 id="quick-menu-banking-title" class="qm-title">Banking</h2>
+      <button type="button" class="qm-close" data-qm="close" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+    <nav class="qm-list qm-list-sm qm-list-fixed qm-list-plain" aria-label="Banking">
+      <a class="qm-item qm-item-sm" href="#/banking/cheque-register" data-key="c" aria-keyshortcuts="C">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><path d="M6 14h6M6 10h3M15 14h3"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">C</span>heque Register</span><span class="qm-desc">Cheques issued and received</span></span>
+        <kbd class="qm-kbd">C</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/banking/bank-book" data-key="b" aria-keyshortcuts="B">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path><path d="M8 7h8M8 11h6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">B</span>ank Book</span><span class="qm-desc">Bank receipts and payments</span></span>
+        <kbd class="qm-kbd">B</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/banking/bank-reconciliation" data-key="r" aria-keyshortcuts="R">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8"></path><path d="M21 3v5h-5M3 21v-5h5"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Bank <span class="qm-key">R</span>econciliation</span><span class="qm-desc">Match the bank statement with the books</span></span>
+        <kbd class="qm-kbd">R</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/banking/cash-book" data-key="a" aria-keyshortcuts="A">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6 12h.01M18 12h.01"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">C<span class="qm-key">a</span>sh Book</span><span class="qm-desc">Cash receipts and payments</span></span>
+        <kbd class="qm-kbd">A</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+    </nav>
+    <div class="qm-foot">
+      <button type="button" class="qm-quit" data-qm="close" data-key="q" aria-keyshortcuts="Q">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"></path><path d="m16 17 5-5-5-5M21 12H9"></path></svg>
+        <span>Quit</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Assets view (A on the dashboard). The pages are not built yet: each route shows "Not built yet". -->
+  <section class="qm-view" data-view="assets" aria-labelledby="quick-menu-assets-title" hidden>
+    <div class="qm-head">
+      <button type="button" class="qm-back" data-qm="back" aria-label="Back">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+      </button>
+      <h2 id="quick-menu-assets-title" class="qm-title">Assets</h2>
+      <button type="button" class="qm-close" data-qm="close" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+    <nav class="qm-list qm-list-sm qm-list-fixed qm-list-plain" aria-label="Assets">
+      <a class="qm-item qm-item-sm" href="#/assets/fixed-asset-register" data-key="f" aria-keyshortcuts="F">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"></path><path d="M9 21v-6h6v6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">F</span>ixed Asset Register</span><span class="qm-desc">Every fixed asset and its details</span></span>
+        <kbd class="qm-kbd">F</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </a>
+      <a class="qm-item qm-item-sm" href="#/assets/asset-disposal" data-key="d" aria-keyshortcuts="D">
+        <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Asset <span class="qm-key">D</span>isposal</span><span class="qm-desc">Assets sold, scrapped or written off</span></span>
+        <kbd class="qm-kbd">D</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
     </nav>

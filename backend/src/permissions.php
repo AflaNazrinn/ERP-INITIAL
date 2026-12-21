@@ -84,6 +84,8 @@ const PERMISSION_MODULES = [
         ['key' => 'purchase-entry', 'name' => 'Purchase Entry'],
         ['key' => 'sales-entry', 'name' => 'Sales Entry'],
         ['key' => 'margin-report', 'name' => 'Margin Report'],   // view only: the profit of each sale
+        ['key' => 'payment-voucher', 'name' => 'Payment Voucher'],
+        ['key' => 'receipt-voucher', 'name' => 'Receipt Voucher'],
     ]],
     ['key' => 'returns', 'name' => 'Return & Replacement', 'subs' => [
         ['key' => 'sales-return', 'name' => 'Sales Return'],
@@ -143,6 +145,8 @@ const PERMISSION_ENDPOINTS = [
     'purchase-entries'      => 'entry/purchase-entry',
     'sales-entries'         => 'entry/sales-entry',
     'margin-report'         => 'entry/margin-report',
+    'payment-vouchers'      => 'entry/payment-voucher',
+    'receipt-vouchers'      => 'entry/receipt-voucher',
     'sales-returns'         => 'returns/sales-return',
     'sales-replacements'    => 'returns/sales-replacement',
     'purchase-returns'      => 'returns/purchase-return',

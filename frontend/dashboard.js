@@ -22511,6 +22511,1471 @@ function mrgInit() {
   for (const id of ['channel', 'result', 'from', 'to']) mrgEl(id).addEventListener('change', again);
 }
 
+/* ---------- Accounting Voucher (Transaction Entry › Accounting › Payment Voucher, Receipt Voucher) ----------
+   One page (#vch-page) for both kinds: #/entry/payment-voucher (PV-2026-0001) and #/entry/receipt-voucher (RV-2026-0001).
+   Header: date, financial year (the date's year), type, currency, project, the bank or cash account paid from / received
+   in (with its current balance), mode, status and the cheque / transfer reference. Particulars: the party.
+     A supplier (payment) or customer (receipt): their open invoices (purchase entries; sales entries and tax invoices),
+     each line Agst Ref (an invoice, allocation ≤ what is left on it), Advance or On Account. The amount typed beside the
+     party is shared over the open invoices, oldest first; what is left over goes as an advance.
+     Anyone else (an employee, a landlord, a government authority …): lines on ledger accounts (Masters › Account Name).
+   Bank charges are added to a payment and taken off a receipt. Cash goes with a cash account and has no bank charges;
+   a cheque, transfer, card or online payment with a bank. The server checks it all again (src/vouchers.php). */
+const VCH_KINDS = {
+  payment: { route: 'entry/payment-voucher', api: 'api/payment-vouchers.php', word: 'Payment', source: 'Paid From', party: 'payee',
+    now: 'Paying Now', after: 'Balance After Payment', total: 'Total Payment', charges: 'Add: Bank Charges', save: 'Save Payment',
+    update: 'Update Payment', book: 'Supplier', bookLookup: 'supplier', invoices: 'supplier invoices', verb: 'Payment against',
+    advance: 'Advance paid to', balSide: 'Cr' },
+  receipt: { route: 'entry/receipt-voucher', api: 'api/receipt-vouchers.php', word: 'Receipt', source: 'Received In', party: 'payer',
+    now: 'Receiving Now', after: 'Balance After Receipt', total: 'Total Receipt', charges: 'Less: Bank Charges', save: 'Save Receipt',
+    update: 'Update Receipt', book: 'Customer', bookLookup: 'customer', invoices: 'customer invoices', verb: 'Receipt against',
+    advance: 'Advance received from', balSide: 'Dr' },
+};
+// The usual payee / payer for each type (it can still be changed).
+const VCH_PARTY_FOR_TYPE = {
+  'Supplier Payment': 'Supplier', 'Expense Payment': 'Other Party', Salary: 'Employee', Advance: 'Employee', 'Tax Payment': 'Government Authority',
+  'Loan Repayment': 'Bank / Financial Institution', 'Other Payment': 'Other Party',
+  'Customer Receipt': 'Customer', 'Advance Received': 'Customer', 'Other Income': 'Other Party', 'Loan Received': 'Bank / Financial Institution',
+  'Refund Received': 'Supplier Refund', 'Other Receipt': 'Other Party',
+};
+const VCH_REF_TYPES = [{ id: 'against', code: '', name: 'Agst Ref' }, { id: 'advance', code: '', name: 'Advance' }, { id: 'on_account', code: '', name: 'On Account' }];
+const VCH_INSTRUMENT = {
+  Cheque: ['Cheque Number', 'Cheque Date', 'e.g. CHQ-1001'], 'Bank Transfer': ['Transfer Ref No', 'Transfer Date', 'e.g. TRF-55821'],
+  Card: ['Card Ref No', 'Card Date', 'Approval / slip number'], 'Online Payment': ['Transaction ID', 'Transaction Date', 'e.g. TXN-90812'],
+};
+// Project: a few usual ones, then those typed on saved vouchers (any other can still be typed).
+const VCH_PROJECTS = ['Project Alpha', 'Project Beta', 'Warehouse Expansion', 'Office Renovation', 'Head Office', 'General'];
+const vch = { kind: 'payment', setup: null, editId: null, party: null, docs: [], pending: { proof: [], cheque: [], other: [] }, removed: [],
+  slot: '', autoNarration: true, saving: false, seq: 0, saved: [] };
+const vchCfg = () => VCH_KINDS[vch.kind];
+const vchEl = suffix => byId(`vch-${suffix}`);
+const vchRound = value => Math.round((Number(value) || 0) * 1000) / 1000;
+const vchMoney = value => stkMoney(Math.abs(vchRound(value)) < 0.0005 ? 0 : vchRound(value));
+// A typed amount: 0 when blank, NaN when it is not a number with up to 3 decimals.
+const vchParse = text => {
+  const t = String(text ?? '').replace(/[,\s]/g, '');
+  if (t === '') return 0;
+  return /^\d+(\.\d{0,3})?$|^\.\d{1,3}$/.test(t) ? vchRound(parseFloat(t)) : NaN;
+};
+// The voucher's dates read DD-MM-YYYY (01-12-2026), like its date fields.
+const vchDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+const vchPartyType = () => vchEl('ptype-id').value;
+const vchMode = () => vchEl('mode').value;
+const vchIsBook = () => vchPartyType() === vchCfg().book;
+const vchSource = () => (vch.setup?.sources || []).find(row => row.id === vchEl('source').value) || null;
+// The header's dropdowns (<select>): Payment Mode, Paid From, Payment Status, Project.
+function vchOptions(select, placeholder, rows, value = select.value) {
+  const blank = el('option', '', placeholder);
+  blank.value = '';
+  select.replaceChildren(blank, ...rows.map(([id, text]) => { const option = el('option', '', text); option.value = id; return option; }));
+  select.value = rows.some(([id]) => id === value) ? value : '';
+}
+function vchFillModes() { vchOptions(vchEl('mode'), 'Select mode', (vch.setup?.modes || []).map(name => [name, name])); }
+function vchFillSources(value) {
+  const mode = vchMode();
+  const rows = (vch.setup?.sources || []).filter(row => !mode || (row.kind === 'cash') === (mode === 'Cash'));
+  const none = mode && !rows.length ? (mode === 'Cash' ? 'No cash account (Masters › Account Name)' : 'No bank account (Masters › Bank)') : 'Select account';
+  vchOptions(vchEl('source'), none, rows.map(row => [row.id, `${row.name}${row.detail ? ` · ${row.detail}` : ''}`]), value);
+}
+function vchFillProjects(value) {
+  const seen = new Set();
+  const names = [...VCH_PROJECTS, ...(vch.setup?.projects || [])].filter(name => !seen.has(name.toUpperCase()) && seen.add(name.toUpperCase()));
+  if (value && !seen.has(value.toUpperCase())) names.push(value);
+  vchOptions(vchEl('project'), 'Select project', names.map(name => [name, name]), value);
+}
+const vchTextRows = list => list.map(name => ({ id: name, code: '', name }));
+const vchBalText = (value, positive) => `${vchMoney(Math.abs(value))} ${pbNum(value) >= 0 ? positive : (positive === 'Dr' ? 'Cr' : 'Dr')}`;
+
+// The voucher's dates: "21-12-2026" behind a calendar icon (the voucher's own look, not the forms' DD/MM/YYYY box).
+// .value reads and takes YYYY-MM-DD like a date input; typing is shaped to DD-MM-YYYY; the icon (or F4 / Alt+↓) opens
+// the browser's calendar. The page's other code sees an ordinary input.
+function vchDateField(input) {
+  const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const toIso = text => {
+    const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(String(text ?? '').trim());
+    if (!m) return '';
+    const date = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+    return date.getMonth() === Number(m[2]) - 1 && date.getDate() === Number(m[1]) ? `${m[3]}-${m[2]}-${m[1]}` : '';
+  };
+  Object.defineProperty(input, 'value', {
+    configurable: true,
+    get() { return toIso(native.get.call(this)); },
+    set(value) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ''));
+      native.set.call(this, m ? `${m[3]}-${m[2]}-${m[1]}` : String(value ?? ''));
+    },
+  });
+  const wrap = input.closest('.vch-date');
+  const picker = wrap.querySelector('.vch-date-picker');
+  const open = () => { picker.value = input.value; try { picker.showPicker(); } catch { /* typing still works */ } };
+  wrap.querySelector('.vch-date-btn').addEventListener('mousedown', event => event.preventDefault());
+  wrap.querySelector('.vch-date-btn').addEventListener('click', open);
+  const take = event => {
+    event.stopPropagation();
+    if (!picker.value) return;
+    input.value = picker.value;
+    input.focus();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  picker.addEventListener('input', take);
+  picker.addEventListener('change', take);
+  input.addEventListener('keydown', event => {
+    if (event.key === 'F4' || (event.altKey && event.key === 'ArrowDown')) { event.preventDefault(); event.stopPropagation(); open(); }
+  });
+  // Typing: digits become DD-MM-YYYY; leaving fills in a missing year and pads the day and month.
+  input.addEventListener('input', event => {
+    if (!event.inputType || event.inputType.startsWith('delete')) return;
+    const digits = native.get.call(input).replace(/\D/g, '').slice(0, 8);
+    const shaped = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('-');
+    native.set.call(input, shaped + (digits.length === 2 || digits.length === 4 ? '-' : ''));
+  });
+  input.addEventListener('blur', () => {
+    const parts = native.get.call(input).split(/[-/.\s]+/).filter(Boolean);
+    if (parts.length < 2) return;
+    const [day, month, year = String(new Date().getFullYear())] = parts;
+    const text = `${day.padStart(2, '0')}-${month.padStart(2, '0')}-${year.length === 2 ? `20${year}` : year}`;
+    if (text !== native.get.call(input)) { native.set.call(input, text); input.dispatchEvent(new Event('change', { bubbles: true })); }
+    wrap.classList.toggle('is-error', native.get.call(input) !== '' && !input.value);
+  });
+}
+
+// Amount in Words: "One Thousand Two Omani Rials and Five Hundred Baisa Only".
+const VCH_UNITS = { OMR: ['Omani Rial', 'Omani Rials', 'Baisa', 1000], KWD: ['Kuwaiti Dinar', 'Kuwaiti Dinars', 'Fils', 1000],
+  BHD: ['Bahraini Dinar', 'Bahraini Dinars', 'Fils', 1000], JOD: ['Jordanian Dinar', 'Jordanian Dinars', 'Fils', 1000],
+  AED: ['UAE Dirham', 'UAE Dirhams', 'Fils', 100], SAR: ['Saudi Riyal', 'Saudi Riyals', 'Halala', 100], QAR: ['Qatari Riyal', 'Qatari Riyals', 'Dirham', 100],
+  USD: ['US Dollar', 'US Dollars', 'Cents', 100], EUR: ['Euro', 'Euros', 'Cents', 100], GBP: ['Pound Sterling', 'Pounds Sterling', 'Pence', 100],
+  INR: ['Indian Rupee', 'Indian Rupees', 'Paise', 100], PKR: ['Pakistani Rupee', 'Pakistani Rupees', 'Paisa', 100] };
+function vchNumberWords(n) {
+  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen',
+    'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const below1000 = x => [x >= 100 ? `${ones[Math.floor(x / 100)]} Hundred` : '',
+    x % 100 < 20 ? ones[x % 100] : `${tens[Math.floor((x % 100) / 10)]}${x % 10 ? ` ${ones[x % 10]}` : ''}`].filter(Boolean).join(' ');
+  if (n === 0) return 'Zero';
+  const parts = [];
+  for (const [size, name] of [[1e9, 'Billion'], [1e6, 'Million'], [1e3, 'Thousand'], [1, '']]) {
+    const chunk = Math.floor(n / size) % 1000;
+    if (chunk) parts.push(`${below1000(chunk)}${name ? ` ${name}` : ''}`);
+  }
+  return parts.join(' ');
+}
+function vchWords(amount, currency) {
+  const [one, many, minor, parts] = VCH_UNITS[currency] || [currency, currency, '', 100];
+  const whole = Math.floor(vchRound(amount) + 1e-9);
+  const fraction = Math.round((vchRound(amount) - whole) * parts);
+  let text = `${vchNumberWords(whole)} ${whole === 1 ? one : many}`;
+  if (fraction > 0 && minor) text += ` and ${vchNumberWords(fraction)} ${minor}`;
+  return `${text} Only`;
+}
+
+// The voucher's PDF (the documents' design, fillPurchaseSheet with spec.key 'pv' / 'rv'): its lines as the table's rows,
+// the amount in words, and the signature lines.
+function vchSheetDoc(spec, doc) {
+  const kind = spec.key === 'pv' ? 'payment' : 'receipt';
+  const cfg = VCH_KINDS[kind];
+  const book = doc.partyType === cfg.book;
+  const REF = { against: 'Agst Ref', opening: 'Agst Ref', advance: 'Advance', on_account: 'On Account', account: 'Ledger' };
+  const items = (doc.lines || []).map(line => {
+    const note = String(line.description || '').trim();
+    const base = line.kind === 'account' ? line.accountName : line.kind === 'advance' ? 'Advance' : line.kind === 'on_account' ? 'On Account' : line.number;
+    return {
+      itemName: [base, note].filter(Boolean).join(' — '), refType: REF[line.kind] || '',
+      dateText: ['against', 'opening'].includes(line.kind) ? vchDate(line.date) || '—' : '',
+      refAmountText: ['against', 'opening'].includes(line.kind) && pbNum(line.refAmount) > 0 ? pbAmount(line.refAmount) : '',
+      amount: line.amount,
+    };
+  });
+  const amount = (doc.lines || []).reduce((sum, line) => sum + pbNum(line.amount), 0);
+  return {
+    ...doc, items, vchKind: kind, vchBook: book, vchAmount: amount, vchWords: vchWords(Math.max(0, pbNum(doc.total)), doc.currency),
+    supplierId: book && kind === 'payment' ? doc.partyId : null, customerId: book && kind === 'receipt' ? doc.partyId : null,
+    remarks: '', includeSignatory: true,
+    signatories: [{ name: '', title: 'Prepared By' }, { name: '', title: 'Approved By' },
+      { name: '', title: kind === 'payment' ? "Receiver's Signature" : 'Received By' }],
+  };
+}
+function vchSheetLayout(doc, { supplierLines, customer }) {
+  const payment = doc.vchKind === 'payment';
+  const cfg = VCH_KINDS[doc.vchKind];
+  const partyWord = payment ? 'Payee' : 'Payer';
+  let lines = [[`${partyWord} Type`, doc.partyType], ['Contact', doc.contact], doc.address];
+  if (doc.vchBook && payment) lines = [[`${partyWord} Type`, doc.partyType], ...supplierLines];
+  if (doc.vchBook && !payment && customer) {
+    lines = [[`${partyWord} Type`, doc.partyType], customer.address, ['Country', customer.country], ['VATIN', customer.taxRegNo],
+      ['E-mail', customer.email], ['Contact Number', customer.phone || customer.telephone]];
+  }
+  const [noLabel, dateLabel] = VCH_INSTRUMENT[doc.mode] || [];
+  return {
+    buyerLabel: payment ? 'Paid By' : 'Received By',
+    party: { label: payment ? 'Paid To' : 'Received From', name: doc.name, lines },
+    cols: 4,
+    meta: [['Voucher No', doc.code], ['Voucher Date', vchDate(doc.voucherDate)], [`${cfg.word} Date`, vchDate(doc.date)],
+      ['Financial Year', doc.financialYear], [`${cfg.word} Type`, doc.type], [`${cfg.word} Mode`, doc.mode], [cfg.source, doc.sourceName],
+      ...(noLabel && doc.mode !== 'Cash' ? [[noLabel, doc.instrumentNo], [dateLabel, vchDate(doc.instrumentDate)]] : []),
+      ['Status', doc.status], ['Currency', doc.currency], ['Project', doc.project]],
+  };
+}
+
+// The voucher's popups (the app's "Select …" popup, rows from the voucher's setup).
+Object.assign(LOOKUPS, {
+  vchType: { title: 'Select Type', letter: 'T', list: 'Voucher Types', plural: 'types', columns: [['name', 'Type']], display: row => row.name,
+    subtitle: 'Choose what this voucher is for.', search: 'Search type...',
+    rows: async () => { await vch.loading?.catch(() => {}); return vchTextRows(vch.setup?.types || []); },
+    cardMeta: row => (VCH_PARTY_FOR_TYPE[row.name] ? `Usually to: ${VCH_PARTY_FOR_TYPE[row.name]}` : '') },
+  vchCurrency: { title: 'Select Currency', letter: '$', list: 'Currency List', plural: 'currencies', columns: [['code', 'Code'], ['name', 'Currency Name']],
+    display: row => row.code, cardName: row => row.code, cardMeta: row => row.name, search: 'Search currency by code or name...',
+    rows: () => PO_CURRENCIES.filter(row => !vch.setup || vch.setup.currencies.includes(row.code)) },
+  vchPartyType: { get title() { return vch.kind === 'payment' ? 'Select Payee Type' : 'Select Payer Type'; }, letter: 'P',
+    get list() { return vch.kind === 'payment' ? 'Payee Types' : 'Payer Types'; }, plural: 'types', columns: [['name', 'Type']], display: row => row.name,
+    search: 'Search type...', rows: () => vchTextRows(vch.setup?.partyTypes || []),
+    cardMeta: row => (row.name === vchCfg().book ? 'Against their open invoices' : row.name === 'Employee' ? 'From the employee list' : 'Against ledger accounts') },
+  vchParty: { get title() { return `Select ${vchPartyType() || 'Party'}`; }, letter: 'N', get list() { return `${vchPartyType() || 'Party'} List`; },
+    plural: 'names', columns: [['code', 'Code'], ['name', 'Name'], ['country', 'Country']], display: row => row.name,
+    get subtitle() { return vchIsBook() ? `Choose the ${vchPartyType().toLowerCase()}: their open invoices are listed to allocate.` : 'Choose the employee.'; },
+    search: 'Search by name or code...', cardMeta: row => [row.code, row.country || row.contact].filter(Boolean).join(' • '),
+    rows: async () => (vchIsBook() ? loadLookup(vchCfg().bookLookup) : (vch.setup?.employees || [])) },
+  // Invoice Number: a searchable dropdown (type the number, or ↓ to list them) of the party's open invoices.
+  vchInvoice: { plural: 'open invoices', display: row => row.number,
+    meta: row => [row.dateText, `Left ${vchMoney(row.balance)}`].filter(Boolean).join(' · '),
+    rows: field => {
+      const mine = (field || suggest.field || document.activeElement)?.closest?.('tr');
+      const used = new Set([...vchEl('refs').querySelectorAll('tr')].filter(tr => tr !== mine).map(tr => vchRowRef(tr)).filter(Boolean));
+      return (vch.party?.invoices || []).filter(row => !used.has(row.ref)).map(row => ({ ...row, id: row.ref, dateText: vchDate(row.date) }));
+    } },
+  vchNamed: { plural: 'names', display: row => row.name, meta: row => row.contact || '',
+    rows: () => (vch.setup?.named || []).filter(row => row.type === vchPartyType()) },
+  vchRefType: { title: 'Select Type of Ref', letter: 'R', list: 'Types of Ref', plural: 'types', columns: [['name', 'Type']], display: row => row.name,
+    rows: () => VCH_REF_TYPES, cardMeta: row => ({ against: 'Against an open invoice', advance: 'Paid ahead, to set against later invoices',
+      on_account: 'On the account, not against a particular invoice' }[row.id]) },
+});
+
+// A lookup field as the forms build it: the shown text and the hidden id beside it, in .fp-lookup-wrap.
+function vchLookup(kind, placeholder, className = '') {
+  const wrap = el('span', `fp-lookup-wrap vch-lk ${className}`.trim());
+  const input = el('input', 'vch-in');
+  Object.assign(input, { type: 'text', spellcheck: false, placeholder });
+  input.dataset.lookup = kind;
+  input.inputMode = 'none';
+  input.setAttribute('aria-haspopup', 'dialog');
+  const hidden = el('input');
+  hidden.type = 'hidden';
+  wrap.append(input, hidden);
+  return { wrap, input, hidden };
+}
+function vchSet(name, row) { fillLookup(vchEl(name), row); }
+function vchSetText(name, text) { vchSet(name, text ? { id: text, code: text, name: text } : null); }
+function vchAmountInput(className = 'vch-in vch-in-amt') {
+  const input = el('input', className);
+  Object.assign(input, { type: 'text', inputMode: 'decimal', placeholder: '0.000' });
+  return input;
+}
+function vchRemoveButton(label) {
+  const button = el('button', 'vch-x', '×');
+  button.type = 'button';
+  button.tabIndex = -1;
+  button.dataset.vchRemove = '';
+  button.setAttribute('aria-label', label);
+  return button;
+}
+
+/* ---------- Lines against invoices (supplier / customer) ---------- */
+const vchRowKind = tr => tr.querySelector('[data-lookup="vchRefType"]').parentElement.querySelector('input[type="hidden"]').value || 'against';
+// The row's invoice: the one picked, or the one whose number is typed in full (its date and amount fill in at once).
+function vchRowRef(tr) {
+  if (vchRowKind(tr) !== 'against') return '';
+  const input = tr.querySelector('[data-suggest="vchInvoice"]');
+  if (!input) return '';
+  const picked = lookupIdInput(input).value;
+  if (picked) return picked;
+  const typed = input.value.trim().toUpperCase();
+  return typed ? (vch.party?.invoices || []).find(row => row.number.toUpperCase() === typed)?.ref || '' : '';
+}
+const vchRowAlloc = tr => tr.querySelector('[data-vch-alloc]');
+const vchInvoiceOf = ref => (vch.party?.invoices || []).find(row => row.ref === ref) || null;
+
+function vchRefRow(line = {}) {
+  const tr = el('tr', 'vch-row');
+  const type = vchLookup('vchRefType', 'Agst Ref', 'vch-lk-reftype');
+  type.input.dataset.enterSkip = '';          // Enter goes amount to amount; arrows, Tab and a click still reach it
+  fillLookup(type.input, VCH_REF_TYPES.find(row => row.id === (line.kind || 'against')));
+  const typeTd = el('td');
+  typeTd.append(type.wrap);
+  const refTd = el('td', 'vch-c-inv');
+  const alloc = vchAmountInput();
+  alloc.dataset.vchAlloc = '';
+  if (line.amount) alloc.value = vchMoney(line.amount);
+  const allocTd = el('td', 'num');
+  allocTd.append(alloc);
+  tr.append(typeTd, refTd, el('td', 'vch-c-date'), el('td', 'num'), allocTd, el('td', 'num vch-left'), el('td', 'vch-c-x'));
+  tr.lastChild.append(vchRemoveButton('Remove this line'));
+  vchRefRowShape(tr, line);
+  return tr;
+}
+// The invoice cell follows the type: an invoice to pick (Agst Ref) or a note (Advance, On Account).
+function vchRefRowShape(tr, line = {}) {
+  const kind = vchRowKind(tr);
+  const cell = tr.children[1];
+  if (kind === 'against') {
+    const wrap = el('span', 'fp-input-wrap fp-suggest-wrap vch-sg vch-lk-inv');
+    const input = el('input', 'vch-in');
+    Object.assign(input, { type: 'text', spellcheck: false, autocomplete: 'off', placeholder: 'Search invoice' });
+    input.dataset.suggest = 'vchInvoice';
+    input.dataset.enterSkipFilled = '';
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+    const hidden = el('input');
+    hidden.type = 'hidden';
+    const list = el('ul', 'fp-suggest');
+    list.setAttribute('role', 'listbox');
+    list.hidden = true;
+    wrap.append(input, hidden, list);
+    if (line.ref) fillLookup(input, { id: line.ref, number: vchInvoiceOf(line.ref)?.number || line.number || line.ref });
+    cell.replaceChildren(wrap);
+  } else {
+    const note = el('input', 'vch-in vch-in-note');
+    Object.assign(note, { type: 'text', maxLength: 255, placeholder: kind === 'advance' ? 'Advance note (optional)' : 'On account note (optional)' });
+    note.dataset.vchNote = '';
+    note.value = line.description || '';
+    cell.replaceChildren(note);
+  }
+}
+const vchRowFilled = tr => Boolean(vchRowRef(tr)) || vchParse(vchRowAlloc(tr).value) > 0 || vchRowKind(tr) !== 'against'
+  || Boolean(tr.querySelector('[data-vch-note]')?.value.trim());
+
+/* ---------- Lines on ledger accounts (anyone else) ---------- */
+function vchAccRow(line = {}) {
+  const tr = el('tr', 'vch-row');
+  const account = vchLookup('account', 'Select account', 'vch-lk-acc');
+  account.input.dataset.enterSkipFilled = '';
+  if (line.accountId) fillLookup(account.input, { id: line.accountId, name: line.accountName || '' });
+  const accTd = el('td');
+  accTd.append(account.wrap);
+  const note = el('input', 'vch-in vch-in-note');
+  Object.assign(note, { type: 'text', maxLength: 255, placeholder: 'e.g. Rent for December 2026' });
+  note.dataset.vchNote = '';
+  note.value = line.description || '';
+  const noteTd = el('td');
+  noteTd.append(note);
+  const amount = vchAmountInput();
+  amount.dataset.vchAlloc = '';
+  if (line.amount) amount.value = vchMoney(line.amount);
+  const amountTd = el('td', 'num');
+  amountTd.append(amount);
+  tr.append(accTd, noteTd, amountTd, el('td', 'vch-c-x'));
+  tr.lastChild.append(vchRemoveButton('Remove this line'));
+  return tr;
+}
+const vchAccId = tr => tr.querySelector('[data-lookup="account"]').parentElement.querySelector('input[type="hidden"]').value;
+const vchAccFilled = tr => Boolean(vchAccId(tr)) || vchParse(vchRowAlloc(tr).value) > 0 || Boolean(tr.querySelector('[data-vch-note]').value.trim());
+const vchLineRows = () => (vchPartyType() ? [...vchEl(vchIsBook() ? 'refs' : 'accs').querySelectorAll('tr')] : []);
+
+// Always one empty line at the end to fill next (once the payee / payer type is chosen; for a supplier / customer, once picked).
+function vchKeepBlankRow() {
+  if (!vchPartyType() || (vchIsBook() && !vch.party)) return;
+  const body = vchEl(vchIsBook() ? 'refs' : 'accs');
+  const filled = vchIsBook() ? vchRowFilled : vchAccFilled;
+  const rows = [...body.children];
+  const blanks = rows.filter(tr => !filled(tr));
+  // more than one blank: keep only the last
+  for (const tr of blanks.slice(0, -1)) if (tr !== document.activeElement?.closest('tr')) tr.remove();
+  const last = body.lastElementChild;
+  if (!last || filled(last)) body.append(vchIsBook() ? vchRefRow() : vchAccRow());
+}
+
+/* ---------- Totals ---------- */
+function vchRecalc() {
+  const book = vchIsBook();
+  let amount = 0;
+  let against = 0;
+  let bad = false;
+  for (const tr of vchLineRows()) {
+    const input = vchRowAlloc(tr);
+    const value = vchParse(input.value);
+    let over = Number.isNaN(value);
+    if (!over) amount += value;
+    if (book) {
+      const ref = vchRowRef(tr);
+      const invoice = ref ? vchInvoiceOf(ref) : null;
+      const kind = vchRowKind(tr);
+      tr.children[2].textContent = invoice ? (invoice.date ? vchDate(invoice.date) : '—') : kind === 'against' ? '' : '—';
+      tr.children[3].textContent = invoice ? vchMoney(invoice.amount) : kind === 'against' ? '' : '—';
+      if (invoice && !over) {
+        against += value;
+        const left = pbNum(invoice.balance) - value;
+        over = left < -0.0005;
+        tr.children[5].textContent = vchMoney(left);
+      } else {
+        tr.children[5].textContent = kind === 'against' ? '' : '—';
+      }
+    }
+    input.classList.toggle('is-error', over);
+    tr.classList.toggle('is-over', over);
+    bad ||= over;
+  }
+  amount = vchRound(amount);
+  const partyAmount = vchEl('party-amount');
+  if (!vch.amountTyping) partyAmount.value = amount > 0 ? vchMoney(amount) : '';   // not while it is being typed (it shares itself out)
+  const charges = vchParse(vchEl('charges').value);
+  vchEl('charges').classList.toggle('is-error', Number.isNaN(charges) || (vch.kind === 'receipt' && charges > amount));
+  const fee = Number.isNaN(charges) ? 0 : charges;
+  const total = vch.kind === 'payment' ? amount + fee : amount - fee;
+  const outstanding = pbNum(vch.party?.outstanding);
+  vchEl('sum-out').textContent = `${vchMoney(outstanding)} ${vchCurrency()}`;
+  vchEl('sum-open').textContent = String(vch.party?.invoices.length || 0);
+  vchEl('sum-now').textContent = `${vchMoney(amount)} ${vchCurrency()}`;
+  vchEl('sum-after').textContent = `${vchMoney(outstanding - against)} ${vchCurrency()}`;
+  vchEl('sum-total').textContent = vchMoney(total);
+  vchEl('sum-total').classList.toggle('is-error', total < 0);
+  const held = book ? pbNum(vch.party?.advance) : 0;
+  vchEl('sum-adv-row').hidden = held <= 0.0005;
+  vchEl('sum-adv-label').textContent = vch.kind === 'payment' ? 'Advance Already Paid' : 'Advance Already Received';
+  vchEl('sum-adv').textContent = `${vchMoney(held)} ${vchCurrency()}`;
+  vchEl('words').textContent = vchWords(Math.max(0, total), vchCurrency());
+  vchEl('words-row').hidden = total <= 0.0005;
+  vchAutoNarration();
+  return { amount, total, bad };
+}
+const vchCurrency = () => vchEl('currency-id').value || BASE_CURRENCY;
+
+// The narration writes itself from the lines until something is typed into it.
+function vchAutoNarration() {
+  if (!vch.autoNarration) return;
+  const cfg = vchCfg();
+  const name = vchPartyName();
+  let text = '';
+  if (vchIsBook()) {
+    const numbers = vchLineRows().filter(tr => vchParse(vchRowAlloc(tr).value) > 0).map(tr => vchInvoiceOf(vchRowRef(tr))?.number).filter(Boolean);
+    const advance = vchLineRows().some(tr => vchRowKind(tr) !== 'against' && vchParse(vchRowAlloc(tr).value) > 0);
+    const list = numbers.length > 1 ? `${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}` : numbers[0] || '';
+    if (list) text = `${cfg.verb} ${cfg.invoices} ${list}${advance ? ' and an advance' : ''}`;
+    else if (advance && name) text = `${cfg.advance} ${name}`;
+    else text = `${cfg.verb} ${cfg.invoices}`;          // Payment against supplier invoices (Receipt against customer invoices)
+  } else if (name) {
+    const notes = vchLineRows().map(tr => tr.querySelector('[data-vch-note]').value.trim() || tr.querySelector('[data-lookup="account"]').value).filter(Boolean);
+    text = `${vchEl('type').value || cfg.word} ${vch.kind === 'payment' ? 'to' : 'from'} ${name}${notes.length ? `: ${notes.join(', ')}` : ''}`;
+  }
+  vchEl('narration').value = text;
+}
+const vchPartyName = () => (vchEl('party-name-wrap').hidden ? vchEl('party').value : vchEl('party-name').value.trim().toUpperCase());
+
+// The amount typed beside a supplier / customer: shared over the open invoices, oldest first; the rest goes as an advance.
+function vchDistribute() {
+  if (!vchIsBook()) return;
+  const value = vchParse(vchEl('party-amount').value);
+  if (Number.isNaN(value)) { vchEl('party-amount').classList.add('is-error'); return; }
+  vchEl('party-amount').classList.remove('is-error');
+  const body = vchEl('refs');
+  body.replaceChildren();
+  let left = value;
+  for (const invoice of vch.party?.invoices || []) {
+    const take = Math.max(0, Math.min(left, pbNum(invoice.balance)));
+    body.append(vchRefRow({ kind: 'against', ref: invoice.ref, amount: take }));
+    left = vchRound(left - take);
+  }
+  if (left > 0.0005) body.append(vchRefRow({ kind: 'advance', amount: left }));
+  vchKeepBlankRow();
+  vchRecalc();
+}
+
+/* ---------- Header logic ---------- */
+function vchShowSourceBalance() {
+  const source = vchSource();
+  const box = vchEl('source-bal');
+  box.hidden = !source;
+  if (source) box.querySelector('strong').textContent = vchBalText(source.balance, 'Dr');
+}
+// Mode → instrument fields, bank charges, statuses, Cheque Copy.
+function vchApplyMode() {
+  const mode = vchMode();
+  const cash = mode === 'Cash' || !mode;              // no mode yet: no cheque fields, no bank charges
+  const [noLabel, dateLabel, hint] = VCH_INSTRUMENT[mode] || VCH_INSTRUMENT.Cheque;
+  vchEl('inst-no-label').textContent = noLabel;
+  vchEl('inst-date-label').textContent = dateLabel;
+  vchEl('inst-no').placeholder = hint;
+  for (const node of vchEl('form').querySelectorAll('[data-vch-instrument]')) node.hidden = cash;
+  vchEl('charges-row').hidden = cash;
+  if (cash) vchEl('charges').value = '';
+  vchEl('form').querySelector('[data-slot="cheque"]').hidden = mode !== 'Cheque' && !vchSlotHasFiles('cheque');
+  // Payment Status: a dropdown of the mode's statuses, the first (Paid / Issued / Cleared …) chosen to start.
+  const statuses = mode ? vch.setup?.statuses?.[mode] || [] : [];
+  const status = vchEl('status');
+  const keep = statuses.includes(status.value) ? status.value : statuses[0] || '';
+  vchOptions(status, mode ? 'Select status' : 'Choose the mode first', statuses.map(name => [name, name]), keep);
+  status.disabled = !mode;
+  if (statuses.length <= 1) status.dataset.enterSkip = ''; else delete status.dataset.enterSkip;
+  vchRecalc();
+}
+// The account and the mode go together: cash with a cash account, anything else with a bank.
+function vchSourcePicked() {
+  const source = vchSource();
+  if (source && source.currency && !vch.editId) vchSet('currency', PO_CURRENCIES.find(row => row.code === source.currency) || null);
+  vchShowSourceBalance();
+  vchApplyMode();
+}
+// The mode lists its accounts in Paid From: Cash the cash accounts, any other mode the banks (only one: it is chosen).
+function vchModePicked() {
+  const mode = vchMode();
+  const kept = vchSource();
+  const cash = mode === 'Cash';
+  vchFillSources(kept && (kept.kind === 'cash') === cash ? kept.id : '');
+  const fits = (vch.setup?.sources || []).filter(row => (row.kind === 'cash') === cash);
+  if (mode && !vchSource() && fits.length === 1) vchEl('source').value = fits[0].id;
+  if (mode && !fits.length) showToast(cash ? 'No cash account' : 'No bank account', cash ? 'Add one in Masters › Account Name under Cash in Hand.' : `Add the bank account in Masters › Bank first (${mode} needs a bank).`, true);
+  vchShowSourceBalance();
+  vchApplyMode();
+}
+
+// The payee / payer type decides how the party is picked and what the lines are.
+function vchApplyPartyType({ keepParty = false } = {}) {
+  const cfg = vchCfg();
+  const type = vchPartyType();
+  const book = vchIsBook();
+  const listed = book || type === 'Employee' || !type;
+  vchEl('party-wrap').hidden = !listed;
+  vchEl('party-name-wrap').hidden = listed;
+  vchEl('party').disabled = !type;                    // the type first: it decides whose names are listed
+  vchEl('party').placeholder = type ? `Select ${type.toLowerCase()}` : `Choose the ${cfg.party} type first`;
+  vchEl('ptype').placeholder = `${cfg.party[0].toUpperCase()}${cfg.party.slice(1)} Type`;
+  vchEl('party-name').placeholder = `Select or type the ${cfg.party} name`;
+  vchEl('refs-box').hidden = !book;
+  vchEl('accs-box').hidden = book || !type;
+  vchEl('party-amount').readOnly = !book;
+  vchEl('party-amount').tabIndex = book ? 0 : -1;
+  vchEl('party-amount').title = book ? `Amount to ${vch.kind === 'payment' ? 'pay' : 'receive'}: it is shared over the open invoices, oldest first` : 'The lines below add up to this';
+  for (const node of vchEl('form').querySelectorAll('[data-sum="book"]')) node.hidden = !book;
+  if (!keepParty) {
+    vch.party = null;
+    vchSet('party', null);
+    fillLookup(vchEl('party-name'), null);
+    vchEl('contact').value = '';
+    vchEl('address').value = '';
+    vchEl('refs').replaceChildren();
+    vchEl('accs').replaceChildren();
+  }
+  vchShowMeta();
+  vchKeepBlankRow();
+  vchRecalc();
+}
+function vchShowMeta() {
+  const meta = vchEl('meta');
+  const show = (key, text) => {
+    const node = meta.querySelector(`[data-meta="${key}"]`);
+    node.hidden = !text;
+    if (text && node.querySelector('strong')) node.querySelector('strong').textContent = text;
+  };
+  const book = vchIsBook();
+  const typed = vchEl('party-wrap').hidden && Boolean(vchPartyType());
+  const party = vch.party;
+  const employee = vchPartyType() === 'Employee' ? (vch.setup?.employees || []).find(row => String(row.id) === vchEl('party-id').value) : null;
+  show('bal', book && party ? vchBalText(party.balance, vchCfg().balSide) : '');
+  show('ledger', book && party ? party.ledger : '');
+  show('contact', (book ? party?.contact : employee?.contact) || '');
+  show('address', (book ? party?.address : employee?.address) || '');
+  meta.querySelector('[data-meta="contact-in"]').hidden = !typed;
+  meta.querySelector('[data-meta="address-in"]').hidden = !typed;
+  const cfg = vchCfg();
+  const hint = vchEl('refs-hint');
+  if (!book) hint.textContent = '';
+  else if (!party) hint.textContent = `Select the ${cfg.book.toLowerCase()} to list their open invoices.`;
+  else if (!party.invoices.length) hint.textContent = `No open invoices for ${party.name}: the amount goes as an advance or on account.`;
+  else hint.textContent = '';
+  hint.hidden = !hint.textContent;          // nothing to say: no empty line under the invoices
+  vchEl('accs-hint').textContent = book || !vchPartyType() ? '' : 'Pick the ledger account for each amount (Masters › Account Name), e.g. RENT, SALARIES, VAT PAYABLE.';
+}
+
+async function vchLoadParty(id, { lines = null } = {}) {
+  const seq = ++vch.seq;
+  vch.party = null;
+  vchEl('refs').replaceChildren();
+  vchShowMeta();
+  if (!id) { vchKeepBlankRow(); vchRecalc(); return; }
+  vchEl('refs-hint').textContent = 'Loading open invoices…';
+  try {
+    const party = await apiRequest(`${vchCfg().api}?party=${encodeURIComponent(id)}${vch.editId ? `&except=${vch.editId}` : ''}`);
+    if (seq !== vch.seq) return;
+    vch.party = party;
+    if (lines) {
+      for (const line of lines) vchEl('refs').append(vchRefRow({ ...line, kind: line.kind === 'opening' ? 'against' : line.kind }));
+    } else {
+      // What is to be paid: every open invoice in full (lower an allocation, or type a smaller amount beside the party).
+      for (const invoice of party.invoices) vchEl('refs').append(vchRefRow({ kind: 'against', ref: invoice.ref, amount: invoice.balance }));
+    }
+  } catch (error) {
+    if (seq !== vch.seq) return;
+    showToast('Open invoices could not be loaded', error.message, true);
+  }
+  vchShowMeta();
+  vchKeepBlankRow();
+  vchRecalc();
+}
+
+/* ---------- Attachments ---------- */
+const vchSlotHasFiles = slot => vch.pending[slot].length > 0 || vch.docs.some(doc => doc.slot === slot && !vch.removed.includes(doc.id));
+function vchRenderFiles() {
+  for (const slot of ['proof', 'cheque', 'other']) {
+    const box = vchEl('form').querySelector(`[data-slot="${slot}"] .vch-files`);
+    const saved = vch.docs.filter(doc => doc.slot === slot && !vch.removed.includes(doc.id)).map(doc => {
+      const chip = el('span', 'vch-file');
+      const link = el('a', '', doc.originalName);
+      link.href = `${vchCfg().api}?file=${doc.id}&inline=1`;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      const x = vchRemoveButton(`Remove ${doc.originalName}`);
+      x.dataset.vchFileSaved = String(doc.id);
+      chip.append(link, x);
+      return chip;
+    });
+    const pending = vch.pending[slot].map((file, i) => {
+      const chip = el('span', 'vch-file is-new');
+      const x = vchRemoveButton(`Remove ${file.name}`);
+      x.dataset.vchFilePending = `${slot}:${i}`;
+      chip.append(el('span', '', file.name), x);
+      return chip;
+    });
+    box.replaceChildren(...saved, ...pending);
+    if (!saved.length && !pending.length) box.append(el('span', 'vch-file-none', 'Click to attach'));
+  }
+}
+
+/* ---------- Reset, open, save ---------- */
+function vchTexts() {
+  const cfg = vchCfg();
+  const page = byId('vch-page');
+  page.dataset.kind = vch.kind;
+  for (const node of page.querySelectorAll('[data-vch-word]')) node.textContent = cfg.word;
+  page.querySelector('[data-vch-source-label]').textContent = cfg.source;
+  vchEl('badge').textContent = cfg.word;
+  vchEl('narration').placeholder = `Explanation or purpose of the ${cfg.word.toLowerCase()}`;
+  vchEl('charges-label').textContent = cfg.charges;
+  vchEl('sum-now-label').textContent = cfg.now;
+  vchEl('sum-after-label').textContent = cfg.after;
+  vchEl('sum-total-label').textContent = cfg.total;
+  vchEl('save-label').textContent = vch.editId ? cfg.update : cfg.save;
+  vchEl('editing').hidden = !vch.editId;
+  vchEl('ptype').title = `${cfg.party[0].toUpperCase()}${cfg.party.slice(1)} type: click to change`;
+  vchEl('saved-title').textContent = `Saved ${cfg.word} Vouchers`;
+}
+function vchShowDate(iso) {
+  vchEl('today').textContent = vchDate(iso);
+  vchEl('weekday').textContent = iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'long' }) : '';
+}
+function vchClearErrors() {
+  for (const node of vchEl('form').querySelectorAll('.is-error')) node.classList.remove('is-error');
+}
+function vchBlank() {
+  vch.party = null;
+  vch.docs = [];
+  vch.pending = { proof: [], cheque: [], other: [] };
+  vch.removed = [];
+  vch.autoNarration = true;
+  vchClearErrors();
+  for (const name of ['type', 'currency', 'ptype', 'party']) vchSet(name, null);
+  for (const name of ['inst-no', 'contact', 'address', 'charges', 'party-amount', 'narration']) vchEl(name).value = '';
+  vchFillModes();
+  vchEl('mode').value = '';
+  vchFillSources('');
+  vchFillProjects('');
+  fillLookup(vchEl('party-name'), null);
+  vchEl('inst-date').value = '';
+  vchEl('refs').replaceChildren();
+  vchEl('accs').replaceChildren();
+}
+async function vchLoadSetup(exceptId = 0) {
+  vch.loading = apiRequest(`${vchCfg().api}?setup=1${exceptId ? `&except=${exceptId}` : ''}`);
+  vch.setup = await vch.loading;
+  return vch.setup;
+}
+
+// A new voucher of this kind: today, the first type, the usual payee, a bank (cheque) or else cash.
+async function vchReset(kind = vch.kind) {
+  vch.kind = kind;
+  vch.editId = null;
+  const seq = ++vch.seq;
+  vchTexts();
+  vchBlank();
+  const today = todayInputValue();
+  vchEl('date').value = today;
+  vchEl('fy').textContent = today.slice(0, 4);
+  vchShowDate(today);
+  vchEl('vdate').textContent = today.split('-').reverse().join('-');   // Voucher Date: the day it is made (auto), 21-12-2026
+  vchEl('code').textContent = 'Loading…';
+  vchSet('currency', PO_CURRENCIES.find(row => row.code === BASE_CURRENCY) || null);   // the company's currency (OMR) to start
+  vchEl('cur-head').textContent = BASE_CURRENCY;
+  vchShowSourceBalance();                    // nothing picked yet: no balance shown
+  vchRenderFiles();
+  // Only the date and the financial year are filled in; everything else is chosen.
+  try {
+    const [setup, next] = await Promise.all([vchLoadSetup(), apiRequest(`${vchCfg().api}?nextCode=1`)]);
+    if (seq !== vch.seq) return;
+    vchEl('code').textContent = next.code;
+    vchFillModes();
+    vchFillSources('');
+    vchFillProjects('');
+    vchSet('currency', PO_CURRENCIES.find(row => row.code === setup.baseCurrency) || null);
+    vchEl('cur-head').textContent = setup.baseCurrency;
+  } catch (error) {
+    if (seq !== vch.seq) return;
+    vchEl('code').textContent = '—';
+    showToast('The voucher could not be prepared', error.message, true);
+  }
+  vchApplyPartyType();
+  vchApplyMode();
+}
+
+// A saved voucher, to view or change.
+async function vchOpen(id) {
+  const seq = ++vch.seq;
+  try {
+    const [voucher] = await Promise.all([apiRequest(`${vchCfg().api}?id=${id}`), vchLoadSetup(id)]);
+    if (seq !== vch.seq) return;
+    vch.editId = voucher.id;
+    vchTexts();
+    vchBlank();
+    vch.autoNarration = false;
+    vchEl('code').textContent = voucher.code;
+    vchShowDate(voucher.voucherDate);
+    vchEl('vdate').textContent = String(voucher.voucherDate || '').split('-').reverse().join('-');
+    vchEl('date').value = voucher.date;
+    vchEl('fy').textContent = voucher.financialYear || voucher.date.slice(0, 4);
+    vchSetText('type', voucher.type);
+    vchSet('currency', PO_CURRENCIES.find(row => row.code === voucher.currency) || { id: voucher.currency, code: voucher.currency, name: voucher.currency });
+    vchEl('cur-head').textContent = voucher.currency;
+    vchFillProjects(voucher.project || '');
+    vchFillModes();
+    vchEl('mode').value = voucher.mode;
+    if (!vch.setup.sources.some(row => row.id === voucher.sourceId)) {
+      vch.setup.sources.push({ id: voucher.sourceId, name: voucher.sourceName, kind: voucher.mode === 'Cash' ? 'cash' : 'bank', balance: 0 });
+    }
+    vchFillSources(voucher.sourceId);
+    vchApplyMode();
+    const status = vchEl('status');
+    if (voucher.status && ![...status.options].some(option => option.value === voucher.status)) {
+      const option = el('option', '', voucher.status);
+      option.value = voucher.status;
+      status.append(option);
+    }
+    status.value = voucher.status;
+    vchEl('inst-no').value = voucher.instrumentNo;
+    vchEl('inst-date').value = voucher.instrumentDate || '';
+    vchSetText('ptype', voucher.partyType);
+    vchApplyPartyType();
+    vchEl('narration').value = voucher.narration;
+    vchEl('charges').value = pbNum(voucher.bankCharges) > 0 ? vchMoney(voucher.bankCharges) : '';
+    vch.docs = voucher.documents;
+    vchRenderFiles();
+    vchShowSourceBalance();
+    vchApplyMode();
+    if (vchIsBook()) {
+      fillLookup(vchEl('party'), { id: voucher.partyId, name: voucher.name });
+      await vchLoadParty(voucher.partyId, { lines: voucher.lines });
+    } else {
+      if (voucher.partyType === 'Employee') fillLookup(vchEl('party'), { id: voucher.partyId, name: voucher.name });
+      else {
+        vchEl('party-name').value = voucher.name;
+        vchEl('contact').value = voucher.contact;
+        vchEl('address').value = voucher.address;
+      }
+      for (const line of voucher.lines) vchEl('accs').append(vchAccRow(line));
+      vchShowMeta();
+      vchKeepBlankRow();
+      vchRecalc();
+    }
+    vchEl('date').focus();
+  } catch (error) {
+    showToast('The voucher could not be opened', error.message, true);
+  }
+}
+
+// The payload, or null after marking what is missing (the server checks it all again).
+function vchPayload() {
+  vchClearErrors();
+  const cfg = vchCfg();
+  const errors = [];
+  const fail = (node, message) => errors.push({ node, message });
+  const { bad } = vchRecalc();
+  if (!vchEl('date').value) fail(vchEl('date'), `${cfg.word} date is required.`);
+  if (!vchEl('type-id').value) fail(vchEl('type'), `Choose the ${cfg.word.toLowerCase()} type.`);
+  if (!vchPartyType()) fail(vchEl('ptype'), `Choose the ${cfg.party} type.`);
+  if (!vchEl('source').value) fail(vchEl('source'), `Choose the bank or cash account it is ${vch.kind === 'payment' ? 'paid from' : 'received in'}.`);
+  const mode = vchMode();
+  if (!mode) fail(vchEl('mode'), `Choose the ${cfg.word.toLowerCase()} mode.`);
+  if (mode === 'Cheque' && !vchEl('inst-no').value.trim()) fail(vchEl('inst-no'), 'Cheque number is required.');
+  if (mode === 'Cheque' && !vchEl('inst-date').value) fail(vchEl('inst-date'), 'Cheque date is required.');
+  const book = vchIsBook();
+  const listed = !vchEl('party-wrap').hidden;
+  if (listed && vchPartyType() && !vchEl('party-id').value) fail(vchEl('party'), `Choose the ${vchPartyType().toLowerCase()}.`);
+  if (!listed && !vchEl('party-name').value.trim()) fail(vchEl('party-name'), `Type the ${cfg.party} name.`);
+  const sent = [];
+  const lines = [];
+  for (const tr of vchLineRows()) {
+    const amountText = vchRowAlloc(tr).value;
+    const amount = vchParse(amountText);
+    if (book) {
+      const kind = vchRowKind(tr);
+      const ref = vchRowRef(tr);
+      if (kind === 'against' && !(amount > 0) && !Number.isNaN(amount)) continue;   // the blank line, or an invoice not paid now
+      if (kind === 'against' && !ref) { fail(tr.querySelector('[data-suggest="vchInvoice"]'), 'Choose the invoice for this amount.'); continue; }
+      if (!(amount > 0)) { fail(vchRowAlloc(tr), 'Enter the amount for this line.'); continue; }
+      lines.push({ kind, ref, description: tr.querySelector('[data-vch-note]')?.value.trim() || '', amount: String(amount) });
+    } else {
+      const accountId = vchAccId(tr);
+      if (!accountId && !(amount > 0) && !tr.querySelector('[data-vch-note]').value.trim()) continue;
+      if (!accountId) { fail(tr.querySelector('[data-lookup="account"]'), 'Choose the ledger account.'); continue; }
+      if (!(amount > 0)) { fail(vchRowAlloc(tr), 'Enter the amount for this line.'); continue; }
+      lines.push({ kind: 'account', accountId, description: tr.querySelector('[data-vch-note]').value.trim(), amount: String(amount) });
+    }
+    sent.push(tr);
+  }
+  if (bad) {
+    const over = vchEl('form').querySelector('[data-vch-alloc].is-error');
+    if (over) fail(over, book ? 'More than what is left on the invoice.' : 'Amounts must be numbers with up to 3 decimals.');
+  }
+  if (!lines.length && !errors.length) fail(book ? vchEl('party-amount') : (vchLineRows()[0]?.querySelector('[data-lookup="account"]') || vchEl('party')), `Enter the amount ${vch.kind === 'payment' ? 'paid' : 'received'}.`);
+  const charges = vchParse(vchEl('charges').value);
+  if (Number.isNaN(charges)) fail(vchEl('charges'), 'Bank charges must be a number with up to 3 decimals.');
+  else if (vch.kind === 'receipt' && charges > vchRound(lines.reduce((sum, line) => sum + Number(line.amount), 0)) + 0.0005) fail(vchEl('charges'), 'Bank charges cannot be more than the amount received.');
+  if (errors.length) {
+    vchShowErrors(errors);
+    return null;
+  }
+  const typed = !listed;
+  return {
+    sent,
+    json: {
+      voucherDate: vch.editId ? undefined : todayInputValue(), date: vchEl('date').value, type: vchEl('type-id').value, currency: vchCurrency(),
+      project: vchEl('project').value, sourceId: vchEl('source').value, mode, status: vchEl('status').value,
+      instrumentNo: mode === 'Cash' ? '' : vchEl('inst-no').value.trim(), instrumentDate: mode === 'Cash' ? '' : vchEl('inst-date').value,
+      partyType: vchPartyType(), partyId: listed ? vchEl('party-id').value : null, name: typed ? vchEl('party-name').value.trim() : vchEl('party').value,
+      contact: typed ? vchEl('contact').value.trim() : '', address: typed ? vchEl('address').value.trim() : '',
+      bankCharges: mode === 'Cash' || Number.isNaN(charges) ? '0' : String(charges), narration: vchEl('narration').value.trim(), lines,
+    },
+  };
+}
+function vchShowErrors(errors) {
+  for (const { node } of errors) (node.closest('.fp-lookup-wrap, .vch-date') || node).classList.add('is-error');
+  const first = errors[0];
+  showToast('Could not save', errors.length > 1 ? `${first.message} (and ${errors.length - 1} more)` : first.message, true);
+  first.node.focus();
+}
+function vchServerErrors(error, sent) {
+  const map = { date: 'date', type: 'type', currency: 'currency', project: 'project', sourceId: 'source', mode: 'mode', status: 'status',
+    instrumentNo: 'inst-no', instrumentDate: 'inst-date', partyType: 'ptype', partyId: 'party', name: 'party-name', contact: 'contact',
+    address: 'address', bankCharges: 'charges', narration: 'narration' };
+  const errors = Object.entries(error.fields || {}).map(([key, message]) => {
+    const line = /^lines\.(\d+)\.(\w+)$/.exec(key);
+    let node = null;
+    if (line) {
+      const tr = sent[Number(line[1])];
+      node = tr && (line[2] === 'amount' ? vchRowAlloc(tr) : tr.querySelector('[data-lookup]'));
+    } else if (key === 'lines') node = vchIsBook() ? vchEl('party-amount') : vchLineRows()[0]?.querySelector('[data-lookup]');
+    else if (map[key]) node = vchEl(map[key]);
+    return node && !node.hidden ? { node, message } : null;
+  }).filter(Boolean);
+  if (errors.length) vchShowErrors(errors);
+  else showToast('Could not save', error.message, true);
+}
+
+async function vchSave() {
+  if (vch.saving) return;
+  const built = vchPayload();
+  if (!built) return;
+  const cfg = vchCfg();
+  const button = vchEl('save');
+  vch.saving = true;
+  button.disabled = true;
+  try {
+    const saved = vch.editId
+      ? await apiRequest(`${cfg.api}?id=${vch.editId}`, { method: 'PUT', json: built.json })
+      : await apiRequest(cfg.api, { method: 'POST', json: built.json });
+    let fileProblem = '';
+    for (const fileId of vch.removed) {
+      try { await apiRequest(`${cfg.api}?file=${fileId}`, { method: 'DELETE' }); } catch (error) { fileProblem = error.message; }
+    }
+    for (const slot of Object.keys(vch.pending)) {
+      if (!vch.pending[slot].length) continue;
+      const body = new FormData();
+      body.append('slot', slot);
+      for (const file of vch.pending[slot]) body.append('files[]', file);
+      try { await apiRequest(`${cfg.api}?id=${saved.id}&upload=1`, { method: 'POST', body }); } catch (error) { fileProblem = error.message; }
+    }
+    showToast(`${cfg.word} voucher ${vch.editId ? 'updated' : 'saved'}`, `${saved.code} · ${saved.name} · ${vchMoney(saved.total)} ${saved.currency}`);
+    if (fileProblem) showToast('An attachment was not saved', fileProblem, true);
+    vchToList(saved.code);                   // back to the list, the saved voucher shown on it
+  } catch (error) {
+    vchServerErrors(error, built.sent);
+  } finally {
+    vch.saving = false;
+    button.disabled = false;
+  }
+}
+
+/* ---------- Saved Vouchers popup ---------- */
+function vchRenderSaved() {
+  const q = vchEl('saved-q').value.trim().toLowerCase();
+  const rows = vch.saved.filter(v => !q || [v.code, v.name, v.instrumentNo, v.sourceName, v.status, v.mode].some(text => String(text || '').toLowerCase().includes(q)));
+  vchEl('saved-rows').replaceChildren(...rows.map(v => {
+    const tr = el('tr');
+    tr.dataset.vchOpen = String(v.id);
+    tr.tabIndex = 0;
+    const status = el('span', `vch-status${(vch.setup?.void || []).includes(v.status) ? ' is-void' : ''}`, v.status);
+    const statusTd = el('td');
+    statusTd.append(status);
+    tr.append(el('td', 'vch-mono', v.code), el('td', '', vchDate(v.date)), el('td', '', `${v.name} (${v.partyType})`), el('td', '', v.mode), statusTd,
+      el('td', 'num vch-mono', `${vchMoney(v.total)} ${v.currency}`));
+    return tr;
+  }));
+  vchEl('saved-empty').hidden = rows.length > 0;
+  vchEl('saved-empty').textContent = vch.saved.length ? 'No vouchers match.' : `No ${vchCfg().word.toLowerCase()} vouchers saved yet.`;
+}
+async function vchOpenSaved() {
+  const dialog = vchEl('saved');
+  vchEl('saved-q').value = '';
+  vchEl('saved-rows').replaceChildren();
+  vchEl('saved-empty').hidden = false;
+  vchEl('saved-empty').textContent = 'Loading…';
+  document.documentElement.classList.add('has-modal');
+  dialog.showModal();
+  vchEl('saved-q').focus();
+  try {
+    vch.saved = await apiRequest(vchCfg().api);
+    vchRenderSaved();
+  } catch (error) {
+    vchEl('saved-empty').textContent = 'Could not load the saved vouchers.';
+    showToast('Saved vouchers could not be loaded', error.message, true);
+  }
+}
+function vchCloseSaved() {
+  const dialog = vchEl('saved');
+  if (dialog.open) dialog.close();
+  document.documentElement.classList.remove('has-modal');
+}
+
+/* ---------- Keys and events ---------- */
+// Arrow keys: every field on the page in reading order (Enter's order passes some by; the arrows reach them all).
+function vchFields() {
+  return [...vchEl('form').querySelectorAll('input:not([type="hidden"]):not([readonly]):not([disabled]):not([tabindex="-1"]), select:not([disabled]), textarea, #vch-save')]
+    .filter(node => node.getClientRects().length > 0 && !node.closest('[hidden]'));
+}
+function vchArrow(event) {
+  const target = event.target;
+  const { key } = event;
+  const down = key === 'ArrowDown' || key === 'ArrowRight';
+  const vertical = key === 'ArrowDown' || key === 'ArrowUp';
+  if (target.tagName === 'TEXTAREA' && vertical) {          // the narration: the caret moves inside it until its first / last line
+    const before = target.value.slice(0, target.selectionStart);
+    const after = target.value.slice(target.selectionEnd);
+    if (key === 'ArrowUp' ? before.includes('\n') : after.includes('\n')) return false;
+  }
+  if (!vertical && isTextEntry(target) && !isLookupField(target)) {  // ← → move the caret, and leave at the ends
+    const atStart = target.selectionStart === 0 && target.selectionEnd === 0;
+    const atEnd = target.selectionStart === target.value.length && target.selectionEnd === target.value.length;
+    if (target.tagName === 'TEXTAREA' || (key === 'ArrowLeft' ? !atStart : !atEnd)) return false;
+  }
+  // The amount beside the party ↓ the first line's allocation; the first line's ↑ back to it.
+  const lines = vchLineRows();
+  if (target === vchEl('party-amount') && key === 'ArrowDown' && lines[0]) { event.preventDefault(); focusField(vchRowAlloc(lines[0])); return true; }
+  if (key === 'ArrowUp' && lines[0]?.contains(target) && !vchEl('party-amount').readOnly) { event.preventDefault(); focusField(vchEl('party-amount')); return true; }
+  // In the lines, ↑ ↓ keep to the column.
+  const cell = target.closest('td');
+  const row = cell?.closest('#vch-refs tr, #vch-accs tr');
+  if (row && vertical) {
+    const column = [...row.children].indexOf(cell);
+    for (let other = down ? row.nextElementSibling : row.previousElementSibling; other; other = down ? other.nextElementSibling : other.previousElementSibling) {
+      const next = other.children[column]?.querySelector('input:not([type="hidden"]):not([disabled]):not([readonly])');
+      if (next) { event.preventDefault(); focusField(next); return true; }
+    }
+  }
+  const fields = vchFields();
+  const index = fields.indexOf(target);
+  if (index === -1) return false;
+  const next = fields[index + (down ? 1 : -1)];
+  event.preventDefault();
+  if (next) focusField(next);
+  return true;
+}
+
+function vchEnterNext(field) {
+  const form = vchEl('form');
+  const save = vchEl('save');
+  const blank = vchIsBook() ? vchLineRows().filter(tr => !vchRowFilled(tr)) : [];
+  const order = formEnterOrder(form, save).filter(node => node === field || !blank.some(tr => tr.contains(node)));
+  const next = fieldAfter(order, field);
+  if (!next) return;
+  if (next === save) save.focus();
+  else enterField(next);
+}
+
+function vchInit() {
+  const page = byId('vch-page');
+  const form = vchEl('form');
+  vchDateField(vchEl('date'));
+  vchDateField(vchEl('inst-date'));
+  for (const kind of Object.keys(VCH_KINDS)) {
+    // #/entry/payment-voucher/new: a new voucher, straight to the type popup (the date is today already).
+    // #/entry/payment-voucher/edit: the voucher the list's Edit chose (kept for this tab, so a reload opens it again).
+    const route = VCH_KINDS[kind].route;
+    FORM_PAGES[`${route}/new`] = { page: 'vch', alwaysReset: true, isEditing: () => vch.editId !== null,
+      reset: () => { vchCloseSaved(); closeLookup(); vchReset(kind); }, firstField: () => vchEl('type'),
+      onShow: () => openLookup(vchEl('type'), { byKeyboard: true }) };
+    FORM_PAGES[`${route}/edit`] = { page: 'vch', alwaysReset: true, isEditing: () => vch.editId !== null,
+      reset: () => {
+        vchCloseSaved();
+        closeLookup();
+        const [editKind, id] = String(sessionStorage.getItem('vch-edit') || '').split(':');
+        if (editKind === kind && Number(id) > 0) { vch.kind = kind; vchOpen(Number(id)); } else vchReset(kind);
+      },
+      firstField: () => vchEl('date') };
+  }
+  form.enterNext = vchEnterNext;              // a pick in a popup moves on to the next field
+  FORM_KEY_HANDLERS.vch = event => {
+    if (vchEl('saved').open) {
+      if (event.key === 'Escape') { event.preventDefault(); vchCloseSaved(); return true; }
+      if (event.key === 'Enter') {
+        const row = event.target.closest?.('[data-vch-open]') || (event.target === vchEl('saved-q') ? vchEl('saved-rows').querySelector('[data-vch-open]') : null);
+        if (row) { event.preventDefault(); vchCloseSaved(); vchOpen(Number(row.dataset.vchOpen)); }
+        return true;
+      }
+      return false;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (!event.repeat) vchToList();
+      return true;
+    }
+    if (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's')
+      || (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey)) {   // Ctrl+S or Shift+Enter: save
+      event.preventDefault();
+      if (!event.repeat) vchSave();
+      return true;
+    }
+    const target = event.target;
+    if (event.key.startsWith('Arrow') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && form.contains(target)) {
+      if (vchArrow(event)) return true;
+      return target.tagName === 'TEXTAREA' || isTextEntry(target);   // the caret's own move: not the page's arrow keys
+    }
+    if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey && form.contains(target)
+      && !isLookupField(target) && target.tagName !== 'BUTTON') {
+      event.preventDefault();
+      if (!event.repeat) vchEnterNext(target);
+      return true;
+    }
+    return false;
+  };
+
+  form.addEventListener('submit', event => { event.preventDefault(); vchSave(); });
+  page.addEventListener('click', event => {
+    const action = event.target.closest('[data-vch]')?.dataset.vch;
+    if (action === 'clear') { vchReset(); vchEl('type').focus(); return; }
+    if (action === 'cancel') { vchToList(); return; }
+    if (action === 'saved') { vchOpenSaved(); return; }
+    if (action === 'saved-close') { vchCloseSaved(); return; }
+    const open = event.target.closest('[data-vch-open]');
+    if (open) { vchCloseSaved(); vchOpen(Number(open.dataset.vchOpen)); return; }
+    if (event.target === vchEl('saved')) { vchCloseSaved(); return; }   // a click beside the popup
+    const attach = event.target.closest('[data-vch-attach]')?.dataset.vchAttach;
+    if (attach) { vch.slot = attach; vchEl('file').value = ''; vchEl('file').click(); return; }
+    const savedFile = event.target.closest('[data-vch-file-saved]');
+    if (savedFile) { vch.removed.push(Number(savedFile.dataset.vchFileSaved)); vchRenderFiles(); return; }
+    const pendingFile = event.target.closest('[data-vch-file-pending]');
+    if (pendingFile) {
+      const [slot, i] = pendingFile.dataset.vchFilePending.split(':');
+      vch.pending[slot].splice(Number(i), 1);
+      vchRenderFiles();
+      return;
+    }
+    const remove = event.target.closest('[data-vch-remove]');
+    if (remove && remove.closest('#vch-refs, #vch-accs')) {
+      remove.closest('tr').remove();
+      vchKeepBlankRow();
+      vchRecalc();
+    }
+  });
+  vchEl('saved').addEventListener('cancel', event => { event.preventDefault(); vchCloseSaved(); });
+  vchEl('saved-q').addEventListener('input', vchRenderSaved);
+  vchEl('file').addEventListener('change', () => {
+    const allowed = ['pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx'];
+    const files = [...vchEl('file').files];
+    const wrong = files.filter(file => !allowed.includes(file.name.split('.').pop().toLowerCase()));
+    if (wrong.length) showToast('File type not allowed', `${wrong.map(file => file.name).join(', ')}: attach PDF, images, Word or Excel files.`, true);
+    vch.pending[vch.slot]?.push(...files.filter(file => !wrong.includes(file)));
+    vchRenderFiles();
+  });
+
+  // Header popups picked (setLookupValue sends input).
+  vchEl('type').addEventListener('input', () => {
+    const party = VCH_PARTY_FOR_TYPE[vchEl('type-id').value];
+    if (party && party !== vchPartyType() && (vch.setup?.partyTypes || []).includes(party)) { vchSetText('ptype', party); vchApplyPartyType(); }
+    vchRecalc();
+  });
+  vchEl('ptype').addEventListener('input', () => vchApplyPartyType());
+  vchEl('source').addEventListener('change', vchSourcePicked);
+  vchEl('mode').addEventListener('change', vchModePicked);
+  for (const name of ['mode', 'source', 'status', 'project']) vchEl(name).addEventListener('change', () => vchEl(name).classList.remove('is-error'));
+  vchEl('currency').addEventListener('input', () => { vchEl('cur-head').textContent = vchCurrency(); vchRecalc(); });
+  const dateChanged = () => { const iso = vchEl('date').value; if (iso) vchEl('fy').textContent = iso.slice(0, 4); };
+  vchEl('date').addEventListener('input', dateChanged);
+  vchEl('date').addEventListener('change', dateChanged);
+  vchEl('party').addEventListener('input', () => {
+    if (vchIsBook()) vchLoadParty(vchEl('party-id').value);
+    else { vchShowMeta(); vchRecalc(); }
+  });
+  vchEl('party-name').addEventListener('input', () => {
+    const named = (vch.setup?.named || []).find(row => row.name === vchEl('party-name').value.trim().toUpperCase());
+    if (named) {
+      if (!vchEl('contact').value) vchEl('contact').value = named.contact;
+      if (!vchEl('address').value) vchEl('address').value = named.address;
+    }
+    vchRecalc();
+  });
+  vchEl('party-amount').addEventListener('input', () => { vch.amountTyping = true; vchDistribute(); });
+  vchEl('party-amount').addEventListener('blur', () => { vch.amountTyping = false; vchRecalc(); });
+  vchEl('charges').addEventListener('input', () => vchRecalc());
+  vchEl('charges').addEventListener('blur', () => { const v = vchParse(vchEl('charges').value); if (v > 0) vchEl('charges').value = vchMoney(v); });
+  vchEl('narration').addEventListener('input', event => { if (event.isTrusted) vch.autoNarration = vchEl('narration').value.trim() === ''; });
+
+  // Lines: a pick, a type change or an amount.
+  for (const body of [vchEl('refs'), vchEl('accs')]) {
+    body.addEventListener('input', event => {
+      const target = event.target;
+      const tr = target.closest('tr');
+      if (!tr) return;
+      target.classList.remove('is-error');
+      target.closest('.fp-lookup-wrap')?.classList.remove('is-error');
+      if (target.dataset.lookup === 'vchRefType') {
+        vchRefRowShape(tr);
+        if (vchRowKind(tr) !== 'against') tr.children[2].textContent = '—';
+      } else if (target.dataset.suggest === 'vchInvoice') {
+        if (!suggest.picking) lookupIdInput(target).value = '';   // typing: the invoice is the one whose number is typed in full
+        const invoice = vchInvoiceOf(vchRowRef(tr));
+        if (invoice && (suggest.picking || !vchParse(vchRowAlloc(tr).value))) vchRowAlloc(tr).value = vchMoney(invoice.balance);
+      }
+      vchKeepBlankRow();
+      vchRecalc();
+    });
+    body.addEventListener('focusout', event => {
+      const field = event.target;
+      if (field.dataset.suggest === 'vchInvoice') {
+        setTimeout(() => {
+          const tr = field.closest('tr');
+          if (!tr?.isConnected) return;
+          const invoice = vchInvoiceOf(vchRowRef(tr));
+          if (invoice) fillLookup(field, { ...invoice, id: invoice.ref });
+          vchKeepBlankRow();
+          vchRecalc();
+        }, 30);
+        return;
+      }
+      if (!field.matches('[data-vch-alloc]')) return;
+      const v = vchParse(event.target.value);
+      if (v > 0) event.target.value = vchMoney(v);
+      vchKeepBlankRow();
+    });
+  }
+  for (const name of ['date', 'inst-no', 'inst-date', 'party-name']) {
+    vchEl(name).addEventListener('input', () => (vchEl(name).closest('.vch-date') || vchEl(name)).classList.remove('is-error'));
+  }
+  form.addEventListener('input', event => event.target.closest('.fp-lookup-wrap')?.classList.remove('is-error'));
+}
+
+/* ---------- Voucher list (#vchl-page: #/entry/payment-voucher, #/entry/receipt-voucher) ----------
+   The saved vouchers of the kind, newest first: Total / Total Paid (Received) / Cleared / Pending over what is listed,
+   search (voucher no, name, invoice numbers, cheque no), Mode, Status and a date range, pages of 10, Export (Excel).
+   A row: the number opens its PDF (View), Edit opens the voucher (#/…/edit), PDF the document preview, Delete asks first.
+   New Payment / New Receipt (Alt+N) opens a new voucher (#/…/new); saving or leaving it comes back here. */
+const VCHL_PER_PAGE = 10;
+const VCHL_CLEARED = ['Cleared', 'Paid', 'Received'];      // settled; Bounced / Cancelled / Failed (setup.void) do not count
+const vchl = { kind: 'payment', rows: [], setup: {}, page: 1, highlight: null, seq: 0 };
+const vchlEl = suffix => byId(`vchl-${suffix}`);
+const vchlCfg = () => VCH_KINDS[vchl.kind];
+// A voucher's amount in the company's currency (another currency at the fixed rates).
+const vchlBase = row => (row.currency && row.currency !== BASE_CURRENCY && rateToBase(row.currency) ? pbNum(row.total) * rateToBase(row.currency) : pbNum(row.total));
+const vchlTone = status => ((vchl.setup[vchl.kind]?.void || VOUCHER_VOID_FALLBACK).includes(status) ? 'is-void' : VCHL_CLEARED.includes(status) ? 'is-ok' : 'is-wait');
+const VOUCHER_VOID_FALLBACK = ['Bounced', 'Cancelled', 'Failed'];
+
+// The form goes back here (Esc, Back, Cancel, a save): the list it came from, else the list opened in its place.
+function vchToList(code = null) {
+  const route = vchCfg().route;
+  vchl.highlight = code;
+  sessionStorage.removeItem('vch-edit');
+  if (routeTrail.at(-1) === route) { goBack(); return; }
+  routeGoingBack = true;
+  location.hash = `#/${route}`;
+}
+function vchlEdit(id) {
+  sessionStorage.setItem('vch-edit', `${vchl.kind}:${id}`);
+  location.hash = `#/${vchlCfg().route}/edit`;
+}
+const vchlPdf = id => printPurchaseDocument({ key: vchl.kind === 'payment' ? 'pv' : 'rv', kind: 'pv', api: vchlCfg().api }, id);
+
+function vchlTexts() {
+  const cfg = vchlCfg();
+  const payment = vchl.kind === 'payment';
+  byId('vchl-page').dataset.kind = vchl.kind;
+  vchlEl('title').textContent = `${cfg.word} Vouchers`;
+  vchlEl('new-label').textContent = `New ${cfg.word}`;
+  vchlEl('stat-count-label').textContent = `Total ${cfg.word}s`;
+  vchlEl('stat-total-label').textContent = payment ? 'Total Paid' : 'Total Received';
+  vchlEl('h-date').textContent = `${cfg.word} Date`;
+  vchlEl('h-party').textContent = payment ? 'Payee' : 'Payer';
+  vchlEl('h-type').textContent = `${cfg.word} Type`;
+  vchlEl('h-mode').textContent = `${cfg.word} Mode`;
+  vchlEl('h-amount').textContent = `Amount (${BASE_CURRENCY})`;
+  vchlEl('search').placeholder = `Search voucher no, ${payment ? 'payee' : 'payer'} or invoice`;
+  for (const node of byId('vchl-page').querySelectorAll('[data-vchl-cur]')) node.textContent = BASE_CURRENCY;
+}
+
+// The Mode and Status choices: every mode, and the statuses this kind of voucher can have (and any saved one).
+function vchlFillFilters() {
+  const setup = vchl.setup[vchl.kind] || {};
+  const fill = (select, first, names) => {
+    const keep = select.value;
+    select.replaceChildren(new Option(first, ''), ...names.map(name => new Option(name, name)));
+    select.value = names.includes(keep) ? keep : '';
+  };
+  const modes = setup.modes || ['Cash', 'Bank Transfer', 'Cheque', 'Card', 'Online Payment'];
+  const statuses = [...new Set([...Object.values(setup.statuses || {}).flat(), ...vchl.rows.map(row => row.status)].filter(Boolean))];
+  fill(vchlEl('mode'), 'All Modes', modes);
+  fill(vchlEl('status'), 'All Status', statuses);
+}
+
+function vchlFiltered() {
+  const q = vchlEl('search').value.trim().toLowerCase();
+  const mode = vchlEl('mode').value;
+  const status = vchlEl('status').value;
+  const from = vchlEl('from').value;
+  const to = vchlEl('to').value;
+  return vchl.rows.filter(row => (!q || [row.code, row.name, row.invoices, row.instrumentNo, row.type, row.partyType, row.sourceName]
+    .some(text => String(text || '').toLowerCase().includes(q)))
+    && (!mode || row.mode === mode) && (!status || row.status === status)
+    && (!from || row.date >= from) && (!to || row.date <= to));
+}
+
+function vchlRender() {
+  const rows = vchlFiltered();
+  const live = rows.filter(row => vchlTone(row.status) !== 'is-void');
+  const sum = list => list.reduce((total, row) => total + vchlBase(row), 0);
+  vchlEl('stat-count').textContent = String(rows.length);
+  vchlEl('stat-total').textContent = pbShow(sum(live));
+  vchlEl('stat-cleared').textContent = pbShow(sum(live.filter(row => vchlTone(row.status) === 'is-ok')));
+  vchlEl('stat-pending').textContent = pbShow(sum(live.filter(row => vchlTone(row.status) === 'is-wait')));
+  // The page with the voucher just saved, else the one being looked at (or the last there is).
+  const pages = Math.max(1, Math.ceil(rows.length / VCHL_PER_PAGE));
+  const marked = vchl.highlight ? rows.findIndex(row => row.code === vchl.highlight) : -1;
+  if (marked >= 0) vchl.page = Math.floor(marked / VCHL_PER_PAGE) + 1;
+  vchl.page = Math.min(Math.max(1, vchl.page), pages);
+  const start = (vchl.page - 1) * VCHL_PER_PAGE;
+  const shown = rows.slice(start, start + VCHL_PER_PAGE);
+  const canEdit = routeAllowed(`${vchlCfg().route}/edit`);
+  const canDelete = canDo(vchlCfg().route, 'delete');
+  const icon = path => `<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const action = (kind, label, path, title) => {
+    const button = el('button', `vchl-act${kind === 'delete' ? ' is-delete' : ''}`);
+    button.type = 'button';
+    button.dataset.vchlAct = kind;
+    button.title = title;
+    button.innerHTML = `${icon(path)}<span>${label}</span>`;
+    return button;
+  };
+  vchlEl('rows').replaceChildren(...shown.map(row => {
+    const tr = el('tr', row.code === vchl.highlight ? 'is-new' : '');
+    tr.dataset.id = String(row.id);
+    tr.tabIndex = -1;
+    const code = el('button', 'vchl-code', row.code);
+    code.type = 'button';
+    code.dataset.vchlAct = 'view';
+    code.title = 'View the voucher';
+    const codeTd = el('td');
+    codeTd.append(code);
+    const party = el('td', 'vchl-party', row.name);
+    party.append(el('small', '', row.partyType));
+    const statusTd = el('td');
+    statusTd.append(el('span', `vchl-pill ${vchlTone(row.status)}`, row.status));
+    const amount = el('td', 'num vchl-amt', pbShow(pbNum(row.total)));
+    if (row.currency && row.currency !== BASE_CURRENCY) amount.append(' ', el('small', '', row.currency));
+    const acts = el('div', 'vchl-acts');
+    if (canEdit) acts.append(action('edit', 'Edit', 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', 'Edit the voucher'));
+    acts.append(action('pdf', 'PDF', 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5', 'Open the voucher PDF'));
+    if (canDelete) acts.append(action('delete', 'Delete', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6', 'Delete the voucher'));
+    const actTd = el('td', 'vchl-c-act');
+    actTd.append(acts);
+    tr.append(codeTd, el('td', '', vchDate(row.date)), party, el('td', '', row.type), el('td', '', row.mode), statusTd, amount, actTd);
+    return tr;
+  }));
+  const empty = vchlEl('empty');
+  empty.hidden = rows.length > 0;
+  empty.textContent = vchl.rows.length ? 'No vouchers match the search or filters.' : `No ${vchlCfg().word.toLowerCase()} vouchers yet: click New ${vchlCfg().word} to make one.`;
+  const word = `${vchlCfg().word.toLowerCase()}${rows.length === 1 ? '' : 's'}`;
+  vchlEl('showing').textContent = rows.length ? `Showing ${start + 1}–${start + shown.length} of ${rows.length} ${word}` : `Showing 0 of 0 ${word}`;
+  // Previous · 1 2 3 … · Next (pages near the current one, the first and the last).
+  const nav = vchlEl('pages');
+  const button = (label, page, { on = false, disabled = false } = {}) => {
+    const b = el('button', `vchl-page${on ? ' is-on' : ''}`, label);
+    b.type = 'button';
+    b.disabled = disabled;
+    if (!disabled) b.dataset.vchlPage = String(page);
+    if (on) b.setAttribute('aria-current', 'page');
+    return b;
+  };
+  const items = [button('‹ Previous', vchl.page - 1, { disabled: vchl.page === 1 })];
+  let last = 0;
+  for (let page = 1; page <= pages; page++) {
+    if (page !== 1 && page !== pages && Math.abs(page - vchl.page) > 1) continue;
+    if (page - last > 1) items.push(el('span', 'vchl-to', '…'));
+    items.push(button(String(page), page, { on: page === vchl.page }));
+    last = page;
+  }
+  items.push(button('Next ›', vchl.page + 1, { disabled: vchl.page === pages }));
+  nav.replaceChildren(...items);
+  if (marked >= 0) {
+    const tr = vchlEl('rows').querySelector('tr.is-new');
+    tr?.scrollIntoView({ block: 'nearest' });
+    vchl.highlight = null;
+  }
+}
+
+async function vchlLoad({ quiet = true } = {}) {
+  const seq = ++vchl.seq;
+  const kind = vchl.kind;
+  if (!vchl.rows.length) { vchlEl('empty').hidden = false; vchlEl('empty').textContent = 'Loading…'; }
+  try {
+    const [rows, setup] = await Promise.all([apiRequest(vchlCfg().api), vchl.setup[kind] ? vchl.setup[kind] : apiRequest(`${vchlCfg().api}?setup=1`)]);
+    if (seq !== vchl.seq) return;
+    vchl.rows = rows;
+    vchl.setup[kind] = setup;
+    vchlFillFilters();
+    vchlRender();
+    if (!quiet) showToast('Refreshed', `${rows.length} ${vchlCfg().word.toLowerCase()} voucher${rows.length === 1 ? '' : 's'}.`);
+  } catch (error) {
+    if (seq !== vchl.seq) return;
+    vchlEl('empty').hidden = false;
+    vchlEl('empty').textContent = 'The vouchers could not be loaded.';
+    showToast('Vouchers could not be loaded', error.message, true);
+  }
+}
+
+function vchlOpen(kind) {
+  const changed = vchl.kind !== kind;
+  vchl.kind = kind;
+  if (changed) {
+    vchl.rows = [];
+    vchl.page = 1;
+    vchlEl('rows').replaceChildren();
+    for (const name of ['search', 'mode', 'status', 'from', 'to']) vchlEl(name).value = '';
+    vchl.filterKey = null;
+  }
+  vchlTexts();
+  vchlLoad();
+}
+
+async function vchlDelete(id) {
+  const row = vchl.rows.find(r => r.id === id);
+  if (!row) return;
+  const ok = await confirmAction({ title: `Delete ${row.code}?`,
+    message: `The ${vchlCfg().word.toLowerCase()} voucher ${row.code} to ${row.name} (${pbShow(pbNum(row.total))} ${row.currency}) and its attachments are deleted. The invoices it settled become outstanding again.`,
+    confirm: 'Delete' });
+  if (!ok) return;
+  try {
+    await apiRequest(`${vchlCfg().api}?id=${id}`, { method: 'DELETE' });
+    showToast(`${vchlCfg().word} voucher deleted`, `${row.code} · ${row.name}`);
+    vchl.rows = vchl.rows.filter(r => r.id !== id);
+    vchlRender();
+    vchlLoad();
+  } catch (error) {
+    showToast('Could not delete', error.message, true);
+  }
+}
+
+function vchlExport() {
+  const rows = vchlFiltered();
+  if (!rows.length) { showToast('Nothing to export', 'No vouchers are listed.', true); return; }
+  const cfg = vchlCfg();
+  const party = vchl.kind === 'payment' ? 'Payee' : 'Payer';
+  const head = ['Voucher No', 'Voucher Date', `${cfg.word} Date`, 'Financial Year', `${cfg.word} Type`, `${party} Type`, party, 'Invoices',
+    `${cfg.word} Mode`, cfg.source, 'Cheque / Ref No', 'Cheque / Ref Date', 'Status', 'Currency', 'Amount', 'Bank Charges', cfg.total, 'Project', 'Narration'];
+  const body = rows.map(row => [row.code, row.voucherDate, row.date, row.financialYear, row.type, row.partyType, row.name, row.invoices,
+    row.mode, row.sourceName, row.instrumentNo, row.instrumentDate, row.status, row.currency, pbMoney(pbNum(row.partyAmount)),
+    pbMoney(pbNum(row.bankCharges)), pbMoney(pbNum(row.total)), row.project, row.narration]);
+  downloadXlsx(`${cfg.word}-Vouchers-${todayInputValue()}.xlsx`, `${cfg.word} Vouchers`, head, body);
+}
+
+// Keys: Esc back to the menu, Shift+N (or Alt+N) a new voucher, ↑ ↓ along the rows, Enter on a row edits it.
+function vchlKeys(event) {
+  if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  const target = event.target;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (!event.repeat) leavePageToMenu();
+    return true;
+  }
+  // Shift+N (Alt+N too): a new voucher. Not while typing in the search box (there Shift+N is a capital N).
+  const typing = isTextEntry(target) && !target.closest?.('.vch-date');
+  if (event.key.toLowerCase() === 'n' && !event.ctrlKey && !event.metaKey && ((event.shiftKey && !event.altKey && !typing) || (event.altKey && !event.shiftKey))) {
+    event.preventDefault();
+    if (!event.repeat) location.hash = `#/${vchlCfg().route}/new`;
+    return true;
+  }
+  const rows = [...vchlEl('rows').rows];
+  const tr = target.closest?.('#vchl-rows tr');
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.altKey && (tr || target === vchlEl('search'))) {
+    event.preventDefault();
+    const index = tr ? rows.indexOf(tr) + (event.key === 'ArrowDown' ? 1 : -1) : event.key === 'ArrowDown' ? 0 : -1;
+    if (index < 0 && tr) vchlEl('search').focus();
+    else rows[index]?.focus();
+    return true;
+  }
+  if (event.key === 'Enter' && tr && target === tr) {
+    event.preventDefault();
+    if (!event.repeat && routeAllowed(`${vchlCfg().route}/edit`)) vchlEdit(Number(tr.dataset.id));
+    return true;
+  }
+  return false;
+}
+
+function vchlInit() {
+  const page = byId('vchl-page');
+  vchDateField(vchlEl('from'));
+  vchDateField(vchlEl('to'));
+  for (const kind of Object.keys(VCH_KINDS)) {
+    FORM_PAGES[VCH_KINDS[kind].route] = { page: 'vchl', alwaysReset: true, isEditing: () => false,
+      reset: () => vchlOpen(kind), firstField: () => byId('vchl-page').querySelector('[data-vchl="new"]') };
+  }
+  FORM_KEY_HANDLERS.vchl = vchlKeys;
+  page.addEventListener('click', event => {
+    const top = event.target.closest('[data-vchl]')?.dataset.vchl;
+    if (top === 'refresh') { vchl.setup[vchl.kind] = null; vchlLoad({ quiet: false }); return; }
+    if (top === 'back') { leavePageToMenu(); return; }
+    if (top === 'new') { location.hash = `#/${vchlCfg().route}/new`; return; }
+    if (top === 'export') { vchlExport(); return; }
+    const pageButton = event.target.closest('[data-vchl-page]');
+    if (pageButton) { vchl.page = Number(pageButton.dataset.vchlPage); vchlRender(); return; }
+    const act = event.target.closest('[data-vchl-act]');
+    const id = Number(act?.closest('tr')?.dataset.id);
+    if (!act || !id) return;
+    const kind = act.dataset.vchlAct;
+    if (kind === 'edit') vchlEdit(id);
+    else if (kind === 'view' || kind === 'pdf') vchlPdf(id);
+    else if (kind === 'delete') vchlDelete(id);
+  });
+  vchlEl('rows').addEventListener('dblclick', event => {
+    const tr = event.target.closest('tr');
+    if (tr && !event.target.closest('button')) vchlPdf(Number(tr.dataset.id));
+  });
+  // A filter changed: back to page 1. Only when one really did (leaving a date fires change too, and redrawing then
+  // would take away the row button being clicked).
+  const again = () => {
+    const key = JSON.stringify(['search', 'mode', 'status', 'from', 'to'].map(name => vchlEl(name).value));
+    if (key === vchl.filterKey) return;
+    vchl.filterKey = key;
+    vchl.page = 1;
+    vchlRender();
+  };
+  vchlEl('search').addEventListener('input', again);
+  for (const name of ['mode', 'status']) vchlEl(name).addEventListener('change', again);
+  for (const name of ['from', 'to']) for (const type of ['input', 'change']) vchlEl(name).addEventListener(type, again);   // a full date or a cleared one
+}
+
 /* ---------- Purchase Entry (Transaction Entry, PUR-0001) ----------
    A supplier's bill recorded in the books: Supplier (+ New makes one in the Supplier master), the supplier's own
    invoice number, the purchase order and / or GRN it is for (a pick fills the supplier, currency and lines), the
@@ -25771,7 +27236,7 @@ function letterheadBands(source, width, height) {
 const PB_TITLES = { pr: 'Purchase Request', rfq: 'Request for Quotation', po: 'Purchase Order', grn: 'Goods Received Note',
   qt: 'Quotation', so: 'Sales Order', dn: 'Delivery Note', pi: 'Proforma Invoice', ti: 'Tax Invoice', pos: 'POS Invoice', souq: 'Souq Invoice', pe: 'Purchase Invoice', se: 'Sales Invoice', sr: 'Sales Return',
   rp: 'Sales Replacement', prt: 'Purchase Return', prp: 'Purchase Replacement',
-  sa: 'Stock Adjustment', st: 'Stock Transfer', rsv: 'Stock Reservation' };
+  sa: 'Stock Adjustment', st: 'Stock Transfer', rsv: 'Stock Reservation', pv: 'Payment Voucher', rv: 'Receipt Voucher' };
 const SALES_KEYS = ['qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'se', 'sr', 'rp'];       // documents to a customer (Trade Management, Sales Entry)
 const SUPPLY_KEYS = ['sa', 'st', 'rsv'];                  // Supply Management documents (company and stock points, no supplier)
 let companyProfilePromise = null;
@@ -25943,15 +27408,17 @@ function soCostingParts(doc, { picked = null, customer = null } = {}) {
 
 async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: chosenSupplier = null, hidePrices = false, stillWanted = () => true } = {}) {
   doc = inPartyCurrency(spec, doc);
+  const voucher = spec.key === 'pv' || spec.key === 'rv';     // Payment / Receipt Voucher (vchSheetDoc: its lines as the table's)
+  if (voucher) doc = vchSheetDoc(spec, doc);
   // The GRN: the procurement document design (letterhead, supplier details, totals box). The Purchase Order keeps
   // Nathaneal's design.
   const procurement = spec.key === 'grn';
   const isSales = SALES_KEYS.includes(spec.key);
   // Everything the page needs is asked for at once (not one after another), so it shows without a wait.
   const [profile, uploadedLetterhead, ownSupplier, picked, customer] = await Promise.all([companyProfile(), companyLetterhead(),
-    (procurement || ['po', 'pe', 'prt', 'prp'].includes(spec.key)) && doc.supplierId ? pbSupplier(String(doc.supplierId)).catch(() => null) : null,
+    (procurement || ['po', 'pe', 'prt', 'prp', 'pv'].includes(spec.key)) && doc.supplierId ? pbSupplier(String(doc.supplierId)).catch(() => null) : null,
     chosenSupplier,
-    isSales && doc.customerId ? pbCustomer(String(doc.customerId)).catch(() => null) : null]);
+    (isSales || spec.key === 'rv') && doc.customerId ? pbCustomer(String(doc.customerId)).catch(() => null) : null]);
   if (!stillWanted()) return;
   // The supplier this copy is addressed to: the one chosen on a Quotation Request, a Purchase Order's / GRN's own.
   const supplier = picked || ownSupplier;
@@ -26120,6 +27587,9 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
         ['Supplier Inv No', doc.supplierInvoiceNo], ['Replacement Reason', doc.replacementReason], ['Receive To', doc.warehouseName],
         ['Returned Goods', doc.returnedGoods], ['Currency', doc.currency], ['Created By', doc.createdBy], ['Created By Contact', doc.createdByContact]],
     }),
+    // Payment / Receipt Voucher: this company (Paid By / Received By) beside the payee / payer, then the voucher's details.
+    pv: () => vchSheetLayout(doc, { supplierLines: supplierLines(supplier), customer }),
+    rv: () => vchSheetLayout(doc, { supplierLines: supplierLines(supplier), customer }),
     rp: () => ({
       party: buyer(),
       meta: [['SRP No', doc.code], ['Replacement Date', pbDate(doc.replacementDate)], ['Delivery Note Ref', doc.deliveryNoteCode], ['Sales Entry Ref', doc.salesEntryCode],
@@ -26135,9 +27605,9 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     : pbNum(l.quantity) * pbNum(l.price) > 0 ? pbNum(l.discountAmount) / (pbNum(l.quantity) * pbNum(l.price)) * 100 : 0);
   const grnMoney = value => pbNum(value).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });   // 12,946.500
   const columns = [
-    [['grn', 'pe', 'se', 'sr', 'prt'].includes(spec.key) ? '#' : 'SL.NO', 'sno', (l, i) => i + 1],
+    [['grn', 'pe', 'se', 'sr', 'prt', 'pv', 'rv'].includes(spec.key) ? '#' : 'SL.NO', 'sno', (l, i) => i + 1],
     ...(spec.key === 'pr' ? [['Item Code', 'code', l => l.itemCode]] : []),
-    ['Item Name', 'name', l => l.itemName],
+    [voucher ? (doc.vchBook ? 'Invoice / Particulars' : 'Ledger Account / Particulars') : 'Item Name', 'name', l => l.itemName],
     // A multi-supplier sales order's All Suppliers copy: each line's supplier, after the item.
     ...(doc.showLineSupplier ? [['Supplier', 'supplier', l => l.supplierName]] : []),
     ...{
@@ -26180,6 +27650,10 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     st: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'center', l => l.unit], ['Unit Cost', 'num', l => pbAmount(l.unitCost)],
       ['Total', 'num total', l => pbAmount(pbNum(l.quantity) * pbNum(l.unitCost))]],
     rsv: [['Reserved Qty', 'num', l => qty(l.quantity)], ['Unit', 'center', l => l.unit]],
+    // A voucher: what each amount is for (invoice, advance or ledger account), with the invoice's date and amount.
+    pv: [['Type of Ref', 'center', l => l.refType],
+      ...(doc.vchBook ? [['Invoice Date', 'center', l => l.dateText], [`Invoice Amount (${doc.currency})`, 'num', l => l.refAmountText]] : []),
+      [`Amount (${doc.currency})`, 'num total', l => pbAmount(l.amount)]],
     }[SUPPLY_KEYS.includes(spec.key) ? spec.key : ['so', 'pi', 'ti', 'pos', 'souq'].includes(spec.key) ? 'so' : spec.key === 'pe' || spec.key === 'se' ? 'pe' : ['sr', 'rp', 'prt', 'prp'].includes(spec.key) ? spec.key : spec.kind],
   ];
   const cellClass = kind => kind.split(' ').map(part => `ps-c-${part}`).join(' ');
@@ -26293,7 +27767,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
 
   parts.push(el('div', 'ps-section-title', { pr: 'Requested Items', rfq: 'Requested Items', po: 'Ordered Items', grn: 'Received & Accepted Items',
     qt: 'Quoted Items', so: 'Ordered Items', dn: 'Delivered Items', pi: 'Invoiced Items', ti: 'Invoiced Items', pe: 'Ordered Items', se: 'Sold Items', sr: 'Returned Items', prt: 'Returned Items', prp: 'Replacement Items',
-    sa: 'Adjusted Items', st: 'Transferred Items', rsv: 'Reserved Items' }[spec.key]));
+    sa: 'Adjusted Items', st: 'Transferred Items', rsv: 'Reserved Items', pv: 'Payment Details', rv: 'Receipt Details' }[spec.key]));
   const table = el('table', `ps-table ps-table-${spec.kind}${noPrices ? ' ps-table-noprices' : ''}${spec.key === 'po' ? ' ps-table-pdoc' : ''}`);
   const thead = el('thead');
   const headRow = el('tr');
@@ -26335,6 +27809,14 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   // Remarks & Notes and the PO's Certification Required on the left, the totals on the right.
   const bottom = el('div', noPrices ? 'ps-bottom ps-bottom-count' : 'ps-bottom');   // Inspection Mode: the count box runs the full width
   const side = el('div', 'ps-side');
+  if (voucher) {
+    for (const [label, value] of [['Amount in Words', doc.vchWords], ['Narration', doc.narration]]) {
+      if (!String(value ?? '').trim()) continue;
+      const box = el('div', 'ps-remarks');
+      box.append(el('div', 'ps-label', label), el('div', 'ps-remarks-text', value));
+      side.append(box);
+    }
+  }
   if (doc.remarks) {
     const remarks = el('div', 'ps-remarks');
     remarks.append(el('div', 'ps-label', 'Remarks & Notes'));
@@ -26389,6 +27871,19 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     const grand = el('div', 'ps-grn-grand');
     grand.append(el('dt', '', `Grand Total${currency ? ` (${currency})` : ''}`), el('dd', '', grnMoney(doc.grandTotal)));
     totals.append(grand);
+    bottom.append(totals);
+  } else if (voucher) {
+    // Amount, the bank charges (added to a payment, taken off a receipt; left out when none), then the total.
+    const totals = el('dl', 'ps-totals');
+    const currency = ` ${doc.currency}`;
+    const payment = spec.key === 'pv';
+    for (const [label, value, kind] of [[payment ? 'Amount Paid' : 'Amount Received', doc.vchAmount],
+      ['Bank Charges', doc.bankCharges, payment ? '' : 'discount'], [payment ? 'Total Payment' : 'Net Received', doc.total, 'grand']]) {
+      if (label === 'Bank Charges' && !pbNum(value)) continue;
+      const row = el('div', kind === 'grand' ? 'ps-total-grand' : kind === 'discount' ? 'ps-total-discount' : '');
+      row.append(el('dt', '', `${label}:`), el('dd', '', `${kind === 'discount' ? '-' : ''}${pbAmount(value)}${currency}`));
+      totals.append(row);
+    }
     bottom.append(totals);
   } else if (spec.key === 'rp' || spec.key === 'prp') {
     // A sales / purchase replacement: the returned and replacement values, the VAT on the difference, then the Price
@@ -26749,6 +28244,7 @@ async function printPurchaseDocument(spec, id, row = null) {
   previewDoc.hidePrices = false;
   syncPriceToggle();
   byId('pv-title').textContent = `${PB_TITLES[spec.key]} • ${doc.code}`;
+  dialog.querySelector('.pv-kicker').textContent = ['pv', 'rv'].includes(spec.key) ? 'Accounting Document' : 'Procurement Document';
   if (!dialog.open) dialog.showModal();
   dialog.querySelector('[data-pv="print"]').focus();
   await showPreviewSheet();
@@ -26902,6 +28398,8 @@ function initPurchaseBook() {
   stkInit();                                  // Supply Management › Stock Ledger
   itrInit();                                  // Supply Management › Item Report
   mrgInit();                                  // Transaction Entry › Margin Report
+  vchInit();                                  // Transaction Entry › Accounting › Payment Voucher, Receipt Voucher
+  vchlInit();                                 // … and their lists (#/entry/payment-voucher, #/entry/receipt-voucher)
   initSealButtons();
   initPurchasePreview();
   loadPurchaseMasters();
