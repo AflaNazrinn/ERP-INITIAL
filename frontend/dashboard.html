@@ -7576,38 +7576,41 @@
      (#/…/edit) and Delete, pages of 10 and Export; New Payment / New Receipt opens the voucher (#/…/new).
      dashboard.js "Voucher list". -->
 <section id="vchl-page" class="form-page vchl" aria-labelledby="vchl-title" data-kind="payment" hidden>
-  <header class="vchl-card vchl-head">
-    <div class="vchl-head-title">
-      <span class="vchl-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M7 15h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
-      <h1 id="vchl-title">Payment Vouchers</h1>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="M3 10h18M7 15h4"></path></svg></div>
+      <h1 id="vchl-title" class="fp-title pb-list-title">Payment Vouchers</h1>
     </div>
-    <div class="vchl-head-actions">
-      <button type="button" class="vchl-btn" data-vchl="refresh" title="Reload the vouchers"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Refresh</button>
-      <button type="button" class="vchl-btn" data-vchl="back" title="Back (Esc)" aria-keyshortcuts="Escape"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Back</button>
-      <button type="button" class="vchl-btn vchl-btn-main" data-vchl="new" title="New voucher (Shift+N)" aria-keyshortcuts="Shift+N"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span id="vchl-new-label">New Payment</span></button>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>Shift+N</kbd> <span id="vchl-key-new">New Payment</span></span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" class="fp-undo" data-vchl="back">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
     </div>
   </header>
 
-  <div class="vchl-stats">
-    <div class="vchl-card vchl-stat"><span class="vchl-stat-icon is-count" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z M10 8h4M10 12h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
-      <div><div class="vchl-stat-label" id="vchl-stat-count-label">Total Payments</div><div class="vchl-stat-value" id="vchl-stat-count">0</div></div></div>
-    <div class="vchl-card vchl-stat"><span class="vchl-stat-icon is-total" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3v18M16.5 7.5C16 6 14.3 5 12 5 9.5 5 8 6.3 8 8s1.5 2.6 4 3 4 1.4 4 3.2S14.5 19 12 19c-2.4 0-4.1-1-4.6-2.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
-      <div><div class="vchl-stat-label" id="vchl-stat-total-label">Total Paid</div><div class="vchl-stat-value"><span id="vchl-stat-total">0.000</span> <small data-vchl-cur>OMR</small></div></div></div>
-    <div class="vchl-card vchl-stat"><span class="vchl-stat-icon is-cleared" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-      <div><div class="vchl-stat-label">Cleared</div><div class="vchl-stat-value"><span id="vchl-stat-cleared">0.000</span> <small data-vchl-cur>OMR</small></div></div></div>
-    <div class="vchl-card vchl-stat"><span class="vchl-stat-icon is-pending" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
-      <div><div class="vchl-stat-label">Pending</div><div class="vchl-stat-value"><span id="vchl-stat-pending">0.000</span> <small data-vchl-cur>OMR</small></div></div></div>
-  </div>
-
   <div class="vchl-card vchl-table-card">
-    <div class="vchl-filters">
-      <label class="vchl-search"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input id="vchl-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search voucher no, payee or invoice" aria-label="Search"></label>
-      <select id="vchl-mode" class="vchl-select" aria-label="Mode"><option value="">All Modes</option></select>
-      <select id="vchl-status" class="vchl-select" aria-label="Status"><option value="">All Status</option></select>
-      <span class="vch-date vchl-date"><button type="button" class="vch-date-btn" tabindex="-1" aria-label="Open calendar"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><input id="vchl-from" class="vch-in vch-in-date" type="text" placeholder="DD-MM-YYYY" aria-label="From date" data-vch-date><input class="vch-date-picker" type="date" data-date-picker tabindex="-1" aria-hidden="true"></span>
-      <span class="vchl-to">to</span>
-      <span class="vch-date vchl-date"><button type="button" class="vch-date-btn" tabindex="-1" aria-label="Open calendar"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><input id="vchl-to" class="vch-in vch-in-date" type="text" placeholder="DD-MM-YYYY" aria-label="To date" data-vch-date><input class="vch-date-picker" type="date" data-date-picker tabindex="-1" aria-hidden="true"></span>
+    <div class="ml-toolbar vchl-toolbar">
+      <h2 class="ml-heading" id="vchl-heading">All Payment Vouchers</h2>
+      <div class="ml-tools">
+        <label class="ml-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="vchl-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search voucher no, payee or invoice" aria-label="Search vouchers" aria-keyshortcuts="/">
+        </label>
+        <button type="button" id="vchl-filter-btn" class="ml-btn ml-btn-soft" data-vchl="filter" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="vchl-filter-label">Filter</span>
+        </button>
+        <button type="button" class="ml-btn ml-btn-primary" data-vchl="new" aria-keyshortcuts="Shift+N">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span id="vchl-new-label">New Payment</span>
+        </button>
+      </div>
     </div>
     <div class="vchl-table-wrap">
       <table class="vchl-table">
@@ -7684,12 +7687,12 @@
 
         <div class="vch-f">
           <label class="vch-l" for="vch-mode"><span data-vch-word>Payment</span> Mode :</label>
-          <select id="vch-mode" class="vch-in vch-sel"><option value="">Select mode</option></select>
+          <select id="vch-mode" class="vch-in vch-sel"><option value="" hidden disabled selected>Select mode</option></select>
         </div>
         <div class="vch-f vch-f-source">
           <label class="vch-l" for="vch-source"><span data-vch-source-label>Paid From</span> :</label>
           <div class="vch-stack">
-            <select id="vch-source" class="vch-in vch-sel"><option value="">Select account</option></select>
+            <select id="vch-source" class="vch-in vch-sel"><option value="" hidden disabled selected>Select account</option></select>
             <span class="vch-sub" id="vch-source-bal" hidden>Cur Bal: <strong></strong></span>
           </div>
         </div>
@@ -7703,12 +7706,12 @@
         </div>
         <div class="vch-f">
           <label class="vch-l" for="vch-status"><span data-vch-word>Payment</span> Status :</label>
-          <select id="vch-status" class="vch-in vch-sel"><option value="">Choose the mode first</option></select>
+          <select id="vch-status" class="vch-in vch-sel"><option value="" hidden disabled selected>Choose the mode first</option></select>
         </div>
 
         <div class="vch-f">
           <label class="vch-l" for="vch-project">Project :</label>
-          <select id="vch-project" class="vch-in vch-sel"><option value="">Select project</option></select>
+          <select id="vch-project" class="vch-in vch-sel" data-enter-skip><option value="" hidden disabled selected>Select project</option></select>
         </div>
       </div>
 
@@ -7740,7 +7743,7 @@
 
           <div class="vch-lines" id="vch-refs-box">
             <table class="vch-table">
-              <thead><tr><th class="vch-c-type">Type of Ref</th><th class="vch-c-inv">Invoice Number</th><th class="vch-c-date">Invoice Date</th><th class="num">Invoice Amount</th><th class="num"><span data-vch-word>Payment</span> Allocation</th><th class="num">Remaining Balance</th><th class="vch-c-x"><span class="sr-only">Remove</span></th></tr></thead>
+              <thead><tr><th class="vch-c-type">Type of Ref</th><th class="vch-c-invtype">Invoice Type</th><th class="vch-c-inv">Against</th><th class="vch-c-date">Date</th><th class="num">Amount</th><th class="num"><span data-vch-word>Payment</span> Allocation</th><th class="num">Remaining Balance</th><th class="vch-c-x"><span class="sr-only">Remove</span></th></tr></thead>
               <tbody id="vch-refs"></tbody>
             </table>
             <p class="vch-hint" id="vch-refs-hint"></p>
@@ -7774,12 +7777,13 @@
           <input id="vch-file" type="file" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx">
         </div>
         </div>
+        <!-- Total Outstanding … Balance After: only for a supplier / customer who owes something (vchRecalc). -->
         <dl class="vch-sum">
-          <div data-sum="book"><dt>Total Outstanding</dt><dd class="is-due" id="vch-sum-out">0.000</dd></div>
-          <div data-sum="book"><dt>Open Invoices</dt><dd id="vch-sum-open">0</dd></div>
+          <div data-sum="due"><dt>Total Outstanding</dt><dd class="is-due" id="vch-sum-out">0.000</dd></div>
+          <div data-sum="due"><dt>Open Invoices</dt><dd id="vch-sum-open">0</dd></div>
           <div data-sum="book" id="vch-sum-adv-row" hidden><dt><span id="vch-sum-adv-label">Advance Already Paid</span></dt><dd id="vch-sum-adv">0.000</dd></div>
-          <div><dt><span id="vch-sum-now-label">Paying Now</span></dt><dd id="vch-sum-now">0.000</dd></div>
-          <div data-sum="book" class="vch-sum-rule"><dt><span id="vch-sum-after-label">Balance After Payment</span></dt><dd id="vch-sum-after">0.000</dd></div>
+          <div data-sum="due"><dt><span id="vch-sum-now-label">Paying Now</span></dt><dd id="vch-sum-now">0.000</dd></div>
+          <div data-sum="due" class="vch-sum-rule"><dt><span id="vch-sum-after-label">Balance After Payment</span></dt><dd id="vch-sum-after">0.000</dd></div>
           <div class="vch-sum-total"><dt><span id="vch-sum-total-label">Total Payment</span></dt><dd id="vch-sum-total">0.000</dd></div>
         </dl>
       </div>

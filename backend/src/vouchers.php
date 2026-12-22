@@ -142,9 +142,18 @@ function voucher_party_account(string $kind, int $partyId, int $exceptId = 0): a
 
     $docs = [];
     if ($supplier) {
-        foreach (query('SELECT id, pe_code, pe_date, supplier_invoice_no, grand_total FROM purchase_entries WHERE supplier_id = ? ORDER BY pe_date, id', [$partyId])->fetchAll() as $row) {
+        // Purchase entries; what was paid against the GRN an entry records counts as paid on the entry.
+        foreach (query('SELECT id, pe_code, pe_date, supplier_invoice_no, grand_total, grn_id FROM purchase_entries WHERE supplier_id = ? ORDER BY pe_date, id', [$partyId])->fetchAll() as $row) {
+            $paid = $paidOn('purchase_entry_id', (int) $row['id']) + ($row['grn_id'] !== null ? $paidOn('grn_id', (int) $row['grn_id']) : 0.0);
             $docs[] = ['ref' => 'pe:' . $row['id'], 'number' => $row['pe_code'], 'partyRef' => $row['supplier_invoice_no'], 'date' => $row['pe_date'],
-                'amount' => (float) $row['grand_total'], 'paid' => $paidOn('purchase_entry_id', (int) $row['id'])];
+                'amount' => (float) $row['grand_total'], 'paid' => $paid];
+        }
+        // GRNs no purchase entry has recorded yet (a recorded one is its purchase entry above, never twice).
+        foreach (query('SELECT g.id, g.grn_code, g.grn_date, g.po_number, g.grand_total FROM grns g
+                        WHERE g.supplier_id = ? AND NOT EXISTS (SELECT 1 FROM purchase_entries p WHERE p.grn_id = g.id)
+                        ORDER BY g.grn_date, g.id', [$partyId])->fetchAll() as $row) {
+            $docs[] = ['ref' => 'grn:' . $row['id'], 'number' => $row['grn_code'], 'partyRef' => $row['po_number'], 'date' => $row['grn_date'],
+                'amount' => (float) $row['grand_total'], 'paid' => $paidOn('grn_id', (int) $row['id'])];
         }
     } else {
         foreach (query('SELECT id, se_code, se_date, customer_ref_no, grand_total FROM sales_entries WHERE customer_id = ? ORDER BY se_date, id', [$partyId])->fetchAll() as $row) {
@@ -251,6 +260,7 @@ function voucher_format(array $row, bool $full = false): array
         $out['lines'] = array_map(static function (array $line): array {
             $ref = match (true) {
                 $line['purchase_entry_id'] !== null => 'pe:' . $line['purchase_entry_id'],
+                $line['grn_id'] !== null            => 'grn:' . $line['grn_id'],
                 $line['sales_entry_id'] !== null    => 'se:' . $line['sales_entry_id'],
                 $line['tax_invoice_id'] !== null    => 'ti:' . $line['tax_invoice_id'],
                 $line['line_kind'] === 'opening'    => 'opening',
@@ -411,7 +421,7 @@ function voucher_save(string $kind, array $data, ?int $id = null): array
         if ($amount <= 0) {
             continue;                                  // an empty row
         }
-        $line = ['kind' => $lineKind, 'pe' => null, 'se' => null, 'ti' => null, 'number' => '', 'date' => null, 'refAmount' => '0',
+        $line = ['kind' => $lineKind, 'pe' => null, 'grn' => null, 'se' => null, 'ti' => null, 'number' => '', 'date' => null, 'refAmount' => '0',
             'account' => null, 'description' => mb_substr(trim((string) ($row['description'] ?? '')), 0, 255), 'amount' => $amount];
         if ($book) {
             if ($lineKind === 'against') {
@@ -493,9 +503,9 @@ function voucher_save(string $kind, array $data, ?int $id = null): array
             record_creator('vouchers', $id);
         }
         foreach ($lines as $i => $line) {
-            query('INSERT INTO voucher_lines (voucher_id, sort_order, line_kind, purchase_entry_id, sales_entry_id, tax_invoice_id, ref_no, ref_date,
-                   ref_amount, account_id, description, amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [$id, $i, $line['kind'], $line['pe'], $line['se'], $line['ti'], $line['number'], $line['date'], $line['refAmount'], $line['account'],
+            query('INSERT INTO voucher_lines (voucher_id, sort_order, line_kind, purchase_entry_id, grn_id, sales_entry_id, tax_invoice_id, ref_no, ref_date,
+                   ref_amount, account_id, description, amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$id, $i, $line['kind'], $line['pe'], $line['grn'], $line['se'], $line['ti'], $line['number'], $line['date'], $line['refAmount'], $line['account'],
                  $line['description'], pb_money($line['amount'])]);
         }
         return $id;

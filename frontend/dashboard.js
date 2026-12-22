@@ -22567,6 +22567,9 @@ const vchSource = () => (vch.setup?.sources || []).find(row => row.id === vchEl(
 function vchOptions(select, placeholder, rows, value = select.value) {
   const blank = el('option', '', placeholder);
   blank.value = '';
+  // The placeholder shows in the field while nothing is chosen, but is not one of the choices in the list.
+  blank.hidden = true;
+  blank.disabled = true;
   select.replaceChildren(blank, ...rows.map(([id, text]) => { const option = el('option', '', text); option.value = id; return option; }));
   select.value = rows.some(([id]) => id === value) ? value : '';
 }
@@ -22605,6 +22608,9 @@ function vchDateField(input) {
       native.set.call(this, m ? `${m[3]}-${m[2]}-${m[1]}` : String(value ?? ''));
     },
   });
+  // The page's digits-only filter (inputmode numeric) would read the finished date as 2026-12-22 and strip its dashes:
+  // the tel keypad keeps digits and - (and still brings up the number pad on a phone).
+  input.inputMode = 'tel';
   const wrap = input.closest('.vch-date');
   const picker = wrap.querySelector('.vch-date-picker');
   const open = () => { picker.value = input.value; try { picker.showPicker(); } catch { /* typing still works */ } };
@@ -22690,9 +22696,7 @@ function vchSheetDoc(spec, doc) {
   return {
     ...doc, items, vchKind: kind, vchBook: book, vchAmount: amount, vchWords: vchWords(Math.max(0, pbNum(doc.total)), doc.currency),
     supplierId: book && kind === 'payment' ? doc.partyId : null, customerId: book && kind === 'receipt' ? doc.partyId : null,
-    remarks: '', includeSignatory: true,
-    signatories: [{ name: '', title: 'Prepared By' }, { name: '', title: 'Approved By' },
-      { name: '', title: kind === 'payment' ? "Receiver's Signature" : 'Received By' }],
+    remarks: '', includeSignatory: false, signatories: [],      // no signature lines on a voucher
   };
 }
 function vchSheetLayout(doc, { supplierLines, customer }) {
@@ -22711,9 +22715,9 @@ function vchSheetLayout(doc, { supplierLines, customer }) {
     party: { label: payment ? 'Paid To' : 'Received From', name: doc.name, lines },
     cols: 4,
     meta: [['Voucher No', doc.code], ['Voucher Date', vchDate(doc.voucherDate)], [`${cfg.word} Date`, vchDate(doc.date)],
-      ['Financial Year', doc.financialYear], [`${cfg.word} Type`, doc.type], [`${cfg.word} Mode`, doc.mode], [cfg.source, doc.sourceName],
+      ['Financial Year', doc.financialYear], [`${cfg.word} Type`, doc.type], [`${cfg.word} Mode`, doc.mode],
       ...(noLabel && doc.mode !== 'Cash' ? [[noLabel, doc.instrumentNo], [dateLabel, vchDate(doc.instrumentDate)]] : []),
-      ['Status', doc.status], ['Currency', doc.currency], ['Project', doc.project]],
+      ['Status', doc.status], ['Currency', doc.currency]],
   };
 }
 
@@ -22735,18 +22739,28 @@ Object.assign(LOOKUPS, {
     get subtitle() { return vchIsBook() ? `Choose the ${vchPartyType().toLowerCase()}: their open invoices are listed to allocate.` : 'Choose the employee.'; },
     search: 'Search by name or code...', cardMeta: row => [row.code, row.country || row.contact].filter(Boolean).join(' • '),
     rows: async () => (vchIsBook() ? loadLookup(vchCfg().bookLookup) : (vch.setup?.employees || [])) },
-  // Invoice Number: the "Select Invoice" popup of the party's open invoices (one not already on another line).
-  vchInvoice: { title: 'Select Invoice', letter: 'I', list: 'Open Invoices', plural: 'open invoices',
-    columns: [['number', 'Invoice No'], ['dateText', 'Invoice Date'], ['amountText', 'Invoice Amount'], ['balanceText', 'Balance']],
+  // Invoice Type: which documents the line is against (Purchase Entry, GRN, Opening Balance; on a receipt Sales Entry,
+  // Tax Invoice, Opening Balance), with how many of the party's are open.
+  vchInvType: { title: 'Select Invoice Type', letter: 'T', list: 'Invoice Types', plural: 'invoice types', columns: [['name', 'Invoice Type'], ['openText', 'Open']],
+    display: row => row.name,
+    get subtitle() { return `${vch.party?.name || ''}: the kind of document this line is against.`; },
+    rows: () => vchInvTypes().map(row => ({ ...row, openText: String(vchOpenOfType(row.id).length) })),
+    cardMeta: row => `${vchOpenOfType(row.id).length} open` },
+  // Against: the "Select Against" popup of the party's open documents of the line's Invoice Type (one not already on
+  // another line), fetched when the supplier / customer is chosen.
+  vchInvoice: { title: 'Select Against', letter: 'A', list: 'Open Documents', plural: 'open documents',
+    columns: [['number', 'Document No'], ['typeText', 'Invoice Type'], ['dateText', 'Date'], ['amountText', 'Amount'], ['balanceText', 'Balance']],
     display: row => row.number,
-    get subtitle() { return `${vch.party?.name || ''}: invoices with something left to ${vch.kind === 'payment' ? 'pay' : 'receive'}, oldest first.`; },
+    get subtitle() { return `${vch.party?.name || ''}: documents with something left to ${vch.kind === 'payment' ? 'pay' : 'receive'}, oldest first.`; },
     search: 'Search invoice number...',
     cardMeta: row => [row.dateText, row.partyRef && row.partyRef !== 'Opening Balance' ? `Ref ${row.partyRef}` : row.partyRef,
       `Amount ${vchMoney(row.amount)}`, `Balance ${vchMoney(row.balance)}`].filter(Boolean).join(' • '),
     rows: field => {
       const mine = field?.closest?.('tr');
       const used = new Set([...vchEl('refs').querySelectorAll('tr')].filter(tr => tr !== mine).map(tr => vchRowRef(tr)).filter(Boolean));
-      return (vch.party?.invoices || []).filter(row => !used.has(row.ref)).map(row => ({ ...row, id: row.ref, code: row.number, dateText: vchDate(row.date) || '—',
+      const type = mine ? vchRowInvType(mine) : '';
+      return (type ? vchOpenOfType(type) : vch.party?.invoices || []).filter(row => !used.has(row.ref)).map(row => ({ ...row, id: row.ref, code: row.number,
+        typeText: vchInvTypeName(vchRefType(row.ref)), dateText: vchDate(row.date) || '—',
         amountText: vchMoney(row.amount), balanceText: vchMoney(row.balance) }));
     } },
   vchNamed: { plural: 'names', display: row => row.name, meta: row => row.contact || '',
@@ -22786,6 +22800,18 @@ function vchRemoveButton(label) {
 }
 
 /* ---------- Lines against invoices (supplier / customer) ---------- */
+// Invoice Type of a line: the kind of its document, from the ref (pe:4, grn:9, se:2, ti:7, opening).
+const VCH_INV_TYPES = {
+  payment: [{ id: 'pe', name: 'Purchase Entry' }, { id: 'grn', name: 'GRN' }, { id: 'opening', name: 'Opening Balance' }],
+  receipt: [{ id: 'se', name: 'Sales Entry' }, { id: 'ti', name: 'Tax Invoice' }, { id: 'opening', name: 'Opening Balance' }],
+};
+const vchInvTypes = () => VCH_INV_TYPES[vch.kind] || VCH_INV_TYPES.payment;
+const vchRefType = ref => String(ref || '').split(':')[0];
+const vchInvTypeName = id => vchInvTypes().find(row => row.id === id)?.name || '';
+const vchOpenOfType = id => (vch.party?.invoices || []).filter(row => vchRefType(row.ref) === id);
+const vchRowInvType = tr => tr.querySelector('[data-lookup="vchInvType"]')?.parentElement.querySelector('input[type="hidden"]').value || '';
+// A new line's Invoice Type: the first type the party has open (Purchase Entry first), else Purchase Entry / Sales Entry.
+const vchDefaultInvType = () => (vchInvTypes().find(row => vchOpenOfType(row.id).length) || vchInvTypes()[0]).id;
 const vchRowKind = tr => tr.querySelector('[data-lookup="vchRefType"]').parentElement.querySelector('input[type="hidden"]').value || 'against';
 // The row's invoice: the one picked in its Select Invoice popup.
 const vchRowRef = tr => (vchRowKind(tr) === 'against' ? tr.querySelector('[data-lookup="vchInvoice"]')?.parentElement.querySelector('input[type="hidden"]').value || '' : '');
@@ -22799,32 +22825,51 @@ function vchRefRow(line = {}) {
   fillLookup(type.input, VCH_REF_TYPES.find(row => row.id === (line.kind || 'against')));
   const typeTd = el('td');
   typeTd.append(type.wrap);
+  const invTypeTd = el('td', 'vch-c-invtype');
   const refTd = el('td', 'vch-c-inv');
   const alloc = vchAmountInput();
   alloc.dataset.vchAlloc = '';
   if (line.amount) alloc.value = vchMoney(line.amount);
   const allocTd = el('td', 'num');
   allocTd.append(alloc);
-  tr.append(typeTd, refTd, el('td', 'vch-c-date'), el('td', 'num'), allocTd, el('td', 'num vch-left'), el('td', 'vch-c-x'));
+  tr.append(typeTd, invTypeTd, refTd, el('td', 'vch-c-date'), el('td', 'num'), allocTd, el('td', 'num vch-left'), el('td', 'vch-c-x'));
   tr.lastChild.append(vchRemoveButton('Remove this line'));
   vchRefRowShape(tr, line);
   return tr;
 }
-// The invoice cell follows the type: an invoice to pick (Agst Ref) or a note (Advance, On Account).
+// The cells follow the Type of Ref: Agst Ref has an Invoice Type and the document to pick (Against); Advance and On
+// Account a note.
 function vchRefRowShape(tr, line = {}) {
   const kind = vchRowKind(tr);
-  const cell = tr.children[1];
+  const typeCell = tr.children[1];
+  const cell = tr.children[2];
   if (kind === 'against') {
-    const pick = vchLookup('vchInvoice', 'Select invoice', 'vch-lk-inv');
-    pick.input.dataset.enterSkipFilled = '';     // Enter passes a filled one by (click, F2 or arrows still reach it)
-    if (line.ref) fillLookup(pick.input, { id: line.ref, number: vchInvoiceOf(line.ref)?.number || line.number || line.ref });
-    cell.replaceChildren(pick.wrap);
+    const keep = vchRowInvType(tr);
+    const invType = vchLookup('vchInvType', 'Invoice type', 'vch-lk-invtype');
+    invType.input.dataset.enterSkipFilled = '';
+    const typeId = line.ref ? vchRefType(line.ref) : keep || vchDefaultInvType();
+    fillLookup(invType.input, { id: typeId, name: vchInvTypeName(typeId) || typeId });
+    typeCell.replaceChildren(invType.wrap);
+    vchAgainstCell(tr, line);
   } else {
+    typeCell.replaceChildren();
+    typeCell.textContent = '—';
     const note = el('input', 'vch-in vch-in-note');
     Object.assign(note, { type: 'text', maxLength: 255, placeholder: kind === 'advance' ? 'Advance note (optional)' : 'On account note (optional)' });
     note.dataset.vchNote = '';
     note.value = line.description || '';
     cell.replaceChildren(note);
+  }
+}
+// Against: the document to pick, of the line's Invoice Type ("Select purchase entry").
+function vchAgainstCell(tr, line = {}) {
+  const cell = tr.children[2];
+  {
+    const name = vchInvTypeName(vchRowInvType(tr)) || 'invoice';
+    const pick = vchLookup('vchInvoice', `Select ${name === 'GRN' ? name : name.toLowerCase()}`, 'vch-lk-inv');
+    pick.input.dataset.enterSkipFilled = '';     // Enter passes a filled one by (click, F2 or arrows still reach it)
+    if (line.ref) fillLookup(pick.input, { id: line.ref, number: vchInvoiceOf(line.ref)?.number || line.number || line.ref });
+    cell.replaceChildren(pick.wrap);
   }
 }
 const vchRowFilled = tr => Boolean(vchRowRef(tr)) || vchParse(vchRowAlloc(tr).value) > 0 || vchRowKind(tr) !== 'against'
@@ -22885,15 +22930,15 @@ function vchRecalc() {
       const ref = vchRowRef(tr);
       const invoice = ref ? vchInvoiceOf(ref) : null;
       const kind = vchRowKind(tr);
-      tr.children[2].textContent = invoice ? (invoice.date ? vchDate(invoice.date) : '—') : kind === 'against' ? '' : '—';
-      tr.children[3].textContent = invoice ? vchMoney(invoice.amount) : kind === 'against' ? '' : '—';
+      tr.children[3].textContent = invoice ? (invoice.date ? vchDate(invoice.date) : '—') : kind === 'against' ? '' : '—';
+      tr.children[4].textContent = invoice ? vchMoney(invoice.amount) : kind === 'against' ? '' : '—';
       if (invoice && !over) {
         against += value;
         const left = pbNum(invoice.balance) - value;
         over = left < -0.0005;
-        tr.children[5].textContent = vchMoney(left);
+        tr.children[6].textContent = vchMoney(left);
       } else {
-        tr.children[5].textContent = kind === 'against' ? '' : '—';
+        tr.children[6].textContent = kind === 'against' ? '' : '—';
       }
     }
     input.classList.toggle('is-error', over);
@@ -22914,6 +22959,9 @@ function vchRecalc() {
   vchEl('sum-after').textContent = `${vchMoney(outstanding - against)} ${vchCurrency()}`;
   vchEl('sum-total').textContent = vchMoney(total);
   vchEl('sum-total').classList.toggle('is-error', total < 0);
+  // Total Outstanding, Open Invoices, Paying Now, Balance After: only while the supplier / customer chosen owes something.
+  const due = book && Boolean(vch.party) && outstanding > 0.0005;
+  for (const node of vchEl('form').querySelectorAll('[data-sum="due"]')) node.hidden = !due;
   const held = book ? pbNum(vch.party?.advance) : 0;
   vchEl('sum-adv-row').hidden = held <= 0.0005;
   vchEl('sum-adv-label').textContent = vch.kind === 'payment' ? 'Advance Already Paid' : 'Advance Already Received';
@@ -23615,6 +23663,12 @@ function vchInit() {
     }
     vchRecalc();
   });
+  // Arriving on the amount selects it: what is typed replaces the filled-in total (30 → 30, not 77.70030).
+  // A click's mouseup would put the caret back where it landed: the first mouseup after arriving keeps the selection.
+  let amountArrived = false;
+  vchEl('party-amount').addEventListener('focus', () => { amountArrived = true; vchEl('party-amount').select(); });
+  vchEl('party-amount').addEventListener('mouseup', event => { if (amountArrived) { event.preventDefault(); vchEl('party-amount').select(); } amountArrived = false; });
+  vchEl('party-amount').addEventListener('keydown', () => { amountArrived = false; });
   vchEl('party-amount').addEventListener('input', () => { vch.amountTyping = true; vchDistribute(); });
   vchEl('party-amount').addEventListener('blur', () => { vch.amountTyping = false; vchRecalc(); });
   vchEl('charges').addEventListener('input', () => vchRecalc());
@@ -23631,7 +23685,13 @@ function vchInit() {
       target.closest('.fp-lookup-wrap')?.classList.remove('is-error');
       if (target.dataset.lookup === 'vchRefType') {
         vchRefRowShape(tr);
-        if (vchRowKind(tr) !== 'against') tr.children[2].textContent = '—';
+      } else if (target.dataset.lookup === 'vchInvType') {
+        // Another Invoice Type: the document picked before (of the old type) goes, and the allocation with it.
+        const ref = vchRowRef(tr);
+        if (ref && vchRefType(ref) !== vchRowInvType(tr)) {
+          vchAgainstCell(tr);
+          vchRowAlloc(tr).value = '';
+        } else if (!ref) vchAgainstCell(tr);
       } else if (target.dataset.lookup === 'vchInvoice') {
         // An invoice picked: its date and amount show, and the allocation is what is left on it.
         const invoice = vchInvoiceOf(vchRowRef(tr));
@@ -23655,8 +23715,8 @@ function vchInit() {
 }
 
 /* ---------- Voucher list (#vchl-page: #/entry/payment-voucher, #/entry/receipt-voucher) ----------
-   The saved vouchers of the kind, newest first: Total / Total Paid (Received) / Cleared / Pending over what is listed,
-   search (voucher no, name, invoice numbers, cheque no), Mode, Status and a date range, pages of 10, Export (Excel).
+   The saved vouchers of the kind, newest first: search (voucher no, name, invoice numbers, cheque no), and under
+   Mode, Status and a date range beside it, pages of 10, Export (Excel).
    A row: the number opens its PDF (View), Edit opens the voucher (#/…/edit), PDF the document preview, Delete asks first.
    New Payment / New Receipt (Alt+N) opens a new voucher (#/…/new); saving or leaving it comes back here. */
 const VCHL_PER_PAGE = 10;
@@ -23664,8 +23724,6 @@ const VCHL_CLEARED = ['Cleared', 'Paid', 'Received'];      // settled; Bounced /
 const vchl = { kind: 'payment', rows: [], setup: {}, page: 1, highlight: null, seq: 0 };
 const vchlEl = suffix => byId(`vchl-${suffix}`);
 const vchlCfg = () => VCH_KINDS[vchl.kind];
-// A voucher's amount in the company's currency (another currency at the fixed rates).
-const vchlBase = row => (row.currency && row.currency !== BASE_CURRENCY && rateToBase(row.currency) ? pbNum(row.total) * rateToBase(row.currency) : pbNum(row.total));
 const vchlTone = status => ((vchl.setup[vchl.kind]?.void || VOUCHER_VOID_FALLBACK).includes(status) ? 'is-void' : VCHL_CLEARED.includes(status) ? 'is-ok' : 'is-wait');
 const VOUCHER_VOID_FALLBACK = ['Bounced', 'Cancelled', 'Failed'];
 
@@ -23690,51 +23748,75 @@ function vchlTexts() {
   byId('vchl-page').dataset.kind = vchl.kind;
   vchlEl('title').textContent = `${cfg.word} Vouchers`;
   vchlEl('new-label').textContent = `New ${cfg.word}`;
-  vchlEl('stat-count-label').textContent = `Total ${cfg.word}s`;
-  vchlEl('stat-total-label').textContent = payment ? 'Total Paid' : 'Total Received';
+  vchlEl('key-new').textContent = `New ${cfg.word}`;
+  vchlEl('heading').textContent = `All ${cfg.word} Vouchers`;
   vchlEl('h-date').textContent = `${cfg.word} Date`;
   vchlEl('h-party').textContent = payment ? 'Payee' : 'Payer';
   vchlEl('h-type').textContent = `${cfg.word} Type`;
   vchlEl('h-mode').textContent = `${cfg.word} Mode`;
   vchlEl('h-amount').textContent = `Amount (${BASE_CURRENCY})`;
-  vchlEl('search').placeholder = `Search voucher no, ${payment ? 'payee' : 'payer'} or invoice`;
-  for (const node of byId('vchl-page').querySelectorAll('[data-vchl-cur]')) node.textContent = BASE_CURRENCY;
+  vchlEl('search').placeholder = `Search voucher no, ${payment ? 'payee' : 'payer'}...`;
 }
 
-// The Mode and Status choices: every mode, and the statuses this kind of voucher can have (and any saved one).
-function vchlFillFilters() {
-  const setup = vchl.setup[vchl.kind] || {};
-  const fill = (select, first, names) => {
-    const keep = select.value;
-    select.replaceChildren(new Option(first, ''), ...names.map(name => new Option(name, name)));
-    select.value = names.includes(keep) ? keep : '';
-  };
-  const modes = setup.modes || ['Cash', 'Bank Transfer', 'Cheque', 'Card', 'Online Payment'];
-  const statuses = [...new Set([...Object.values(setup.statuses || {}).flat(), ...vchl.rows.map(row => row.status)].filter(Boolean))];
-  fill(vchlEl('mode'), 'All Modes', modes);
-  fill(vchlEl('status'), 'All Status', statuses);
+/* Filter (F): the Filter popup (#pb-filter), as the Sales / Purchase Entry lists': All (search and tick the vouchers to
+   show; none ticked: all), Date (the payment / receipt date From – To, or a year / month), Payee / Payer and Value
+   (the total, = < >). Nothing changes on the list until Apply Filters; the button then reads Filter (n). */
+const vchlPartyOf = row => {
+  const id = row.partyId;
+  const key = id && row.partyType === 'Supplier' ? `sup:${id}` : id && row.partyType === 'Customer' ? `cus:${id}`
+    : `name:${String(row.name || '').trim().toLowerCase()}`;
+  return row.name ? [{ key, code: '', name: row.name }] : [];
+};
+const VCHL_DOC_FILTER = {
+  tabs: ['all', 'date', 'party', 'value'], short: 'Voucher', parties: vchlPartyOf,
+  details: row => [row.name || '—', [row.type, row.mode, row.status, row.invoices && `Inv ${row.invoices}`].filter(Boolean).join(' · ')],
+  searchText: row => [row.name, row.invoices, row.instrumentNo, row.type, row.partyType, row.mode, row.status, row.sourceName].join(' '),
+  dateMatch: (row, { from, to }) => (!from || row.date >= from) && (!to || row.date <= to),
+};
+const vchlFilterList = {
+  config: { nouns: 'Payment Vouchers', docFilter: VCHL_DOC_FILTER },
+  many: 'payment vouchers',
+  rows: [], shown: [], applied: new Set(), facets: pbfEmpty(), range: { from: '', to: '' },
+  count: n => `${n} voucher${n === 1 ? '' : 's'}`,
+  $: name => vchlEl(name === 'filter' ? 'filter-btn' : name),
+  render: () => { vchl.page = 1; vchlRender(); },
+};
+function vchlFilterReset() {
+  Object.assign(vchlFilterList, { applied: new Set(), facets: pbfEmpty(), range: { from: '', to: '' } });
+}
+// The popup's rows carry the total as grandTotal (Value) and the payment / receipt date as createdOn (Date).
+const vchlFilterRow = row => Object.assign(row, { grandTotal: row.total, createdOn: row.date });
+function vchlOpenFilter() {
+  const cfg = vchlCfg();
+  const payment = vchl.kind === 'payment';
+  Object.assign(VCHL_DOC_FILTER, { partyTab: payment ? 'Payee' : 'Payer', partyNoun: payment ? 'Payee' : 'Payer',
+    searchHint: `${payment ? 'payee' : 'payer'}, invoice, mode or status` });
+  vchlFilterList.config.nouns = `${cfg.word} Vouchers`;
+  vchlFilterList.many = `${cfg.word.toLowerCase()} vouchers`;
+  vchlFilterList.rows = vchl.rows.map(vchlFilterRow);
+  openPbFilter(vchlFilterList);
+}
+// Filter (n): ticked vouchers, a date range, and Payee / Value.
+function vchlSyncFilterButton() {
+  const { applied, range, facets } = vchlFilterList;
+  const count = (applied.size ? 1 : 0) + (range.from || range.to ? 1 : 0) + pbfActive(facets);
+  vchlEl('filter-label').textContent = count ? `Filter (${count})` : 'Filter';
+  vchlEl('filter-btn').classList.toggle('is-on', count > 0);
 }
 
 function vchlFiltered() {
   const q = vchlEl('search').value.trim().toLowerCase();
-  const mode = vchlEl('mode').value;
-  const status = vchlEl('status').value;
-  const from = vchlEl('from').value;
-  const to = vchlEl('to').value;
+  const { applied, range } = vchlFilterList;
+  const facets = { ...vchlFilterList.facets, ...range };
   return vchl.rows.filter(row => (!q || [row.code, row.name, row.invoices, row.instrumentNo, row.type, row.partyType, row.sourceName]
     .some(text => String(text || '').toLowerCase().includes(q)))
-    && (!mode || row.mode === mode) && (!status || row.status === status)
-    && (!from || row.date >= from) && (!to || row.date <= to));
+    && (!applied.size || applied.has(row.code))
+    && pbfPass(VCHL_DOC_FILTER, facets, vchlFilterRow(row)));
 }
 
 function vchlRender() {
   const rows = vchlFiltered();
-  const live = rows.filter(row => vchlTone(row.status) !== 'is-void');
-  const sum = list => list.reduce((total, row) => total + vchlBase(row), 0);
-  vchlEl('stat-count').textContent = String(rows.length);
-  vchlEl('stat-total').textContent = pbShow(sum(live));
-  vchlEl('stat-cleared').textContent = pbShow(sum(live.filter(row => vchlTone(row.status) === 'is-ok')));
-  vchlEl('stat-pending').textContent = pbShow(sum(live.filter(row => vchlTone(row.status) === 'is-wait')));
+  vchlSyncFilterButton();
   // The page with the voucher just saved, else the one being looked at (or the last there is).
   const pages = Math.max(1, Math.ceil(rows.length / VCHL_PER_PAGE));
   const marked = vchl.highlight ? rows.findIndex(row => row.code === vchl.highlight) : -1;
@@ -23819,7 +23901,6 @@ async function vchlLoad({ quiet = true } = {}) {
     if (seq !== vchl.seq) return;
     vchl.rows = rows;
     vchl.setup[kind] = setup;
-    vchlFillFilters();
     vchlRender();
     if (!quiet) showToast('Refreshed', `${rows.length} ${vchlCfg().word.toLowerCase()} voucher${rows.length === 1 ? '' : 's'}.`);
   } catch (error) {
@@ -23837,8 +23918,9 @@ function vchlOpen(kind) {
     vchl.rows = [];
     vchl.page = 1;
     vchlEl('rows').replaceChildren();
-    for (const name of ['search', 'mode', 'status', 'from', 'to']) vchlEl(name).value = '';
+    vchlEl('search').value = '';
     vchl.filterKey = null;
+    vchlFilterReset();
   }
   vchlTexts();
   vchlLoad();
@@ -23878,6 +23960,7 @@ function vchlExport() {
 // Keys: Esc back to the menu, Shift+N (or Alt+N) a new voucher, ↑ ↓ along the rows, Enter on a row edits it.
 function vchlKeys(event) {
   if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  if (byId('pb-filter').open) return handlePbFilterKeys(event);   // Filter (#pb-filter)
   const target = event.target;
   if (event.key === 'Escape') {
     event.preventDefault();
@@ -23889,6 +23972,19 @@ function vchlKeys(event) {
   if (event.key.toLowerCase() === 'n' && !event.ctrlKey && !event.metaKey && ((event.shiftKey && !event.altKey && !typing) || (event.altKey && !event.shiftKey))) {
     event.preventDefault();
     if (!event.repeat) location.hash = `#/${vchlCfg().route}/new`;
+    return true;
+  }
+  // F (not while typing): the Filter popup. / : the search.
+  const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !isTextEntry(target) && target.tagName !== 'SELECT';
+  if (plain && event.key.toLowerCase() === 'f') {
+    event.preventDefault();
+    if (!event.repeat) vchlOpenFilter();
+    return true;
+  }
+  if (plain && event.key === '/') {
+    event.preventDefault();
+    vchlEl('search').focus();
+    vchlEl('search').select();
     return true;
   }
   const rows = [...vchlEl('rows').rows];
@@ -23910,8 +24006,6 @@ function vchlKeys(event) {
 
 function vchlInit() {
   const page = byId('vchl-page');
-  vchDateField(vchlEl('from'));
-  vchDateField(vchlEl('to'));
   for (const kind of Object.keys(VCH_KINDS)) {
     FORM_PAGES[VCH_KINDS[kind].route] = { page: 'vchl', alwaysReset: true, isEditing: () => false,
       reset: () => vchlOpen(kind), firstField: () => byId('vchl-page').querySelector('[data-vchl="new"]') };
@@ -23919,6 +24013,7 @@ function vchlInit() {
   FORM_KEY_HANDLERS.vchl = vchlKeys;
   page.addEventListener('click', event => {
     const top = event.target.closest('[data-vchl]')?.dataset.vchl;
+    if (top === 'filter') { vchlOpenFilter(); return; }
     if (top === 'refresh') { vchl.setup[vchl.kind] = null; vchlLoad({ quiet: false }); return; }
     if (top === 'back') { leavePageToMenu(); return; }
     if (top === 'new') { location.hash = `#/${vchlCfg().route}/new`; return; }
@@ -23937,18 +24032,15 @@ function vchlInit() {
     const tr = event.target.closest('tr');
     if (tr && !event.target.closest('button')) vchlPdf(Number(tr.dataset.id));
   });
-  // A filter changed: back to page 1. Only when one really did (leaving a date fires change too, and redrawing then
-  // would take away the row button being clicked).
+  // The search changed: back to page 1 (only when it really did).
   const again = () => {
-    const key = JSON.stringify(['search', 'mode', 'status', 'from', 'to'].map(name => vchlEl(name).value));
+    const key = vchlEl('search').value;
     if (key === vchl.filterKey) return;
     vchl.filterKey = key;
     vchl.page = 1;
     vchlRender();
   };
   vchlEl('search').addEventListener('input', again);
-  for (const name of ['mode', 'status']) vchlEl(name).addEventListener('change', again);
-  for (const name of ['from', 'to']) for (const type of ['input', 'change']) vchlEl(name).addEventListener(type, again);   // a full date or a cleared one
 }
 
 /* ---------- Purchase Entry (Transaction Entry, PUR-0001) ----------
@@ -27582,7 +27674,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   const columns = [
     [['grn', 'pe', 'se', 'sr', 'prt', 'pv', 'rv'].includes(spec.key) ? '#' : 'SL.NO', 'sno', (l, i) => i + 1],
     ...(spec.key === 'pr' ? [['Item Code', 'code', l => l.itemCode]] : []),
-    [voucher ? (doc.vchBook ? 'Invoice / Particulars' : 'Ledger Account / Particulars') : 'Item Name', 'name', l => l.itemName],
+    [voucher ? (doc.vchBook ? 'Invoice Number' : 'Ledger Account / Particulars') : 'Item Name', 'name', l => l.itemName],
     // A multi-supplier sales order's All Suppliers copy: each line's supplier, after the item.
     ...(doc.showLineSupplier ? [['Supplier', 'supplier', l => l.supplierName]] : []),
     ...{
