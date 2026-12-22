@@ -5738,7 +5738,6 @@ body[data-page="vch"] {
 .vch-sel:has(option[value=""]:checked) { color: #9aa9b6; font-weight: 500; }
 .vch-sel option { color: #1f2d3a; font-weight: 500; }
 .vch-sel:disabled { cursor: not-allowed; opacity: .7; }
-.vch-lk-inv .vch-in { cursor: text; }
 
 /* Narration: a fixed box, no resize grip in the corner */
 .vch-narr-box { resize: none; }

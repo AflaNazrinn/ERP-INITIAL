@@ -22735,13 +22735,19 @@ Object.assign(LOOKUPS, {
     get subtitle() { return vchIsBook() ? `Choose the ${vchPartyType().toLowerCase()}: their open invoices are listed to allocate.` : 'Choose the employee.'; },
     search: 'Search by name or code...', cardMeta: row => [row.code, row.country || row.contact].filter(Boolean).join(' • '),
     rows: async () => (vchIsBook() ? loadLookup(vchCfg().bookLookup) : (vch.setup?.employees || [])) },
-  // Invoice Number: a searchable dropdown (type the number, or ↓ to list them) of the party's open invoices.
-  vchInvoice: { plural: 'open invoices', display: row => row.number,
-    meta: row => [row.dateText, `Left ${vchMoney(row.balance)}`].filter(Boolean).join(' · '),
+  // Invoice Number: the "Select Invoice" popup of the party's open invoices (one not already on another line).
+  vchInvoice: { title: 'Select Invoice', letter: 'I', list: 'Open Invoices', plural: 'open invoices',
+    columns: [['number', 'Invoice No'], ['dateText', 'Invoice Date'], ['amountText', 'Invoice Amount'], ['balanceText', 'Balance']],
+    display: row => row.number,
+    get subtitle() { return `${vch.party?.name || ''}: invoices with something left to ${vch.kind === 'payment' ? 'pay' : 'receive'}, oldest first.`; },
+    search: 'Search invoice number...',
+    cardMeta: row => [row.dateText, row.partyRef && row.partyRef !== 'Opening Balance' ? `Ref ${row.partyRef}` : row.partyRef,
+      `Amount ${vchMoney(row.amount)}`, `Balance ${vchMoney(row.balance)}`].filter(Boolean).join(' • '),
     rows: field => {
-      const mine = (field || suggest.field || document.activeElement)?.closest?.('tr');
+      const mine = field?.closest?.('tr');
       const used = new Set([...vchEl('refs').querySelectorAll('tr')].filter(tr => tr !== mine).map(tr => vchRowRef(tr)).filter(Boolean));
-      return (vch.party?.invoices || []).filter(row => !used.has(row.ref)).map(row => ({ ...row, id: row.ref, dateText: vchDate(row.date) }));
+      return (vch.party?.invoices || []).filter(row => !used.has(row.ref)).map(row => ({ ...row, id: row.ref, code: row.number, dateText: vchDate(row.date) || '—',
+        amountText: vchMoney(row.amount), balanceText: vchMoney(row.balance) }));
     } },
   vchNamed: { plural: 'names', display: row => row.name, meta: row => row.contact || '',
     rows: () => (vch.setup?.named || []).filter(row => row.type === vchPartyType()) },
@@ -22781,16 +22787,8 @@ function vchRemoveButton(label) {
 
 /* ---------- Lines against invoices (supplier / customer) ---------- */
 const vchRowKind = tr => tr.querySelector('[data-lookup="vchRefType"]').parentElement.querySelector('input[type="hidden"]').value || 'against';
-// The row's invoice: the one picked, or the one whose number is typed in full (its date and amount fill in at once).
-function vchRowRef(tr) {
-  if (vchRowKind(tr) !== 'against') return '';
-  const input = tr.querySelector('[data-suggest="vchInvoice"]');
-  if (!input) return '';
-  const picked = lookupIdInput(input).value;
-  if (picked) return picked;
-  const typed = input.value.trim().toUpperCase();
-  return typed ? (vch.party?.invoices || []).find(row => row.number.toUpperCase() === typed)?.ref || '' : '';
-}
+// The row's invoice: the one picked in its Select Invoice popup.
+const vchRowRef = tr => (vchRowKind(tr) === 'against' ? tr.querySelector('[data-lookup="vchInvoice"]')?.parentElement.querySelector('input[type="hidden"]').value || '' : '');
 const vchRowAlloc = tr => tr.querySelector('[data-vch-alloc]');
 const vchInvoiceOf = ref => (vch.party?.invoices || []).find(row => row.ref === ref) || null;
 
@@ -22817,22 +22815,10 @@ function vchRefRowShape(tr, line = {}) {
   const kind = vchRowKind(tr);
   const cell = tr.children[1];
   if (kind === 'against') {
-    const wrap = el('span', 'fp-input-wrap fp-suggest-wrap vch-sg vch-lk-inv');
-    const input = el('input', 'vch-in');
-    Object.assign(input, { type: 'text', spellcheck: false, autocomplete: 'off', placeholder: 'Search invoice' });
-    input.dataset.suggest = 'vchInvoice';
-    input.dataset.enterSkipFilled = '';
-    input.setAttribute('role', 'combobox');
-    input.setAttribute('aria-autocomplete', 'list');
-    input.setAttribute('aria-expanded', 'false');
-    const hidden = el('input');
-    hidden.type = 'hidden';
-    const list = el('ul', 'fp-suggest');
-    list.setAttribute('role', 'listbox');
-    list.hidden = true;
-    wrap.append(input, hidden, list);
-    if (line.ref) fillLookup(input, { id: line.ref, number: vchInvoiceOf(line.ref)?.number || line.number || line.ref });
-    cell.replaceChildren(wrap);
+    const pick = vchLookup('vchInvoice', 'Select invoice', 'vch-lk-inv');
+    pick.input.dataset.enterSkipFilled = '';     // Enter passes a filled one by (click, F2 or arrows still reach it)
+    if (line.ref) fillLookup(pick.input, { id: line.ref, number: vchInvoiceOf(line.ref)?.number || line.number || line.ref });
+    cell.replaceChildren(pick.wrap);
   } else {
     const note = el('input', 'vch-in vch-in-note');
     Object.assign(note, { type: 'text', maxLength: 255, placeholder: kind === 'advance' ? 'Advance note (optional)' : 'On account note (optional)' });
@@ -23316,7 +23302,7 @@ function vchPayload() {
       const kind = vchRowKind(tr);
       const ref = vchRowRef(tr);
       if (kind === 'against' && !(amount > 0) && !Number.isNaN(amount)) continue;   // the blank line, or an invoice not paid now
-      if (kind === 'against' && !ref) { fail(tr.querySelector('[data-suggest="vchInvoice"]'), 'Choose the invoice for this amount.'); continue; }
+      if (kind === 'against' && !ref) { fail(tr.querySelector('[data-lookup="vchInvoice"]'), 'Choose the invoice for this amount.'); continue; }
       if (!(amount > 0)) { fail(vchRowAlloc(tr), 'Enter the amount for this line.'); continue; }
       lines.push({ kind, ref, description: tr.querySelector('[data-vch-note]')?.value.trim() || '', amount: String(amount) });
     } else {
@@ -23646,27 +23632,16 @@ function vchInit() {
       if (target.dataset.lookup === 'vchRefType') {
         vchRefRowShape(tr);
         if (vchRowKind(tr) !== 'against') tr.children[2].textContent = '—';
-      } else if (target.dataset.suggest === 'vchInvoice') {
-        if (!suggest.picking) lookupIdInput(target).value = '';   // typing: the invoice is the one whose number is typed in full
+      } else if (target.dataset.lookup === 'vchInvoice') {
+        // An invoice picked: its date and amount show, and the allocation is what is left on it.
         const invoice = vchInvoiceOf(vchRowRef(tr));
-        if (invoice && (suggest.picking || !vchParse(vchRowAlloc(tr).value))) vchRowAlloc(tr).value = vchMoney(invoice.balance);
+        if (invoice) vchRowAlloc(tr).value = vchMoney(invoice.balance);
       }
       vchKeepBlankRow();
       vchRecalc();
     });
     body.addEventListener('focusout', event => {
       const field = event.target;
-      if (field.dataset.suggest === 'vchInvoice') {
-        setTimeout(() => {
-          const tr = field.closest('tr');
-          if (!tr?.isConnected) return;
-          const invoice = vchInvoiceOf(vchRowRef(tr));
-          if (invoice) fillLookup(field, { ...invoice, id: invoice.ref });
-          vchKeepBlankRow();
-          vchRecalc();
-        }, 30);
-        return;
-      }
       if (!field.matches('[data-vch-alloc]')) return;
       const v = vchParse(event.target.value);
       if (v > 0) event.target.value = vchMoney(v);
