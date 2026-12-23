@@ -70,6 +70,9 @@ const PERMISSION_MODULES = [
         ['key' => 'quotation-request', 'name' => 'Quotation Request'],
         ['key' => 'purchase-order', 'name' => 'Purchase Order'],
         ['key' => 'grn', 'name' => 'Goods Receipt Note'],
+        ['key' => 'supplier-outstanding', 'name' => 'Supplier Outstanding'],   // view only: what is owed to each supplier
+        ['key' => 'supplier-ledger', 'name' => 'Supplier Ledger'],             // view only: one supplier's account between two dates
+        ['key' => 'supplier-aging', 'name' => 'Supplier Aging'],               // view only: what is owed, by days past due
     ]],
     ['key' => 'trade', 'name' => 'Trade Management', 'subs' => [
         ['key' => 'quotation', 'name' => 'Quotation'],
@@ -86,6 +89,7 @@ const PERMISSION_MODULES = [
         ['key' => 'margin-report', 'name' => 'Margin Report'],   // view only: the profit of each sale
         ['key' => 'payment-voucher', 'name' => 'Payment Voucher'],
         ['key' => 'receipt-voucher', 'name' => 'Receipt Voucher'],
+        ['key' => 'debit-note', 'name' => 'Debit Note'],
     ]],
     ['key' => 'returns', 'name' => 'Return & Replacement', 'subs' => [
         ['key' => 'sales-return', 'name' => 'Sales Return'],
@@ -135,6 +139,9 @@ const PERMISSION_ENDPOINTS = [
     'quotation-requests'    => 'purchase-book/quotation-request',
     'purchase-orders'       => 'purchase-book/purchase-order',
     'grns'                  => 'purchase-book/grn',
+    'supplier-outstanding'  => 'purchase-book/supplier-outstanding',
+    'supplier-ledger'       => 'purchase-book/supplier-ledger',
+    'supplier-aging'        => 'purchase-book/supplier-aging',
     'quotations'            => 'trade/quotation',
     'sales-orders'          => 'trade/sales-order',
     'delivery-notes'        => 'trade/delivery-note',
@@ -147,6 +154,7 @@ const PERMISSION_ENDPOINTS = [
     'margin-report'         => 'entry/margin-report',
     'payment-vouchers'      => 'entry/payment-voucher',
     'receipt-vouchers'      => 'entry/receipt-voucher',
+    'debit-notes'           => 'entry/debit-note',
     'sales-returns'         => 'returns/sales-return',
     'sales-replacements'    => 'returns/sales-replacement',
     'purchase-returns'      => 'returns/purchase-return',
@@ -174,7 +182,7 @@ const PERMISSION_ADMIN_WRITES = ['company-icon', 'company-seal', 'company-profil
 const PERMISSION_ADMIN_ONLY = ['users'];
 
 /* Endpoints whose reads need the view permission too (personal records and profits no other form reads). */
-const PERMISSION_GUARDED_READS = ['employees', 'employee-files', 'documents', 'leave-approvals', 'margin-report'];
+const PERMISSION_GUARDED_READS = ['employees', 'employee-files', 'documents', 'leave-approvals', 'margin-report', 'supplier-outstanding', 'supplier-ledger', 'supplier-aging'];
 
 const PERMISSION_DENIED = "You don't have permission to do this. Please contact your manager or admin.";
 

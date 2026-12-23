@@ -6,9 +6,10 @@ require_once __DIR__ . '/stock_report.php';      // stock_safe_transaction(): st
 
 /*
  * Transaction Entry › Purchase Entry (PUR-0001): a supplier's bill recorded in the books. The supplier and the
- * supplier's own invoice number, the purchase order and / or GRN it is for (either fills the lines on the screen),
- * the currency, priced item lines (quantity × rate, as purchase order lines with no VAT or line discount), a
- * discount on the total, remarks, signatory slots and the seal. Totals are worked out here with pb_totals().
+ * supplier's own invoice number and date, the purchase order and / or GRN it is for (either fills the lines on the screen),
+ * the currency, priced item lines (quantity × rate, as purchase order lines with no line discount), a
+ * VAT % per line (rates with VAT excluded or included, as the GRN / purchase order it is for), a discount on the total,
+ * shipping, remarks, signatory slots and the seal. Totals are worked out here with pb_totals().
  */
 
 function pe_format(array $row): array
@@ -27,6 +28,8 @@ function pe_format(array $row): array
         'itemCount' => $lines[0], 'totalQty' => $lines[1], 'name' => $supplier ? $supplier['supplier_name'] : 'No supplier',
         'supplierId' => $supplier ? (int) $row['supplier_id'] : null, 'supplierCode' => $supplier ? $supplier['supplier_code'] : '',
         'supplierName' => $supplier ? $supplier['supplier_name'] : '', 'supplierInvoiceNo' => $row['supplier_invoice_no'],
+        // The supplier's invoice date; none saved (an entry from before migration 2026_12_22_002): the purchase date.
+        'supplierInvoiceDate' => $row['supplier_invoice_date'] ?? $row['pe_date'],
         'purchaseOrderId' => $row['purchase_order_id'] === null ? null : (int) $row['purchase_order_id'], 'purchaseOrderCode' => $po,
         'grnId' => $row['grn_id'] === null ? null : (int) $row['grn_id'], 'grnCode' => $grn,
         'currency' => $row['currency'], 'vatMode' => $row['vat_mode'], 'subtotal' => $row['subtotal'], 'vatAmount' => $row['vat_amount'],
@@ -63,8 +66,8 @@ function purchase_entry_next_code(): string
 function purchase_entry_save(array $data, ?int $id = null): array
 {
     if ($id !== null) {
-        $data = array_replace(pb_as_input(purchase_entry_find($id), ['purchaseDate', 'supplierId', 'supplierInvoiceNo', 'purchaseOrderId',
-            'grnId', 'currency', 'vatMode', 'discountAmount']), $data);
+        $data = array_replace(pb_as_input(purchase_entry_find($id), ['purchaseDate', 'supplierId', 'supplierInvoiceNo', 'supplierInvoiceDate', 'purchaseOrderId',
+            'grnId', 'currency', 'vatMode', 'discountAmount', 'shipping']), $data);
     }
     $in = new Input($data);
     $supplierId = $in->id('supplierId', 'supplier', 'suppliers');
@@ -72,10 +75,11 @@ function purchase_entry_save(array $data, ?int $id = null): array
         'pe_date' => $in->date('purchaseDate', 'Date') ?? date('Y-m-d'),
         'supplier_id' => $supplierId,
         'supplier_invoice_no' => $in->text('supplierInvoiceNo', 'Supplier invoice number', 60),
+        'supplier_invoice_date' => $in->date('supplierInvoiceDate', 'Invoice date'),
         'purchase_order_id' => $in->id('purchaseOrderId', 'purchase order', 'purchase_orders'),
         'grn_id' => $in->id('grnId', 'GRN', 'grns'),
         'currency' => po_currency($in, $supplierId),
-        'vat_mode' => 'exclude',
+        'vat_mode' => $in->choice('vatMode', 'VAT mode', PB_VAT_MODES, 'exclude'),   // as the GRN / purchase order it is for
         'remarks' => pb_clean_html($in->text('remarks', 'Remarks', 20000)),
         'include_signatory' => pb_flag($data, 'includeSignatory'), 'attach_seal' => pb_flag($data, 'attachSeal'),
         'extra_signatories' => pb_signatories($in, $data),
@@ -83,17 +87,18 @@ function purchase_entry_save(array $data, ?int $id = null): array
     if ($supplierId === null) {
         $in->fail('supplierId', 'Select the supplier.');
     }
+    $v['supplier_invoice_date'] ??= $v['pe_date'];       // no invoice date typed: the purchase date
     $discount = (float) ($in->decimal('discountAmount', 'Discount amount', 14, 3) ?? '0');
+    $shipping = (float) ($in->decimal('shipping', 'Shipping price', 14, 3) ?? '0');
     $lines = pb_read_lines($in, 'po');
     $in->done();
-    foreach ($lines as &$line) {                       // quantity × rate: no VAT or line discount on a purchase entry
-        $line['vatRate'] = '0';
+    foreach ($lines as &$line) {                       // quantity × rate with the line's VAT %: no line discount on a purchase entry
         $line['discountPct'] = '0';
         $line['discountAmount'] = '0';
         $line['foc'] = false;
     }
     unset($line);
-    [$lines, $totals] = pb_totals($lines, 'po', 'exclude', $discount, 0.0);
+    [$lines, $totals] = pb_totals($lines, 'po', $v['vat_mode'], $discount, $shipping);
     $v += ['subtotal' => $totals['subtotal'], 'vat_amount' => $totals['vatAmount'], 'discount_amount' => $totals['discountAmount'],
         'shipping' => $totals['shipping'], 'grand_total' => $totals['grandTotal']];
     $id = stock_safe_transaction(static function () use ($id, $v, $lines): int {

@@ -205,6 +205,24 @@ function documents_expired_count(): int
 }
 
 /*
+ * The dashboard's Document Expiry tile (Company / Other Docs and employees' documents): { expired (past their expiry
+ * date), tenDays (expiring today … in 10 days), thirtyDays (in 11 … 30 days) }. The two windows do not overlap.
+ */
+function documents_expiry_counts(): array
+{
+    $today = date('Y-m-d');
+    $in10 = date('Y-m-d', strtotime('+10 days'));
+    $in30 = date('Y-m-d', strtotime('+30 days'));
+    $row = query(
+        "SELECT SUM(expiry_date < ?) AS expired, SUM(expiry_date BETWEEN ? AND ?) AS ten, SUM(expiry_date > ? AND expiry_date <= ?) AS thirty
+           FROM (SELECT expiry_date FROM company_documents WHERE expiry_date IS NOT NULL
+                 UNION ALL SELECT expiry_date FROM employee_documents WHERE expiry_date IS NOT NULL) d",
+        [$today, $today, $in10, $in10, $in30]
+    )->fetch();
+    return ['expired' => (int) $row['expired'], 'tenDays' => (int) $row['ten'], 'thirtyDays' => (int) $row['thirty']];
+}
+
+/*
  * Document › Report: every stored document (Company, Other and the employees'), soonest expiry first, those without one
  * last: [{ id, category: company | other | employee, name, originalName, expiryDate, remarks, employee: { id, code, name } | null }].
  */

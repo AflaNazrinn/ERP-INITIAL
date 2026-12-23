@@ -478,6 +478,22 @@ html.has-modal { overflow: hidden; }
 .qm-name { font-size: 22px; font-weight: 400; color: var(--ink-800); }   /* the shortcut letter (.qm-key) is the bold part */
 .qm-desc { font-size: 13px; font-weight: 400; line-height: 1.3; color: var(--ink-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* one line under each entry's name */
 .qm-chevron { flex: none; color: var(--ink-400); transition: transform .15s ease, color .15s ease; }
+/* Main menu: name only (no line under it) and lower rows, so all nine modules and Quit fit without scrolling. */
+.qm-view[data-view="main"] .qm-list { gap: 6px; padding: 14px 20px; }
+.qm-view[data-view="main"] .qm-item { min-height: clamp(44px, calc((100vh - 250px) / 9), 60px); gap: 14px; padding: 0 18px 0 14px; }
+.qm-view[data-view="main"] .qm-icon { width: 36px; height: 36px; }
+.qm-view[data-view="main"] .qm-name { font-size: 19px; }
+.qm-view[data-view="main"] .qm-desc { display: none; }
+/* Sub-menus (Masters, Purchase Book, Trade … and the views inside them) the same way: name only, lower rows, so a
+   module's pages fit without scrolling. Its description stays in the page (the module catalogue reads it). */
+.qm-view:not([data-view="main"]) .qm-list { gap: 5px; padding: 12px 20px; }
+.qm-view:not([data-view="main"]) .qm-item,
+.qm-view:not([data-view="main"]) .qm-list-fixed .qm-item-sm { min-height: 44px; gap: 14px; padding: 0 18px 0 12px; border-radius: 10px; }
+.qm-view:not([data-view="main"]) .qm-icon { width: 32px; height: 32px; }
+.qm-view:not([data-view="main"]) .qm-icon svg { width: 16px; height: 16px; }
+.qm-view:not([data-view="main"]) .qm-name { font-size: 17px; }
+.qm-view:not([data-view="main"]) .qm-desc { display: none; }
+.qm-view:not([data-view="main"]) .qm-section { margin-top: 4px; }
 
 /* Sub-menus (Masters, Purchase Book, Trade, Entry, Returns, Supply, Employee) use compact rows, per the Masters design. */
 /* Sub-menu rows are tighter than the main menu's so all nine Masters entries fit. */
@@ -2346,6 +2362,41 @@ body:is([data-page="pi"], [data-page="pi-list"], [data-page="ti"], [data-page="t
 .pe-items-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 12px; color: var(--ink-500); }
 .pe-items-foot kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-muted); font-family: var(--font-mono); font-size: 11px; color: var(--ink-700); }
 .pe-items-foot strong { color: var(--ink-900); }
+
+/* ---------- Debit Note (#dbn-page, #dbn-list-page; Transaction Entry › Debit Note) ----------
+   The Purchase Entry layout in a dark slate teal (header icon, Add Row, section bars, Total Debit Amount); the field
+   being edited in light cyan, as on the Transaction Entry pages. The body carries the theme too, for the popups. */
+.fp-theme-dbn,
+body:is([data-page="dbn"], [data-page="dbn-list"]) {
+  --accent: #2c5f6b;
+  --accent-hover: #234c56;
+  --accent-bar: #2c5f6b;
+  --accent-soft: #eef7f8;
+  --accent-soft-2: #d7ecef;
+  --accent-line: #b6d9df;
+  --accent-ink: #234c56;
+  --accent-ink-deep: #1b3c44;
+  --entry-bg: #8be3f3;
+  --entry-line: #2c5f6b;
+  --entry-ring: 0 0 0 3px rgba(44, 95, 107, .25);
+  --lk-search-glow: rgba(44, 95, 107, .15);
+}
+.fp-theme-dbn .fp-title { color: var(--ink-900); }
+.fp-theme-dbn .fp-req { color: #2c5f6b; }
+.fp-theme-dbn .pb-cell-name { background: #ecfeff; border-color: #a5f3fc; }
+.fp-theme-dbn .pb-btn { text-transform: uppercase; letter-spacing: .02em; }
+.fp-theme-dbn .pb-sum-po .pb-sum-grand dd { color: #2c5f6b; }
+.fp-theme-dbn .ml-btn-outline-green { border-color: #2c5f6b; color: #2c5f6b; }
+.fp-theme-dbn .ml-btn-outline-green:hover { background: #eef7f8; }
+.fp-theme-dbn .ml-table .ml-qty-ok { color: #2c5f6b; }
+.fp-theme-dbn .pb-list-table .ml-act[data-action="view"] { color: #2c5f6b; border-color: #b6d9df; }
+.pb-table-dbn { min-width: 960px; }
+.pb-table-dbn .pb-col-sno { display: none; }          /* no # column: Item Code comes first, as in the design */
+#dbn-page .fp-input[readonly]:not(.fp-input-code) { background: var(--surface-muted); }
+#dbn-page .fp-lookup:disabled { background: var(--surface-muted); color: var(--ink-400); cursor: not-allowed; }
+.dbn-sum .pb-sum-grand { margin-top: auto; }
+.dbn-left { margin: 6px 0 0; font-size: 12px; text-align: right; color: var(--ink-500); }
+.dbn-left.is-over { color: #b91c1c; font-weight: 700; }
 
 /* ---------- Return & Replacement pages (Sales Return; form and list) ----------
    The Trade Management layout in the Return & Replacement crimson. */
@@ -4620,6 +4671,24 @@ td.ul-col-actions .ul-act + .ul-act { margin-left: 8px; }
 
 /* Dashboard: the Expired Documents tile turns red when any have expired */
 .kpi-card.is-alert .kpi-value { color: var(--danger); }
+/* Dashboard: the Document Expiry tile, two columns wide, its three figures (Expired · In 10 days · In 30 days) each in
+   its own soft box: red / amber / violet when there are any, grey at zero. */
+.kpi-card-wide { grid-column: span 2; }
+.kpi-expiry { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.kpi-expiry-cell {
+  min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 10px;
+  border-radius: 8px; background: var(--surface-muted); border: 1px solid var(--line);
+}
+.kpi-expiry-n { font-size: clamp(18px, 1.4vw, 24px); font-weight: 900; line-height: 1.1; color: var(--ink-400); letter-spacing: -.02em; }
+.kpi-expiry-label { font-size: 11px; font-weight: 700; color: var(--ink-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-expiry-cell.is-expired.has-any { background: #fff1f2; border-color: #fecdd3; }
+.kpi-expiry-cell.is-expired.has-any .kpi-expiry-n, .kpi-expiry-cell.is-expired.has-any .kpi-expiry-label { color: var(--danger); }
+.kpi-expiry-cell.is-soon.has-any { background: #fffbeb; border-color: #fde68a; }
+.kpi-expiry-cell.is-soon.has-any .kpi-expiry-n, .kpi-expiry-cell.is-soon.has-any .kpi-expiry-label { color: #b45309; }
+.kpi-expiry-cell.is-later.has-any { background: var(--employee-soft); border-color: var(--employee-line); }
+.kpi-expiry-cell.is-later.has-any .kpi-expiry-n, .kpi-expiry-cell.is-later.has-any .kpi-expiry-label { color: var(--employee-ink); }
+/* Narrower screens: the tiles sit 4, 2 or 1 to a row and the tile is one column wide like the rest. */
+@media (max-width: 1100px) { .kpi-card-wide { grid-column: auto; } }
 
 /* Dashboard header, right side: one rounded bar holding Quick Menu │ the signed-in user │ the documents bell and
    Sign out. The items inside have no borders of their own (a soft highlight on hover), so the row reads as one
@@ -5832,3 +5901,243 @@ body:is([data-page="vch"], [data-page="vchl"]) {
 .vchl-clear { padding: 0 4px; border: 0; background: none; color: #dc2626; font: 600 12px var(--font-ui); cursor: pointer; white-space: nowrap; }
 .vchl-clear:hover { text-decoration: underline; }
 .vchl-clear[hidden] { display: none; }
+
+/* ---------- Supplier Outstanding (#sout-page, #/purchase-book/supplier-outstanding) ----------
+   The voucher list's table, pager and buttons (.vchl) in the Purchase Book green. */
+.sout { --vch: #3f7d4a; --vch-dark: #2f6239; --vch-soft: #eef6ef; }
+.sout-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.sout-kpi { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 16px 20px; border: 1px solid #e5ecf0; border-radius: 12px; background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.sout-kpi-label { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #334155; }
+.sout-kpi strong { font: 800 24px/1.15 var(--font-mono); color: var(--vch-ink); overflow-wrap: anywhere; }
+.sout-kpi strong small { font-size: 14px; }
+.sout-kpi-note { font-size: 11.5px; color: var(--vch-mute); }
+.sout-kpi.is-main { border-color: var(--vch); background: var(--vch); }
+.sout-kpi.is-main .sout-kpi-label, .sout-kpi.is-main strong, .sout-kpi.is-main .sout-kpi-note { color: #fff; }
+.sout-toolbar { flex-wrap: wrap; }
+.sout-heading { flex: 1 1 auto; display: flex; align-items: baseline; gap: 12px; margin: 0; padding-left: 10px; border-left: 4px solid var(--vch);
+  font-size: 15px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--vch-ink); }
+.sout-heading small { font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--vch-mute); }
+.sout .sout-search { flex: 0 1 420px; }
+.sout-table td { padding-top: 11px; padding-bottom: 11px; }
+.sout-table .sout-sup { font-weight: 700; }
+.sout-table .sout-sup small { display: block; color: var(--vch-mute); font-size: 10.5px; font-weight: 500; }
+.sout-inv { font-weight: 600; }
+.sout-inv small { display: block; color: var(--vch-mute); font-size: 10.5px; font-weight: 500; }
+.sout-days { display: inline-block; padding: 3px 9px; border: 1px solid; border-radius: 5px; font-size: 11.5px; font-weight: 700; }
+.sout-days.is-over { border-color: #f5c2c2; background: #fef2f2; color: #b91c1c; }
+.sout-days.is-ok { border-color: #bbe5c6; background: #f0fbf3; color: #166534; }
+.sout-days.is-none { border-color: #e2e8f0; background: #f8fafc; color: #64748b; }
+.sout-paid-zero { color: #94a3b8; }
+.sout-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-top: 1px solid #d9eadc; background: #f1faf2; }
+.sout-total span { display: block; font-size: 12px; font-weight: 700; color: var(--vch-dark); }
+.sout-total strong { font: 800 26px/1.2 var(--font-mono); color: var(--vch-dark); }
+.sout-total strong small { font-size: 16px; }
+.sout-view { width: min(1000px, calc(100vw - 32px)); }
+.sout-view h3 { margin: 16px 0 8px; font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-900); }
+.sout-view .stk-hist-kpis strong.is-out { color: #b91c1c; }
+.sout-view .stk-table td.num, .sout-view .stk-table th.num { text-align: right; }
+.sout-view .sout-foot-row td { font-weight: 800; background: var(--surface-muted); }
+.sout-account { margin-top: 16px; padding: 14px 18px; border: 1px solid #bbe5c6; border-radius: 10px; background: #f1faf2; }
+.sout-account h3 { margin-top: 0; }
+.sout-account dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 24px; margin: 0; font-size: 13px; }
+.sout-account dt { color: #334155; }
+.sout-account dd { margin: 0; font-family: var(--font-mono); font-weight: 700; text-align: right; }
+.sout-account .is-total { padding-top: 8px; border-top: 1px solid #bbe5c6; font-size: 16px; font-weight: 800; color: #2f6239; }
+.sout-account .is-note { color: var(--ink-500); font-size: 12px; }
+@media (max-width: 1100px) { .sout-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Supplier Outstanding › Export popup: Excel Sheet or PDF, each a card with its key. */
+.sout-xdlg { width: min(560px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 18px; background: #fff; color: #0f172a;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, .28); }
+.sout-xdlg::backdrop { background: rgba(15, 23, 42, .45); }
+.sout-xdlg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 22px 24px 14px; }
+.sout-xdlg-head h2 { margin: 0; font-size: 19px; font-weight: 800; }
+.sout-xdlg-head p { margin: 4px 0 0; color: #64748b; font-size: 13.5px; }
+.sout-xdlg-close { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid #e2e8f0;
+  border-radius: 10px; background: #fff; color: #334155; cursor: pointer; }
+.sout-xdlg-close:hover, .sout-xdlg-close:focus-visible { outline: none; border-color: var(--vch); color: var(--vch-dark); }
+.sout-xdlg-options { display: grid; gap: 12px; padding: 4px 24px 24px; }
+.sout-xdlg-opt { display: flex; align-items: center; gap: 18px; width: 100%; padding: 18px 20px; border: 1px solid #e2e8f0; border-radius: 14px;
+  background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .12s, background .12s, box-shadow .12s; }
+.sout-xdlg-opt:hover, .sout-xdlg-opt:focus-visible { outline: none; border-color: var(--vch); background: var(--vch-soft); box-shadow: 0 0 0 3px rgba(63, 125, 74, .18); }
+.sout-xdlg-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 12px; }
+.sout-xdlg-icon.is-xls { background: #ecfdf3; color: #15803d; }
+.sout-xdlg-icon.is-pdf { background: #fef2f2; color: #b91c1c; }
+.sout-xdlg-text { flex: 1; min-width: 0; }
+.sout-xdlg-text strong { display: block; font-size: 16px; font-weight: 700; }
+.sout-xdlg-text small { display: block; margin-top: 3px; color: #64748b; font-size: 13.5px; }
+.sout-xdlg-opt kbd { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 32px; height: 28px; padding: 0 8px;
+  border: 1px solid #e2e8f0; border-radius: 7px; background: #fff; color: #0f172a; font: 700 12px var(--font-mono); }
+
+/* Supplier Outstanding: the popups opened over it (Filter, Import, the lookups, toasts) sit outside the page, so the
+   page's green (--vch above) is set on the body too, as the accent they are drawn in. */
+body[data-page="sout"] {
+  --accent: #3f7d4a;
+  --accent-hover: #2f6239;
+  --accent-bar: #4a8f56;
+  --accent-soft: #eef6ef;
+  --accent-soft-2: #dcebdd;
+  --accent-line: #bfdcc4;
+  --accent-ink: #2f6239;
+  --accent-ink-deep: #244d2c;
+  --entry-bg: #dcebdd;
+  --entry-line: #3f7d4a;
+  --entry-ring: 0 0 0 3px rgba(63, 125, 74, .25);
+  --lk-search-glow: rgba(63, 125, 74, .15);
+}
+
+/* ---------- Supplier Ledger (#sled-page, #/purchase-book/supplier-ledger) ----------
+   The voucher list's table, pager and buttons (.vchl) in the Purchase Book green: the supplier card (white) beside the
+   figures card (soft green, the Closing Balance in the dark green), then the transactions. */
+.sled { --vch: #4a7c52; --vch-dark: #3b6542; --vch-soft: #eaf4ea; }
+.sled-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.sled-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; overflow: hidden; border: 1px solid #e5ecf0; border-radius: 12px;
+  background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.sled-card > div { min-width: 0; padding: 18px 24px; border-color: #e5ecf0; border-style: solid; border-width: 0; }
+.sled-card > div:nth-child(odd) { border-right-width: 1px; }
+.sled-card > div:nth-child(-n + 2) { border-bottom-width: 1px; }
+.sled-card dt { margin-bottom: 10px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #334155; }
+.sled-card dd { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; color: var(--vch-ink); overflow-wrap: anywhere; }
+.sled-card dd.is-mono { font: 700 16px/1.35 var(--font-mono); }
+.sled-sums { border-color: #c4dcc7; background: var(--vch-soft); }
+.sled-sums > div { border-color: #c4dcc7; }
+.sled-sums dt { color: #3b6542; }
+.sled-sums dd { font: 800 21px/1.25 var(--font-mono); font-variant-numeric: tabular-nums; }
+.sled-sums dd small { font-size: 0.85em; }
+.sled-sums .is-main { background: var(--vch-dark); }
+.sled-sums .is-main dt { color: #dcebdd; }
+.sled-sums .is-main dd { color: #fff; }
+.sled-toolbar { flex-wrap: wrap; padding: 14px 18px; }
+.sled-heading { flex: 1 1 auto; display: flex; align-items: baseline; gap: 14px; margin: 0; padding-left: 12px; border-left: 4px solid var(--vch);
+  font-size: 16px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--vch-ink); }
+.sled-heading small { font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--vch-mute); }
+.sled .sled-search { flex: 0 1 470px; height: 44px; }
+.sled-btn { height: 44px; padding: 0 20px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.sled-table th { padding-top: 16px; padding-bottom: 16px; }
+.sled-table td { padding-top: 13px; padding-bottom: 13px; font-size: 13.5px; }
+.sled-vno { font-weight: 700; }
+.sled-type { display: inline-block; padding: 3px 10px; border: 1px solid #e2e8f0; border-radius: 5px; background: #f8fafc; color: #334155; font-size: 12.5px; font-weight: 600; }
+.sled-type.is-payment { border-color: #c4e3cb; background: #eef8f0; color: #2f6239; }
+.sled-type.is-return { border-color: #f4d9a6; background: #fff8eb; color: #92400e; }
+.sled-type.is-refund { border-color: #c7d7f5; background: #f1f5ff; color: #1e40af; }
+.sled-type.is-debitnote { border-color: #bcd9df; background: #eef7f8; color: #2c5f6b; }
+.sled-type.is-plain { padding-left: 12px; border-color: transparent; background: none; font-weight: 500; }
+.sled-table .vchl-amt { font-size: 13.5px; }
+.sled .fp-brand-icon { background: var(--vch); }
+.sled-table .vchl-act { height: 38px; padding: 0 14px; gap: 7px; border-radius: 8px; font-size: 12.5px; color: #0f172a; }
+.sled-table tr.is-opening td { background: #fbfdfb; }
+.sled-empty-btn { margin-top: 12px; }
+.sled .vchl-empty { display: flex; flex-direction: column; align-items: center; }
+.sled .vchl-empty[hidden] { display: none; }
+.sled-dr { color: #b45309; }
+@media (max-width: 1100px) { .sled-top { grid-template-columns: minmax(0, 1fr); } }
+
+/* Supplier Ledger › Open Supplier Ledger popup: supplier, dates, transaction type; Cancel / Next. */
+.sled-dlg { width: min(630px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 16px; background: #fff; color: #0f172a;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, .28); }
+.sled-dlg::backdrop { background: rgba(15, 23, 42, .45); }
+.sled-dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 26px 26px 22px; border-bottom: 1px solid #e5ecf0; }
+.sled-dlg-head h2 { margin: 0; padding-left: 14px; border-left: 4px solid var(--vch); font-size: 19px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.sled-dlg-close { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; color: #0f172a; cursor: pointer; }
+.sled-dlg-close:hover, .sled-dlg-close:focus-visible { outline: none; background: #f1f5f9; }
+.sled-dlg-body { display: grid; gap: 16px; padding: 24px 26px 26px; }
+.sled-dlg-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.sled-dlg .fp-label { font-size: 15px; font-weight: 600; text-transform: none; letter-spacing: 0; color: #0f172a; }
+.sled-dlg .fp-input { height: 50px; font-size: 16px; border-radius: 8px; }
+.sled-dlg-error { margin: 0; color: #b91c1c; font-size: 13px; font-weight: 600; }
+.sled-dlg-foot { display: flex; justify-content: flex-end; gap: 14px; padding: 18px 26px; border-top: 1px solid #e5ecf0; }
+.sled-dlg-btn { min-width: 110px; height: 48px; padding: 0 22px; border: 1px solid #d5dee4; border-radius: 8px; background: #fff; color: #0f172a;
+  font: 800 14px var(--font-ui); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+.sled-dlg-btn:hover, .sled-dlg-btn:focus-visible { outline: none; border-color: var(--vch); color: var(--vch-dark); }
+.sled-dlg-btn.is-main { border-color: var(--vch); background: var(--vch); color: #fff; }
+.sled-dlg-btn.is-main:hover, .sled-dlg-btn.is-main:focus-visible { background: var(--vch-dark); color: #fff; box-shadow: 0 0 0 3px rgba(74, 124, 82, .25); }
+
+/* Supplier Ledger › View: the document's details as label / value pairs, its lines, then its totals. */
+.sled-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0 0 6px; border: 1px solid #e5ecf0; border-radius: 10px; overflow: hidden; }
+.sled-fields > div { min-width: 0; padding: 10px 14px; border-bottom: 1px solid #edf2f5; border-right: 1px solid #edf2f5; }
+.sled-fields dt { font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-500); }
+.sled-fields dd { margin: 3px 0 0; font-size: 13px; font-weight: 600; color: var(--ink-900); white-space: pre-line; overflow-wrap: anywhere; }
+.sled-fields .is-wide { grid-column: 1 / -1; }
+.sled-totals { display: grid; grid-template-columns: 1fr auto; gap: 6px 28px; width: min(380px, 100%); margin: 12px 0 0 auto; font-size: 13px; }
+.sled-totals dt { color: #334155; }
+.sled-totals dd { margin: 0; font-family: var(--font-mono); font-weight: 700; text-align: right; }
+.sled-totals .is-strong { padding-top: 6px; border-top: 1px solid #c4dcc7; font-size: 15px; font-weight: 800; color: var(--vch-dark); }
+.sled-totals dt.is-strong:first-of-type, .sled-totals dt.is-strong:first-of-type + dd { padding-top: 0; border-top: 0; }
+.sled-files { margin: 0; padding-left: 18px; font-size: 13px; }
+
+/* Supplier Ledger: the popups opened over it (Select Supplier, toasts) sit outside the page, so its green is set on
+   the body too, as the accent they are drawn in. */
+body[data-page="sled"] {
+  --accent: #4a7c52;
+  --accent-hover: #3b6542;
+  --accent-bar: #4a8f56;
+  --accent-soft: #eaf4ea;
+  --accent-soft-2: #dcebdd;
+  --accent-line: #bfdcc4;
+  --accent-ink: #3b6542;
+  --accent-ink-deep: #244d2c;
+  --entry-bg: #dcebdd;
+  --entry-line: #4a7c52;
+  --entry-ring: 0 0 0 3px rgba(74, 124, 82, .25);
+  --lk-search-glow: rgba(74, 124, 82, .15);
+}
+/* Supplier Ledger: ten rows a page as the voucher lists; on a short window the page grows and scrolls rather than
+   cutting off the Showing line and the pager. */
+.sled .vchl-table-card > .vchl-pager { border-top: 1px solid #edf2f5; }
+
+/* ---------- Supplier Aging (#sage-page, #/purchase-book/supplier-aging) ----------
+   The voucher list's table, pager and buttons (.vchl) in the Purchase Book green: Total Overdue (red) beside Total Not
+   Due (green), the buckets in one strip ending in Total Outstanding (dark green), then a row per supplier. */
+.sage { --vch: #4a7c52; --vch-dark: #3b6542; --vch-soft: #eaf4ea; --sage-red: #9b2c2c; --sage-green: #2f6239; }
+.sage-sum { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.sage-sum-card { display: flex; flex-direction: column; gap: 6px; padding: 18px 24px; border: 1px solid; border-radius: 12px; }
+.sage-sum-card.is-over { border-color: #efc9c4; background: #fbf0ee; color: var(--sage-red); }
+.sage-sum-card.is-ok { border-color: #c6e0c9; background: #eaf5eb; color: var(--sage-green); }
+.sage-sum-label { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.sage-sum-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.sage-sum-row strong { font-size: 24px; font-weight: 800; }
+.sage-sum-amt { font: 800 24px/1.15 var(--font-mono); }
+.sage-sum-amt small { margin-left: 6px; font-size: 14px; }
+.sage-buckets { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); overflow: hidden; border: 1px solid #e5ecf0; border-radius: 12px; background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.sage-bucket { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 18px 24px; border-left: 1px solid #edf2f5; }
+.sage-bucket:first-child { border-left: 0; }
+.sage-bucket span { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #334155; }
+.sage-bucket strong { font: 800 20px/1.15 var(--font-mono); color: var(--vch-ink); overflow-wrap: anywhere; }
+.sage-bucket strong.is-ok, .sage-table .is-ok { color: var(--sage-green); }
+.sage-bucket strong.is-over, .sage-table .is-over { color: var(--sage-red); }
+.sage-bucket.is-main { border-left-color: var(--vch); background: var(--vch); }
+.sage-bucket.is-main span, .sage-bucket.is-main strong { color: #fff; }
+.sage-table td { padding-top: 12px; padding-bottom: 12px; }
+.sage-table th.num, .sage-table td.num { text-align: right; white-space: nowrap; }
+.sage-table td.num { font: 700 14px var(--font-mono); }
+.sage-table .sage-code { font-weight: 800; white-space: nowrap; }
+.sage-table .sage-name { max-width: 380px; }
+.sage-table .is-nil { color: #64748b; font-weight: 500; }
+.sage-table .sage-total { color: var(--vch-ink); font-weight: 800; }
+.sage-table tbody tr { cursor: pointer; }
+.sage-table tbody tr:focus { outline: 2px solid var(--vch); outline-offset: -2px; }
+.sage .sout-search { flex: 0 1 500px; }
+.sage-export-btn { gap: 8px; height: 40px; padding: 0 18px; font-size: 12.5px; }
+.sage .vchl-table-card > .vchl-pager { border-top: 1px solid #edf2f5; }
+.sage-view .sage-bucket-tag { display: inline-block; padding: 2px 8px; border: 1px solid; border-radius: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.sage-view .sage-bucket-tag.is-ok { border-color: #bbe5c6; background: #f0fbf3; color: #166534; }
+.sage-view .sage-bucket-tag.is-over { border-color: #f5c2c2; background: #fef2f2; color: #b91c1c; }
+@media (max-width: 1200px) { .sage-buckets { grid-template-columns: repeat(3, minmax(0, 1fr)); } .sage-bucket:nth-child(4) { border-left: 0; } .sage-bucket:nth-child(n+4) { border-top: 1px solid #edf2f5; } }
+@media (max-width: 760px) { .sage-sum { grid-template-columns: 1fr; } }
+/* The popups opened over it (toasts) sit outside the page, so the page's green is set on the body too. */
+body[data-page="sage"] {
+  --accent: #4a7c52;
+  --accent-hover: #3b6542;
+  --accent-bar: #4a8f56;
+  --accent-soft: #eaf4ea;
+  --accent-soft-2: #dcebdd;
+  --accent-line: #bfdcc4;
+  --accent-ink: #3b6542;
+  --accent-ink-deep: #244d2c;
+  --entry-bg: #dcebdd;
+  --entry-line: #4a7c52;
+  --entry-ring: 0 0 0 3px rgba(74, 124, 82, .25);
+  --lk-search-glow: rgba(74, 124, 82, .15);
+}
