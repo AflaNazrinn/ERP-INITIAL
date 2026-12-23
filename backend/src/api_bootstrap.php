@@ -198,6 +198,7 @@ const MASTER_UNIQUE = [
     'sales-returns'      => ['sales_returns', 'sr_code', null, null, 'sales return'],
     'credit-notes'       => ['credit_notes', 'cn_code', null, null, 'credit note'],
     'purchase-returns'   => ['purchase_returns', 'prt_code', null, null, 'purchase return'],
+    'debit-notes'        => ['debit_notes', 'dbn_code', null, null, 'debit note'],
     'purchase-replacements' => ['purchase_replacements', 'prp_code', null, null, 'purchase replacement'],
     'sales-replacements' => ['sales_replacements', 'srp_code', null, null, 'sales replacement'],
     'employees'          => ['employees', 'emp_code', null, null, 'employee'],      // two people may share a name

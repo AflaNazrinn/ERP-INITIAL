@@ -6,6 +6,7 @@ require_once __DIR__ . '/record_helpers.php';
 require_once __DIR__ . '/document_storage.php';
 require_once __DIR__ . '/company_currency.php';
 require_once __DIR__ . '/purchase_book.php';     // PB_CURRENCIES, pb_money()
+require_once __DIR__ . '/debit_note_amounts.php';   // dbn_debited(): debit notes come off a purchase entry's balance
 
 /*
  * Accounting vouchers (Transaction Entry › Payment Voucher, Receipt Voucher). Migration 2026_12_21_001.
@@ -142,9 +143,13 @@ function voucher_party_account(string $kind, int $partyId, int $exceptId = 0): a
 
     $docs = [];
     if ($supplier) {
-        // Purchase entries; what was paid against the GRN an entry records counts as paid on the entry.
-        foreach (query('SELECT id, pe_code, pe_date, supplier_invoice_no, grand_total, grn_id FROM purchase_entries WHERE supplier_id = ? ORDER BY pe_date, id', [$partyId])->fetchAll() as $row) {
-            $paid = $paidOn('purchase_entry_id', (int) $row['id']) + ($row['grn_id'] !== null ? $paidOn('grn_id', (int) $row['grn_id']) : 0.0);
+        // Purchase entries, dated by the supplier's invoice date (else the purchase date); what was paid against the GRN an entry records counts as paid on the entry,
+        // and so do the debit notes against it (src/debit_note.php).
+        $debited = dbn_debited();
+        foreach (query('SELECT id, pe_code, COALESCE(supplier_invoice_date, pe_date) AS pe_date, supplier_invoice_no, grand_total, grn_id FROM purchase_entries
+                        WHERE supplier_id = ? ORDER BY COALESCE(supplier_invoice_date, pe_date), id', [$partyId])->fetchAll() as $row) {
+            $paid = $paidOn('purchase_entry_id', (int) $row['id']) + ($row['grn_id'] !== null ? $paidOn('grn_id', (int) $row['grn_id']) : 0.0)
+                + ($debited[(int) $row['id']] ?? 0.0);
             $docs[] = ['ref' => 'pe:' . $row['id'], 'number' => $row['pe_code'], 'partyRef' => $row['supplier_invoice_no'], 'date' => $row['pe_date'],
                 'amount' => (float) $row['grand_total'], 'paid' => $paid];
         }

@@ -5747,6 +5747,10 @@
           <input id="pe-invoice-no" class="fp-input" type="text" maxlength="60" autocomplete="off" data-upper placeholder="e.g. INV-98234 (Optional)">
         </div>
         <div class="fp-field">
+          <label class="fp-label" for="pe-invoice-date">Invoice Date</label>
+          <input id="pe-invoice-date" class="fp-input" type="date" title="The date on the supplier's invoice. Supplier Outstanding counts the days from it">
+        </div>
+        <div class="fp-field">
           <label class="fp-label" for="pe-po">PO Number</label>
           <div class="fp-input-wrap fp-lookup-wrap"><input id="pe-po" class="fp-input fp-lookup" type="text" data-lookup="purchaseorder" data-lookup-party="pe-supplier-id" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Click to select PO..."><input id="pe-po-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div>
         </div>
@@ -5772,7 +5776,7 @@
       </div>
       <div class="fp-table-wrap pb-table-wrap">
         <table class="fp-table pb-table pb-table-priced pb-table-po pb-table-pe">
-          <thead><tr><th class="pb-col-sno">#</th><th class="pb-col-code">Item Code</th><th class="pb-col-name">Item Name</th><th class="pb-col-unit">Unit</th><th class="pb-col-num">Quantity</th><th class="pb-col-num">Rate</th><th class="pb-col-total">Total</th><th class="pb-col-total">Line Total</th><th class="pb-col-act">Action</th></tr></thead>
+          <thead><tr><th class="pb-col-sno">#</th><th class="pb-col-code">Item Code</th><th class="pb-col-name">Item Name</th><th class="pb-col-unit">Unit</th><th class="pb-col-num">Quantity</th><th class="pb-col-num">Rate</th><th class="pb-col-pct">VAT %</th><th class="pb-col-total" title="Quantity × rate">Total</th><th class="pb-col-total" title="Total less its share of the discount, plus VAT">Line Total</th><th class="pb-col-act">Action</th></tr></thead>
           <tbody id="pe-items"></tbody>
         </table>
       </div>
@@ -5818,10 +5822,10 @@
         <h2 class="fp-section-title">4. Purchase Summary</h2>
         <dl class="pb-sum pb-sum-po">
           <div><dt>Subtotal (Net) (<span data-pe-base>OMR</span>)</dt><dd id="pe-subtotal">0.000</dd></div>
+          <div><dt id="pe-vat-label">VAT</dt><dd id="pe-vat">0.000</dd></div>
           <div><dt><label for="pe-discount">Discount Amount (<span data-pe-base>OMR</span>)</label></dt><dd><input id="pe-discount" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000"></dd></div>
+          <div><dt><label for="pe-shipping">Shipping Price (<span data-pe-base>OMR</span>)</label></dt><dd><input id="pe-shipping" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000"></dd></div>
           <div class="pb-sum-grand"><dt>Grand Total (<span id="pe-grand-currency">OMR</span>)</dt><dd id="pe-grand">0.000</dd></div>
-          <!-- No VAT or shipping on a purchase entry: kept at 0 for the shared totals. -->
-          <dd id="pe-vat" hidden>0.000</dd><span id="pe-vat-label" hidden></span><input id="pe-shipping" type="hidden" value="0.000">
         </dl>
       </section>
     </div>
@@ -8166,6 +8170,382 @@
   </dialog>
 </section>
 
+<!-- SUPPLIER OUTSTANDING  (#/purchase-book/supplier-outstanding · Quick Menu › Purchase Book › Payable). One row per unpaid
+     purchase entry (the supplier's invoice number and date, the bill amount) and per supplier's opening balance left: the
+     terms from the Supplier master, paid / balance from the payment vouchers, days since the invoice to today
+     (api/supplier-outstanding.php, src/supplier_outstanding.php). View: what was bought, and the supplier's total
+     outstanding with the opening balance. dashboard.js "Supplier Outstanding". -->
+<section id="sout-page" class="form-page vchl sout fp-theme-purchase" aria-labelledby="sout-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"></path><path d="M9 7h6M9 11h6M9 15h4"></path></svg></div>
+      <h1 id="sout-title" class="fp-title pb-list-title">Supplier Outstanding</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>F</kbd> Filter</span>
+        <span class="fp-key"><kbd>I</kbd> Import</span>
+        <span class="fp-key"><kbd>E</kbd> Export</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" class="fp-undo" data-sout="back">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="sout-kpis">
+    <div class="sout-kpi"><span class="sout-kpi-label">Total Suppliers</span><strong id="sout-kpi-suppliers">0</strong><span class="sout-kpi-note" id="sout-kpi-suppliers-note">With money owed</span></div>
+    <div class="sout-kpi is-main"><span class="sout-kpi-label">Total Outstanding</span><strong id="sout-kpi-total">0.000</strong><span class="sout-kpi-note" id="sout-kpi-total-note">Pending invoices and opening balances</span></div>
+    <div class="sout-kpi"><span class="sout-kpi-label">This Year Outstanding</span><strong id="sout-kpi-year">0.000</strong><span class="sout-kpi-note" id="sout-kpi-year-note">Invoices dated this year</span></div>
+    <div class="sout-kpi"><span class="sout-kpi-label">This Month Outstanding</span><strong id="sout-kpi-month">0.000</strong><span class="sout-kpi-note" id="sout-kpi-month-note">Invoices dated this month</span></div>
+  </div>
+
+  <div class="vchl-card vchl-table-card">
+    <div class="vchl-filters sout-toolbar">
+      <h2 class="sout-heading">Outstanding Suppliers <small id="sout-asof"></small></h2>
+      <label class="vchl-search sout-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="sout-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search supplier, invoice..." aria-label="Search supplier or invoice" aria-keyshortcuts="/">
+      </label>
+      <button type="button" id="sout-filter-btn" class="vchl-btn" data-sout="filter" aria-haspopup="dialog" aria-keyshortcuts="F">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+        <span id="sout-filter-label">Filter</span>
+      </button>
+      <!-- Import: supplier bills as purchase entries (the Purchase Entry import), which this page is worked out from. -->
+      <button type="button" id="sout-import-btn" class="vchl-btn vchl-btn-main" data-sout="import" aria-haspopup="dialog" aria-keyshortcuts="I" title="Import supplier bills from a spreadsheet, as purchase entries (I)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"></path></svg>
+        Import
+      </button>
+    </div>
+    <div class="vchl-table-wrap">
+      <table class="vchl-table sout-table">
+        <thead><tr>
+          <th>Supplier</th><th title="From the Supplier master: Credit Period, else Payment Terms">Terms</th><th title="The supplier's invoice number on the purchase entry">Pending Invoice</th>
+          <th>Invoice Date</th><th title="Today − the invoice date, against the supplier's credit days">Days Since Invoice</th>
+          <th class="num" title="The purchase entry's grand total">Bill Amount</th><th class="num" title="Paid by payment vouchers, and taken off by debit notes">Paid</th><th class="num">Balance</th><th class="vchl-c-act">Actions</th>
+        </tr></thead>
+        <tbody id="sout-rows"></tbody>
+      </table>
+      <p class="vchl-empty" id="sout-empty">Loading…</p>
+    </div>
+    <footer class="vchl-pager">
+      <span id="sout-showing">Showing 0 of 0</span>
+      <nav class="vchl-pages" id="sout-pages" aria-label="Pages"></nav>
+    </footer>
+    <div class="sout-total">
+      <div><span>Total amount to be paid</span><strong id="sout-total">0.000</strong></div>
+      <!-- Export: the rows shown (search and filters), as an Excel sheet or a PDF, picked in the #sout-export popup. -->
+      <button type="button" id="sout-export-btn" class="vchl-btn vchl-btn-export" data-sout="export" aria-haspopup="dialog" aria-controls="sout-export" aria-keyshortcuts="E" title="Download the listed invoices (E)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button>
+    </div>
+  </div>
+
+  <!-- Export popup: Excel Sheet (X) or PDF on the company letterhead (P), of the rows the search and filters show. -->
+  <dialog id="sout-export" class="sout-xdlg" aria-labelledby="sout-export-title" aria-describedby="sout-export-sub">
+    <div class="sout-xdlg-head">
+      <div>
+        <h2 id="sout-export-title">Export Supplier Outstanding</h2>
+        <p id="sout-export-sub"></p>
+      </div>
+      <button type="button" class="sout-xdlg-close" data-sout="export-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="sout-xdlg-options">
+      <button type="button" class="sout-xdlg-opt" data-sout="export-xlsx" aria-keyshortcuts="X">
+        <span class="sout-xdlg-icon is-xls" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"></rect><path d="M3 9h18M3 15h18M9 9v12"></path></svg></span>
+        <span class="sout-xdlg-text"><strong>Excel Sheet</strong><small>.xlsx, one row per invoice</small></span>
+        <kbd>X</kbd>
+      </button>
+      <button type="button" class="sout-xdlg-opt" data-sout="export-pdf" aria-keyshortcuts="P">
+        <span class="sout-xdlg-icon is-pdf" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg></span>
+        <span class="sout-xdlg-text"><strong>PDF</strong><small>On the company letterhead</small></span>
+        <kbd>P</kbd>
+      </button>
+    </div>
+  </dialog>
+
+  <!-- View: the purchase entry's items (product, brand, quantity, total), the vouchers that paid it, and the supplier's
+       total outstanding: opening balance left + unpaid invoices. -->
+  <dialog id="sout-view" class="stk-hist sout-view" aria-labelledby="sout-view-title">
+    <div class="stk-hist-head">
+      <div>
+        <span class="stk-hist-kicker">Supplier Outstanding</span>
+        <h2 id="sout-view-title"></h2>
+        <p class="stk-hist-meta" id="sout-view-meta"></p>
+      </div>
+      <button type="button" class="lk-close" data-sout="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="stk-hist-body" tabindex="-1" id="sout-view-body"></div>
+    <div class="stk-hist-foot"><button type="button" class="ml-btn stk-btn-plain" data-sout="close">Close</button></div>
+  </dialog>
+</section>
+
+<!-- SUPPLIER LEDGER  (#/purchase-book/supplier-ledger · Quick Menu › Purchase Book › Payable). One supplier's account between
+     two dates (api/supplier-ledger.php, src/supplier_ledger.php): the opening balance, then every purchase (credit) and
+     payment (debit) with the running balance, and the totals. Opening it shows Select Supplier (the standard lookup
+     popup), then Open Supplier Ledger (#sled-open: dates and transaction type). View: the purchase's items or the
+     payment voucher's details. dashboard.js "Supplier Ledger". -->
+<section id="sled-page" class="form-page form-page-auto vchl sled fp-theme-purchase" aria-labelledby="sled-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M9 7h6M9 11h6M9 15h4"></path></svg></div>
+      <h1 id="sled-title" class="fp-title pb-list-title">Supplier Ledger</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>F</kbd> Filter</span>
+        <span class="fp-key"><kbd>E</kbd> Export</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" class="fp-undo" data-sled="back">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- The supplier (from the Supplier master) and the account's figures for the dates chosen. -->
+  <div class="sled-top">
+    <dl class="sled-card sled-info">
+      <div><dt>Supplier Code</dt><dd id="sled-code" class="is-mono">—</dd></div>
+      <div><dt>Supplier Name</dt><dd id="sled-name">—</dd></div>
+      <div><dt>Currency</dt><dd id="sled-currency" class="is-mono">—</dd></div>
+      <div><dt title="From the Supplier master: Credit Period, else Payment Terms">Credit Days</dt><dd id="sled-days" class="is-mono">—</dd></div>
+    </dl>
+    <dl class="sled-card sled-sums">
+      <div><dt title="What was owed before the From date: the Supplier master's opening balance and every earlier transaction">Opening Balance</dt><dd id="sled-opening">—</dd></div>
+      <div><dt title="Payments made to the supplier (and Cash Refund purchase returns)">Total Debit</dt><dd id="sled-debit">—</dd></div>
+      <div><dt title="Purchases from the supplier (and refunds received)">Total Credit</dt><dd id="sled-credit">—</dd></div>
+      <div class="is-main"><dt title="Opening Balance + Total Credit − Total Debit">Closing Balance</dt><dd id="sled-closing">—</dd></div>
+    </dl>
+  </div>
+
+  <div class="vchl-card vchl-table-card">
+    <div class="vchl-filters sled-toolbar">
+      <h2 class="sled-heading">Transactions <small id="sled-range"></small></h2>
+      <label class="vchl-search sled-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="sled-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search voucher, reference..." aria-label="Search voucher or reference" aria-keyshortcuts="/">
+      </label>
+      <!-- Filter: the Open Supplier Ledger popup again (supplier, dates, transaction type). -->
+      <button type="button" id="sled-filter-btn" class="vchl-btn vchl-btn-main sled-btn" data-sled="filter" aria-haspopup="dialog" aria-controls="sled-open" aria-keyshortcuts="F" title="Change the supplier, dates or transaction type (F)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+        Filter
+      </button>
+      <button type="button" id="sled-export-btn" class="vchl-btn vchl-btn-main sled-btn" data-sled="export" aria-haspopup="dialog" aria-controls="sled-export" aria-keyshortcuts="E" title="Download the ledger as an Excel sheet or a PDF (E)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"></path></svg>
+        Export
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+      </button>
+    </div>
+    <div class="vchl-table-wrap">
+      <table class="vchl-table sled-table">
+        <thead><tr>
+          <th>Date</th><th>Voucher No.</th><th title="Payments: the voucher's Payment Mode">Transaction Type</th><th title="Payments: the invoice the voucher line is against">Reference</th>
+          <th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th><th class="vchl-c-act">Actions</th>
+        </tr></thead>
+        <tbody id="sled-rows"></tbody>
+      </table>
+      <div class="vchl-empty" id="sled-empty"><span id="sled-empty-text">Select a supplier to open the ledger.</span>
+        <button type="button" class="vchl-btn vchl-btn-main sled-empty-btn" id="sled-empty-btn" data-sled="pick">Select Supplier</button></div>
+    </div>
+    <footer class="vchl-pager">
+      <span id="sled-showing"></span>
+      <nav class="vchl-pages" id="sled-pages" aria-label="Pages"></nav>
+    </footer>
+  </div>
+
+  <!-- Popup 2, Open Supplier Ledger: the supplier picked in Select Supplier (click to change it), the dates (both days
+       included) and the transaction type. Next shows the ledger. -->
+  <dialog id="sled-open" class="sled-dlg" aria-labelledby="sled-open-title">
+    <form id="sled-open-form" method="dialog" novalidate>
+      <div class="sled-dlg-head">
+        <h2 id="sled-open-title">Open Supplier Ledger</h2>
+        <button type="button" class="sled-dlg-close" data-sled="open-cancel" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+      </div>
+      <div class="sled-dlg-body">
+        <div class="fp-field">
+          <label class="fp-label" for="sled-supplier">Supplier</label>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="sled-supplier" class="fp-input fp-lookup" type="text" data-lookup="supplier" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Search by name or code"><input id="sled-supplier-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div>
+        </div>
+        <div class="sled-dlg-dates">
+          <div class="fp-field">
+            <label class="fp-label" for="sled-from">From date</label>
+            <input id="sled-from" class="fp-input" type="date" required>
+          </div>
+          <div class="fp-field">
+            <label class="fp-label" for="sled-to">To date</label>
+            <input id="sled-to" class="fp-input" type="date" required>
+          </div>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="sled-type">Transaction type</label>
+          <select id="sled-type" class="fp-input fp-select"><option value="">All transactions</option></select>
+        </div>
+        <p class="sled-dlg-error" id="sled-open-error" role="alert" hidden></p>
+      </div>
+      <div class="sled-dlg-foot">
+        <button type="button" class="sled-dlg-btn" data-sled="open-cancel">Cancel</button>
+        <button type="submit" class="sled-dlg-btn is-main" id="sled-open-next">Next</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Export popup: Excel Sheet (X) or PDF on the company letterhead (P), of the rows the search shows. -->
+  <dialog id="sled-export" class="sout-xdlg" aria-labelledby="sled-export-title" aria-describedby="sled-export-sub">
+    <div class="sout-xdlg-head">
+      <div>
+        <h2 id="sled-export-title">Export Supplier Ledger</h2>
+        <p id="sled-export-sub"></p>
+      </div>
+      <button type="button" class="sout-xdlg-close" data-sled="export-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="sout-xdlg-options">
+      <button type="button" class="sout-xdlg-opt" data-sled="export-xlsx" aria-keyshortcuts="X">
+        <span class="sout-xdlg-icon is-xls" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"></rect><path d="M3 9h18M3 15h18M9 9v12"></path></svg></span>
+        <span class="sout-xdlg-text"><strong>Excel Sheet</strong><small>.xlsx, one row per transaction</small></span>
+        <kbd>X</kbd>
+      </button>
+      <button type="button" class="sout-xdlg-opt" data-sled="export-pdf" aria-keyshortcuts="P">
+        <span class="sout-xdlg-icon is-pdf" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg></span>
+        <span class="sout-xdlg-text"><strong>PDF</strong><small>On the company letterhead</small></span>
+        <kbd>P</kbd>
+      </button>
+    </div>
+  </dialog>
+
+  <!-- View: a purchase's items (quantity, rate, total) and its other details, or the payment voucher's details. -->
+  <dialog id="sled-view" class="stk-hist sout-view sled-view" aria-labelledby="sled-view-title">
+    <div class="stk-hist-head">
+      <div>
+        <span class="stk-hist-kicker" id="sled-view-kicker">Supplier Ledger</span>
+        <h2 id="sled-view-title"></h2>
+        <p class="stk-hist-meta" id="sled-view-meta"></p>
+      </div>
+      <button type="button" class="lk-close" data-sled="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="stk-hist-body" tabindex="-1" id="sled-view-body"></div>
+    <div class="stk-hist-foot"><button type="button" class="ml-btn stk-btn-plain" data-sled="close">Close</button></div>
+  </dialog>
+</section>
+
+<!-- SUPPLIER AGING  (#/purchase-book/supplier-aging · Quick Menu › Purchase Book › Payable). Each supplier's unpaid balance
+     by days past its due date (the invoice date + the supplier's credit days; an opening balance: the day the supplier
+     was created + the credit days): Not Due, 1–30, 31–60, 61–90, Above 90
+     (api/supplier-aging.php, src/supplier_aging.php; the invoices are Supplier Outstanding's). Enter / double-click on a
+     supplier: its invoices with their due dates. dashboard.js "Supplier Aging". -->
+<section id="sage-page" class="form-page form-page-auto vchl sage fp-theme-purchase" aria-labelledby="sage-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></div>
+      <h1 id="sage-title" class="fp-title pb-list-title">Supplier Aging</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>E</kbd> Export</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" class="fp-undo" data-sage="back">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Overdue (1 day or more past the due date) and Not Due: the invoices of the suppliers listed, and their balance. -->
+  <div class="sage-sum">
+    <div class="sage-sum-card is-over">
+      <span class="sage-sum-label">Total Overdue</span>
+      <div class="sage-sum-row"><strong id="sage-over-count">0 invoices</strong><span class="sage-sum-amt" id="sage-over-amt">0.000</span></div>
+    </div>
+    <div class="sage-sum-card is-ok">
+      <span class="sage-sum-label">Total Not Due</span>
+      <div class="sage-sum-row"><strong id="sage-ok-count">0 invoices</strong><span class="sage-sum-amt" id="sage-ok-amt">0.000</span></div>
+    </div>
+  </div>
+
+  <div class="sage-buckets">
+    <div class="sage-bucket"><span>Not Due</span><strong class="is-ok" id="sage-b-notDue">0.000</strong></div>
+    <div class="sage-bucket"><span>1–30 Days</span><strong class="is-over" id="sage-b-d30">0.000</strong></div>
+    <div class="sage-bucket"><span>31–60 Days</span><strong class="is-over" id="sage-b-d60">0.000</strong></div>
+    <div class="sage-bucket"><span>61–90 Days</span><strong class="is-over" id="sage-b-d90">0.000</strong></div>
+    <div class="sage-bucket"><span>Above 90 Days</span><strong class="is-over" id="sage-b-over90">0.000</strong></div>
+    <div class="sage-bucket is-main"><span>Total Outstanding</span><strong id="sage-b-total">0.000</strong></div>
+  </div>
+
+  <div class="vchl-card vchl-table-card">
+    <div class="vchl-filters sout-toolbar">
+      <h2 class="sout-heading">All Suppliers <small id="sage-asof"></small></h2>
+      <label class="vchl-search sout-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="sage-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search supplier code, name..." aria-label="Search supplier code or name" aria-keyshortcuts="/">
+      </label>
+      <!-- Export: the suppliers shown (the search), as an Excel sheet or a PDF, picked in the #sage-export popup. -->
+      <button type="button" id="sage-export-btn" class="vchl-btn vchl-btn-main sage-export-btn" data-sage="export" aria-haspopup="dialog" aria-controls="sage-export" aria-keyshortcuts="E" title="Download the listed suppliers (E)">
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Export
+        <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+    <div class="vchl-table-wrap">
+      <table class="vchl-table sage-table">
+        <thead><tr>
+          <th>Code</th><th>Supplier Name</th>
+          <th class="num" title="Not yet past the due date (the invoice date + the supplier's credit days)">Not Due</th>
+          <th class="num">1–30 Days</th><th class="num">31–60 Days</th><th class="num">61–90 Days</th>
+          <th class="num">Above 90 Days</th><th class="num">Total</th>
+        </tr></thead>
+        <tbody id="sage-rows"></tbody>
+      </table>
+      <p class="vchl-empty" id="sage-empty">Loading…</p>
+    </div>
+    <footer class="vchl-pager">
+      <span id="sage-showing">Showing 0 of 0</span>
+      <nav class="vchl-pages" id="sage-pages" aria-label="Pages"></nav>
+    </footer>
+  </div>
+
+  <!-- Export popup: Excel Sheet (X) or PDF on the company letterhead (P), of the suppliers the search shows. -->
+  <dialog id="sage-export" class="sout-xdlg" aria-labelledby="sage-export-title" aria-describedby="sage-export-sub">
+    <div class="sout-xdlg-head">
+      <div>
+        <h2 id="sage-export-title">Export Supplier Aging</h2>
+        <p id="sage-export-sub"></p>
+      </div>
+      <button type="button" class="sout-xdlg-close" data-sage="export-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="sout-xdlg-options">
+      <button type="button" class="sout-xdlg-opt" data-sage="export-xlsx" aria-keyshortcuts="X">
+        <span class="sout-xdlg-icon is-xls" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"></rect><path d="M3 9h18M3 15h18M9 9v12"></path></svg></span>
+        <span class="sout-xdlg-text"><strong>Excel Sheet</strong><small>.xlsx, one row per supplier</small></span>
+        <kbd>X</kbd>
+      </button>
+      <button type="button" class="sout-xdlg-opt" data-sage="export-pdf" aria-keyshortcuts="P">
+        <span class="sout-xdlg-icon is-pdf" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg></span>
+        <span class="sout-xdlg-text"><strong>PDF</strong><small>On the company letterhead</small></span>
+        <kbd>P</kbd>
+      </button>
+    </div>
+  </dialog>
+
+  <!-- View: one supplier's unpaid invoices with their due dates, days overdue and bucket. -->
+  <dialog id="sage-view" class="stk-hist sout-view" aria-labelledby="sage-view-title">
+    <div class="stk-hist-head">
+      <div>
+        <span class="stk-hist-kicker">Supplier Aging</span>
+        <h2 id="sage-view-title"></h2>
+        <p class="stk-hist-meta" id="sage-view-meta"></p>
+      </div>
+      <button type="button" class="lk-close" data-sage="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="stk-hist-body" tabindex="-1" id="sage-view-body"></div>
+    <div class="stk-hist-foot"><button type="button" class="ml-btn stk-btn-plain" data-sage="close">Close</button></div>
+  </dialog>
+</section>
+
 <!-- PAYMENT / RECEIPT VOUCHERS LIST  (#/entry/payment-voucher and #/entry/receipt-voucher · Quick Menu › Transaction Entry ›
      Accounting). The saved vouchers with their totals (all, cleared, pending), search and filters, View / PDF, Edit
      (#/…/edit) and Delete, pages of 10 and Export; New Payment / New Receipt opens the voucher (#/…/new).
@@ -8707,6 +9087,223 @@
   </dialog>
 </section>
 
+<!-- DEBIT NOTE list  (#/entry/debit-note · Quick Menu › Accounting › Debit Note) -->
+<section id="dbn-list-page" class="form-page form-page-auto fp-theme-purchase fp-theme-dbn" aria-labelledby="dbn-list-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M9 3v2h6V3"></path><path d="M9 11h6M9 15h4"></path></svg></div>
+      <h1 id="dbn-list-title" class="fp-title pb-list-title">Debit Note</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>Shift+N</kbd> New Debit Note</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" id="dbn-list-back" class="fp-undo">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="fp-card ml-card">
+    <div class="ml-toolbar">
+      <h2 class="ml-heading">All Debit Notes</h2>
+      <div class="ml-tools">
+        <label class="ml-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="dbn-list-search" type="search" placeholder="Search DBN no, supplier, invoice no, type..." autocomplete="off" aria-label="Search debit notes" aria-keyshortcuts="/">
+        </label>
+        <button type="button" id="dbn-list-filter" class="ml-btn ml-btn-soft" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="dbn-list-filter-label">Filter</span>
+        </button>
+        <a class="ml-btn ml-btn-primary" href="#/entry/debit-note/new" aria-keyshortcuts="Shift+N">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span>New Debit Note</span>
+        </a>
+        <button type="button" id="dbn-list-import" class="ml-btn ml-btn-outline-green" aria-haspopup="dialog" aria-keyshortcuts="I">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5"></path><path d="M12 3v12"></path></svg>
+          <span>Import</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="ml-table-wrap">
+      <table class="ml-table pb-list-table">
+        <thead><tr id="dbn-list-head"></tr></thead>
+        <tbody id="dbn-list-body"></tbody>
+      </table>
+      <div id="dbn-list-empty" class="table-state" hidden>No debit notes match your search.</div>
+    </div>
+
+    <div class="ml-foot">
+      <span id="dbn-list-count"></span>
+      <div class="ml-pager">
+        <button type="button" class="ml-page" disabled>Previous</button>
+        <button type="button" class="ml-page ml-page-current" aria-current="page">1</button>
+        <button type="button" class="ml-page" disabled>Next</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- DEBIT NOTE  (#/entry/debit-note/new · Quick Menu › Accounting › Debit Note). What a supplier owes back against one of
+     its invoices (api/debit-notes.php, src/debit_note.php): the Total Debit Amount comes off that invoice's balance
+     (Supplier Outstanding, Supplier Aging, the Payment Voucher) and is a Debit in the Supplier Ledger. No stock moves.
+     dashboard.js "Debit Note". -->
+<section id="dbn-page" class="form-page form-page-auto fp-theme-purchase fp-theme-dbn" aria-labelledby="dbn-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M9 3v2h6V3"></path><path d="M9 11h6M9 15h4"></path></svg></div>
+      <h1 id="dbn-title" class="fp-title">Debit Note</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>Enter</kbd> Next Field</span><span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Ctrl+S</kbd> Save</span><span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Esc</kbd> Dashboard</span>
+      </div>
+      <button type="button" id="dbn-undo" class="fp-undo" title="Clear all fields" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg>
+        <span>Clear All</span>
+      </button>
+    </div>
+  </header>
+
+  <form id="dbn-form" class="fp-form" novalidate>
+    <section class="fp-card">
+      <h2 class="fp-section-title">1. Debit Note Details</h2>
+      <div class="pb-grid pb-grid-4">
+        <div class="fp-field">
+          <label class="fp-label" for="dbn-code">Debit Note Number</label>
+          <input id="dbn-code" class="fp-input fp-input-code" type="text" readonly tabindex="-1" title="Assigned automatically when the debit note is saved">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="dbn-date">Debit Note Date <span class="fp-req" aria-hidden="true">*</span></label>
+          <input id="dbn-date" class="fp-input" type="date" required>
+        </div>
+        <div class="fp-field">
+          <div class="pb-label-row">
+            <label class="fp-label" for="dbn-supplier">Supplier <span class="fp-req" aria-hidden="true">*</span></label>
+            <button type="button" id="dbn-supplier-new" class="pe-new" tabindex="-1" title="Create a new supplier in the Supplier master">+ New</button>
+          </div>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="dbn-supplier" class="fp-input fp-lookup" type="text" data-lookup="supplier" data-lookup-cards autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Click to select supplier..."><input id="dbn-supplier-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div>
+        </div>
+        <!-- The supplier's purchase entries by the supplier's own invoice number, with what is left on each. -->
+        <div class="fp-field">
+          <label class="fp-label" for="dbn-invoice">Purchase Invoice Number <span class="fp-req" aria-hidden="true">*</span></label>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="dbn-invoice" class="fp-input fp-lookup" type="text" data-lookup="dbninvoice" data-lookup-party="dbn-supplier-id" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select invoice..."><input id="dbn-invoice-id" type="hidden"><span class="fp-lookup-icon dbn-chevron" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></div>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="dbn-invoice-date">Purchase Invoice Date</label>
+          <input id="dbn-invoice-date" class="fp-input" type="date" readonly tabindex="-1" title="The invoice's date (from the purchase entry)">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="dbn-po">PO Number</label>
+          <input id="dbn-po" class="fp-input" type="text" readonly tabindex="-1" placeholder="—" title="The purchase order the invoice is for (from the purchase entry)">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="dbn-type">Debit Note Type <span class="fp-req" aria-hidden="true">*</span></label>
+          <select id="dbn-type" class="fp-input fp-select" data-enter-opens="true" required>
+            <option value="">Select type</option>
+            <option selected>Purchase Return</option><option>Rate Difference</option><option>Short Supply</option><option>Damaged Goods</option><option>Discount / Rebate</option><option>Other</option>
+          </select>
+        </div>
+        <!-- Purchase Return type only: the supplier's purchase return (not refunded in cash, on no other note); a pick fills the lines. -->
+        <div class="fp-field">
+          <label class="fp-label" for="dbn-return">Return ID</label>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="dbn-return" class="fp-input fp-lookup" type="text" data-lookup="dbnreturn" data-lookup-party="dbn-supplier-id" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select purchase return..."><input id="dbn-return-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M9 7h6M9 11h6M9 15h4"></path></svg></span></div>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="dbn-warehouse">Stock Point</label>
+          <select id="dbn-warehouse" class="fp-input fp-select" data-enter-opens="true">
+            <option value="" selected>No stock point selected</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <section class="fp-card pb-card-items">
+      <div class="fp-section-head">
+        <h2 class="fp-section-title">2. Line Items</h2>
+        <div class="pb-head-actions">
+          <input id="dbn-vat-mode" type="hidden" value="exclude">
+          <button type="button" class="pb-btn pb-btn-outline" data-create-item title="Create a new item in the Item master (Alt+I)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Master Item</button>
+          <button type="button" class="pb-btn pb-btn-solid" data-add-row="items" title="Add an item row (Alt+A)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add Row</button>
+        </div>
+      </div>
+      <div class="fp-table-wrap pb-table-wrap">
+        <table class="fp-table pb-table pb-table-priced pb-table-po pb-table-dbn">
+          <thead><tr><th class="pb-col-sno">#</th><th class="pb-col-code">Item Code</th><th class="pb-col-name">Item Name</th><th class="pb-col-unit">Unit</th><th class="pb-col-num">Quantity</th><th class="pb-col-num">Rate</th><th class="pb-col-num">Discount</th><th class="pb-col-pct">VAT %</th><th class="pb-col-total" title="Quantity × rate − discount, plus VAT">Line Total</th><th class="pb-col-act">Action</th></tr></thead>
+          <tbody id="dbn-items"></tbody>
+        </table>
+      </div>
+      <div class="pe-items-foot"><span>Tip: press <kbd>Alt+A</kbd> to add a new row.</span><span>Total Items: <strong id="dbn-item-count">1</strong></span></div>
+    </section>
+
+    <div class="pb-pair-summary pb-pair-po">
+      <section class="fp-card">
+        <h2 class="fp-section-title">3. Remarks &amp; Notes &amp; PDF Print Configuration</h2>
+        <div class="fp-field">
+          <div class="pb-label-row">
+            <label class="fp-label" id="dbn-remarks-label" for="dbn-remarks-editor">Remarks</label>
+            <span class="pb-editor-hint"><span aria-hidden="true">●</span> Select text to make Bold or change Color</span>
+          </div>
+          <input id="dbn-remarks" type="hidden">
+          <div class="pb-editor">
+            <div class="pb-editor-bar" role="toolbar" aria-label="Remarks &amp; Notes formatting" aria-controls="dbn-remarks-editor">
+              <button type="button" class="pb-tool" data-cmd="bold" title="Bold (Ctrl+B)" tabindex="-1"><b>B</b> Bold</button>
+              <button type="button" class="pb-tool pb-tool-sq" data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic" tabindex="-1"><i>I</i></button>
+              <button type="button" class="pb-tool pb-tool-sq" data-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline" tabindex="-1"><u>U</u></button>
+              <span class="pb-tool-sep" aria-hidden="true"></span>
+              <span class="pb-tool-label">Color:</span>
+              <button type="button" class="pb-swatch" data-colour="#0f172a" style="--swatch: #0f172a" title="Black" aria-label="Black text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#2563eb" style="--swatch: #2563eb" title="Blue" aria-label="Blue text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#0f766e" style="--swatch: #0f766e" title="Teal" aria-label="Teal text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#dc2626" style="--swatch: #dc2626" title="Red" aria-label="Red text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#15803d" style="--swatch: #15803d" title="Green" aria-label="Green text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#7c3aed" style="--swatch: #7c3aed" title="Purple" aria-label="Purple text" tabindex="-1"></button>
+              <label class="pb-tool" title="Pick any colour">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1.5"></circle><circle cx="17.5" cy="10.5" r="1.5"></circle><circle cx="8.5" cy="7.5" r="1.5"></circle><circle cx="6.5" cy="12.5" r="1.5"></circle><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a6 6 0 0 0 6-6c0-4.9-4.5-8.6-10-8.6z"></path></svg>
+                Custom<input type="color" class="pb-colour-input" data-custom-colour data-transient="true" value="#dc2626" tabindex="-1" aria-label="Custom text colour">
+              </label>
+              <span class="pb-tool-sep" aria-hidden="true"></span>
+              <button type="button" class="pb-tool" data-cmd="insertUnorderedList" title="Bulleted list" tabindex="-1"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg>List</button>
+              <button type="button" class="pb-tool" data-cmd="removeFormat" title="Clear formatting of the selected text" tabindex="-1"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7V4h16v3M9 20h6M12 4v16M3 21 21 3"></path></svg>Clear</button>
+            </div>
+            <div id="dbn-remarks-editor" class="pb-editor-area" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="dbn-remarks-label" tabindex="0" spellcheck="true" data-placeholder="e.g. Goods returned to supplier."></div>
+          </div>
+        </div>
+        <div class="pb-print" data-print="dbn"></div>
+      </section>
+      <section class="fp-card pb-summary pb-summary-po" aria-live="polite">
+        <h2 class="fp-section-title">4. Debit Note Summary</h2>
+        <dl class="pb-sum pb-sum-po dbn-sum">
+          <div><dt>Subtotal (Excl. VAT)</dt><dd id="dbn-gross">0.000</dd></div>
+          <div><dt>Total Discount</dt><dd id="dbn-line-discount">0.000</dd></div>
+          <div><dt>VAT Amount</dt><dd id="dbn-vat">0.000</dd></div>
+          <div><dt><label for="dbn-deduction">Deduction Amount</label></dt><dd><input id="dbn-deduction" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000"></dd></div>
+          <div class="pb-sum-grand"><dt>Total Debit Amount</dt><dd id="dbn-grand">0.000</dd></div>
+          <!-- What is left on the invoice before this note (payments and other debit notes taken off). -->
+          <p class="dbn-left" id="dbn-left" hidden></p>
+          <!-- No document discount or shipping on a debit note (the lines carry the discount): kept at 0 for the shared totals. -->
+          <span id="dbn-subtotal" hidden></span><span id="dbn-vat-label" hidden></span>
+          <input id="dbn-discount" type="hidden" value="0.000"><input id="dbn-shipping" type="hidden" value="0.000">
+        </dl>
+      </section>
+    </div>
+
+    <div class="fp-footer">
+      <div class="fp-actions">
+        <button type="button" id="dbn-back" class="fp-btn fp-btn-secondary">Cancel</button>
+        <button type="button" id="dbn-save" class="fp-btn fp-btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8M7 3v5h8"></path></svg><span id="dbn-save-label">Save Debit Note</span></button>
+      </div>
+    </div>
+  </form>
+</section>
+
 <!-- Purchase Book row templates. Cells shared by every document come first. -->
 <template id="pb-cell-item">
   <td class="pb-col-sno" data-row-label></td>
@@ -8802,13 +9399,14 @@
   <td><output class="pb-line-total" data-total>—</output><input type="hidden" data-field="foc" value="No"><input type="hidden" data-field="discountPct" value="0.00"><input type="hidden" data-field="discountAmount" value="0.000"></td>
 </tr></template>
 
-<!-- Purchase Entry line: Unit, Quantity, Rate, Total (quantity × rate) and Line Total (less its share of the discount) -->
+<!-- Purchase Entry line: Unit, Quantity, Rate, VAT %, Total (quantity × rate) and Line Total (less its share of the discount, plus its VAT) -->
 <template id="pb-line-pe"><tr class="fp-row" data-pb-row="pe">
   <td data-unit-cell></td>
   <td><input class="fp-cell fp-cell-num" data-field="quantity" type="text" inputmode="decimal" autocomplete="off" value="1" aria-label="Quantity"></td>
   <td><input class="fp-cell fp-cell-num pb-cell-strong" data-field="price" type="text" inputmode="decimal" autocomplete="off" value="0.000" aria-label="Rate"></td>
+  <td><input class="fp-cell fp-cell-num" data-field="vatRate" type="text" inputmode="decimal" autocomplete="off" value="0.00" aria-label="VAT %"></td>
   <td><output class="pb-line-total pb-line-total-plain" data-gross>0.000</output></td>
-  <td><output class="pb-line-total" data-total>0.000</output><input type="hidden" data-field="vatRate" value="0.00"><input type="hidden" data-field="foc" value="No"><input type="hidden" data-field="discountPct" value="0.00"><input type="hidden" data-field="discountAmount" value="0.000"></td>
+  <td><output class="pb-line-total" data-total>0.000</output><input type="hidden" data-field="foc" value="No"><input type="hidden" data-field="discountPct" value="0.00"><input type="hidden" data-field="discountAmount" value="0.000"></td>
 </tr></template>
 
 <!-- Sales Entry line (the Purchase Entry line at selling prices): Unit, Quantity, Rate, Total (quantity × rate) and Line Total (less its share of the discount) -->
@@ -8834,6 +9432,16 @@
 
 <!-- Credit Note line: Unit, Quantity, Rate, Discount (amount), VAT % (added on top), Line Total -->
 <template id="pb-line-cn"><tr class="fp-row" data-pb-row="cn">
+  <td data-unit-cell></td>
+  <td><input class="fp-cell fp-cell-num" data-field="quantity" type="text" inputmode="decimal" autocomplete="off" value="1" aria-label="Quantity"></td>
+  <td><input class="fp-cell fp-cell-num pb-cell-strong" data-field="price" type="text" inputmode="decimal" autocomplete="off" value="0.000" aria-label="Rate"></td>
+  <td><input class="fp-cell fp-cell-num" data-field="discountAmount" type="text" inputmode="decimal" autocomplete="off" value="0.000" aria-label="Discount amount"></td>
+  <td><input class="fp-cell fp-cell-num" data-field="vatRate" type="text" inputmode="decimal" autocomplete="off" value="5.00" aria-label="VAT %"></td>
+  <td><output class="pb-line-total" data-total>0.000</output><input type="hidden" data-field="foc" value="No"><input type="hidden" data-field="discountPct" value="0.00"></td>
+</tr></template>
+
+<!-- Debit Note line: Unit, Quantity, Rate, Discount (an amount), VAT %, Line Total (quantity × rate − discount, plus VAT) -->
+<template id="pb-line-dbn"><tr class="fp-row" data-pb-row="dbn">
   <td data-unit-cell></td>
   <td><input class="fp-cell fp-cell-num" data-field="quantity" type="text" inputmode="decimal" autocomplete="off" value="1" aria-label="Quantity"></td>
   <td><input class="fp-cell fp-cell-num pb-cell-strong" data-field="price" type="text" inputmode="decimal" autocomplete="off" value="0.000" aria-label="Rate"></td>
@@ -9838,6 +10446,12 @@
       </button>
     </div>
     <nav class="qm-list" aria-label="Quick menu">
+      <button type="button" class="qm-item" data-qm-open="assets" data-key="a" aria-keyshortcuts="A">
+        <span class="qm-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"></rect><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"></path></svg></span>
+        <span class="qm-text"><span class="qm-name"><span class="qm-key">A</span>ssets</span><span class="qm-desc">Fixed asset register and disposals</span></span>
+        <kbd class="qm-kbd">A</kbd>
+        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </button>
       <button type="button" class="qm-item" data-qm-open="masters" data-key="m" aria-keyshortcuts="M">
         <span class="qm-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"></path><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">M</span>asters</span><span class="qm-desc">Suppliers, customers, items and other base records</span></span>
@@ -9874,22 +10488,16 @@
         <kbd class="qm-kbd">S</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </button>
-      <button type="button" class="qm-item" data-qm-open="employee" data-key="l" aria-keyshortcuts="L">
-        <span class="qm-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span>
-        <span class="qm-text"><span class="qm-name">Emp<span class="qm-key">L</span>oyee Management</span><span class="qm-desc">Employee records and details</span></span>
-        <kbd class="qm-kbd">L</kbd>
-        <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
-      </button>
       <button type="button" class="qm-item" data-qm-open="banking" data-key="b" aria-keyshortcuts="B">
         <span class="qm-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M3 10h18M5 6l7-3 7 3"></path><path d="M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"></path></svg></span>
         <span class="qm-text"><span class="qm-name"><span class="qm-key">B</span>anking</span><span class="qm-desc">Cheques, bank and cash books, reconciliation</span></span>
         <kbd class="qm-kbd">B</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </button>
-      <button type="button" class="qm-item" data-qm-open="assets" data-key="a" aria-keyshortcuts="A">
-        <span class="qm-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"></rect><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"></path></svg></span>
-        <span class="qm-text"><span class="qm-name"><span class="qm-key">A</span>ssets</span><span class="qm-desc">Fixed asset register and disposals</span></span>
-        <kbd class="qm-kbd">A</kbd>
+      <button type="button" class="qm-item" data-qm-open="employee" data-key="l" aria-keyshortcuts="L">
+        <span class="qm-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span>
+        <span class="qm-text"><span class="qm-name">Emp<span class="qm-key">L</span>oyee Management</span><span class="qm-desc">Employee records and details</span></span>
+        <kbd class="qm-kbd">L</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </button>
     </nav>
@@ -10110,7 +10718,7 @@
         <kbd class="qm-kbd">G</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <!-- Payable: names only, the pages are not built yet ("Not built yet"). -->
+      <!-- Payable: Supplier Outstanding, Supplier Ledger and Supplier Aging. -->
       <h3 class="qm-section">Payable</h3>
       <a class="qm-item qm-item-sm" href="#/purchase-book/supplier-outstanding" data-key="o" aria-keyshortcuts="O">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
@@ -10334,7 +10942,7 @@
         <kbd class="qm-kbd">M</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <!-- Accounting: Payment Voucher and Receipt Voucher open the Accounting Voucher page (#vch-page); Credit Note opens its list (#cn-list-page); General Ledger and Debit Note are names only, not built yet ("Not built yet"). -->
+      <!-- Accounting: Payment Voucher and Receipt Voucher open the Accounting Voucher page (#vch-page); Credit Note opens its list (#cn-list-page) and Debit Note its list (#dbn-list-page); General Ledger is a name only, not built yet ("Not built yet"). -->
       <h3 class="qm-section">Accounting</h3>
       <a class="qm-item qm-item-sm" href="#/entry/payment-voucher" data-key="v" aria-keyshortcuts="V">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20M6 15h4"></path><path d="m16 13 2 2-2 2"></path></svg></span>

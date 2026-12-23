@@ -103,6 +103,7 @@ function brand_carrying_items(int $id, string $name, array $own): array
         ['grn_items', 'grn_id', 'grns', 'grn_code'],
         ['purchase_entry_items', 'purchase_entry_id', 'purchase_entries', 'pe_code'],
         ['purchase_return_items', 'purchase_return_id', 'purchase_returns', 'prt_code'],
+        ['debit_note_items', 'debit_note_id', 'debit_notes', 'dbn_code'],
         ['purchase_replacement_items', 'purchase_replacement_id', 'purchase_replacements', 'prp_code'],
         ['stock_transfer_items', 'stock_transfer_id', 'stock_transfers', 'st_code'],
         ['stock_adjustment_items', 'stock_adjustment_id', 'stock_adjustments', 'sa_code'],

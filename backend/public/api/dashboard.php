@@ -26,6 +26,8 @@ declare(strict_types=1);
  *   Total Sales      sales entries dated in the chosen dates, grand totals
  *   Quotations       quotations dated in the chosen dates: converted (a sales order made from it), still open
  *                    (30 days or less old) and expired (older, never converted)
+ *   Document Expiry  (with the Document permission) documents past their expiry date, expiring within 10 days and in
+ *                    11–30 days: Company / Other Docs and employees' documents
  *   Insights         (a manager's dashboard) the chosen dates' top selling items, customers and suppliers
  */
 
@@ -148,6 +150,7 @@ $sources = [
     ['sales_entries', 'se_code', "'Customer sale recorded'", 'Sales Entry', 'Transaction Entry', null],
     ['sales_returns', 'sr_code', 'return_reason', 'Sales Return', 'Returns', null],
     ['purchase_returns', 'prt_code', 'return_reason', 'Purchase Return', 'Returns', 'created_by'],
+    ['debit_notes', 'dbn_code', 'note_type', 'Debit Note', 'Transaction Entry', null],
     ['items', 'item_code', 'item_name', 'Item', 'Item Master', null],
     ['suppliers', 'supplier_code', 'supplier_name', 'Supplier', 'Supplier Master', null],
     ['customers', 'customer_code', 'customer_name', 'Customer', 'Customer Master', null],
@@ -221,12 +224,14 @@ foreach ($sources as [$table]) {
 
 // Expired Documents (Document Storage Center: Company / Other Docs past their expiry date), for whoever may open the
 // documents; null for the rest (no tile). 0 on a database without the documents tables yet.
-$expiredDocuments = can('employee/document', 'view')
-    ? (int) $safe(static function () {
+// documentExpiry: the same tile's Expired / expiring in 10 days / in 11–30 days counts.
+$documentExpiry = can('employee/document', 'view')
+    ? $safe(static function () {
         require_once __DIR__ . '/../../src/document_center.php';
-        return documents_expired_count();                // Company / Other Docs and employees' documents
-    }, 0)
+        return documents_expiry_counts();                // Company / Other Docs and employees' documents
+    }, ['expired' => 0, 'tenDays' => 0, 'thirtyDays' => 0])
     : null;
+$expiredDocuments = $documentExpiry === null ? null : $documentExpiry['expired'];
 
 // A manager (not an admin) sees the sales, purchase, items, chart, returns and quotations: no audit trail, profit & loss,
 // creditors, debtors or employees, which are the admins' alone.
@@ -235,7 +240,7 @@ if (!(current_access()['admin'] ?? false)) {
         'kpis' => [
             'totalSales' => $money($totalSales), 'totalPurchase' => $money($totalPurchase), 'pendingPurchase' => $money($pendingPurchase),
             'totalItems' => (int) $scalar('SELECT COUNT(*) FROM items'),
-            'expiredDocuments' => $expiredDocuments,
+            'expiredDocuments' => $expiredDocuments, 'documentExpiry' => $documentExpiry,
         ],
         'chart' => $chart,
         'returns' => $returns,
@@ -251,7 +256,7 @@ json_out([
         'totalEmployees' => (int) $safe(static fn () => $scalar('SELECT COUNT(*) FROM employees'), $scalar('SELECT COUNT(*) FROM users')),
         'creditors' => (int) $scalar('SELECT COUNT(*) FROM suppliers'),
         'debtors' => (int) $scalar('SELECT COUNT(*) FROM customers'),
-        'expiredDocuments' => $expiredDocuments,
+        'expiredDocuments' => $expiredDocuments, 'documentExpiry' => $documentExpiry,
     ],
     'profitLoss' => ['overall' => ['margin' => $margin('', [])], 'lastMonth' => ['margin' => $margin(' AND so_date BETWEEN ? AND ?', [$lastFrom, $lastTo])]],
     'chart' => $chart,

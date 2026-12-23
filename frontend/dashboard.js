@@ -129,8 +129,9 @@ const KPI_TILES = [
   { key: 'creditors', label: 'Creditors', money: false, tone: 'masters', icon: 'creditors', admin: true, route: 'masters/supplier' },
   { key: 'debtors', label: 'Debtors', money: false, tone: 'masters', icon: 'debtors', admin: true, route: 'masters/customer' },
   { key: 'totalEmployees', label: 'Total Employees', money: false, tone: 'employee', icon: 'employees', admin: true, route: 'employee/employee' },
-  // Company / Other Docs past their expiry date: for whoever may open the documents (the server sends null otherwise).
-  { key: 'expiredDocuments', label: 'Expired Documents', money: false, tone: 'employee', icon: 'documents', optional: true, alert: true, route: 'employee/document' },
+  // Company / Other Docs and employees' documents by expiry (Expired · in 10 days · in 11–30 days): for whoever may open
+  // the documents (the server sends null otherwise).
+  { key: 'expiredDocuments', label: 'Document Expiry', money: false, tone: 'employee', icon: 'documents', optional: true, alert: true, expiry: true, route: 'employee/document' },
 ];
 
 function renderKpis(kpis) {
@@ -138,7 +139,8 @@ function renderKpis(kpis) {
   // A manager's dashboard has the first four tiles; creditors, debtors and employees are the admins'. An optional tile
   // shows only when its figure came (Expired Documents: with the Document permission).
   const tiles = KPI_TILES.filter(tile => (userAccess.admin || !tile.admin) && (!tile.optional || (kpis[tile.key] ?? null) !== null));
-  grid.style.setProperty('--kpi-cols', String(Math.max(tiles.length, 1)));
+  // Document Expiry is two columns wide (its three figures need the room).
+  grid.style.setProperty('--kpi-cols', String(Math.max(tiles.reduce((n, tile) => n + (tile.expiry ? 2 : 1), 0), 1)));
   grid.replaceChildren(...tiles.map(tile => {
     // A link to the tile's page; a plain card when this user may not open that page.
     const link = tile.route && routeAllowed(tile.route);
@@ -149,6 +151,21 @@ function renderKpis(kpis) {
     icon.setAttribute('aria-hidden', 'true');
     icon.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${KPI_ICONS[tile.icon]}</svg>`;
     head.append(el('span', 'card-label', tile.label), icon);
+    if (tile.expiry) {
+      // Three figures side by side: Expired (red when any), expiring within 10 days (amber when any), in 11–30 days.
+      const counts = kpis.documentExpiry ?? { expired: kpis[tile.key], tenDays: 0, thirtyDays: 0 };
+      card.classList.add('kpi-card-wide');
+      const row = el('div', 'kpi-expiry');
+      [['expired', 'Expired', 'is-expired'], ['tenDays', 'In 10 days', 'is-soon'], ['thirtyDays', 'In 30 days', 'is-later']].forEach(([key, label, tone]) => {
+        const n = Number(counts[key]) || 0;
+        const cell = el('div', `kpi-expiry-cell ${tone}${n > 0 ? ' has-any' : ''}`);
+        cell.title = { expired: 'Past their expiry date', tenDays: 'Expiring today or within 10 days', thirtyDays: 'Expiring in 11 to 30 days' }[key];
+        cell.append(el('span', 'kpi-expiry-n', formatCount(n)), el('span', 'kpi-expiry-label', label));
+        row.append(cell);
+      });
+      card.append(head, row);
+      return card;
+    }
     card.append(head, el('div', 'kpi-value', tile.money ? formatOmr(kpis[tile.key]) : formatCount(kpis[tile.key])));
     if (tile.alert && Number(kpis[tile.key]) > 0) card.classList.add('is-alert');
     return card;
@@ -2237,6 +2254,34 @@ const LOOKUPS = {
         name: row.name, supplierId: row.supplierId, total: pbAmount(row.grandTotal) }));
       return [...rows(grns, 'grn', row => row.grnDate), ...rows(orders, 'po', row => row.poDate)];
     }, narrow: narrowToParty('supplierId') },
+  // The Debit Note's Purchase Invoice Number: the selected supplier's purchase entries by the supplier's own invoice
+  // number (api/debit-notes.php?invoices=N), with what is left on each after payments and the other debit notes.
+  dbninvoice: { title: 'Select Purchase Invoice', letter: 'I', list: 'Purchase Invoices', plural: 'purchase invoices',
+    subtitle: 'The supplier\'s invoice the debit note is against. Balance: what is still owed on it.', search: 'Search invoice no, purchase entry or PO...',
+    columns: [['invoiceNo', 'Invoice No'], ['code', 'Purchase Entry'], ['date', 'Invoice Date'], ['amountText', 'Amount'], ['balanceText', 'Balance']],
+    display: row => row.invoiceNo,
+    rows: async () => {
+      const supplierId = byId('dbn-supplier-id').value;
+      if (!supplierId) { showToast('Select the supplier first', 'The purchase invoices listed are the supplier\'s.', true); return []; }
+      const except = dbnForm.page.editingId?.() || '';
+      const rows = await apiRequest(`api/debit-notes.php?invoices=${encodeURIComponent(supplierId)}${except ? `&except=${except}` : ''}`);
+      dbn.invoices = rows;
+      return rows.map(row => ({ ...row, date: pbDate(row.invoiceDate), amountText: pbAmount(row.amount), balanceText: pbAmount(row.balance) }));
+    } },
+  // The Debit Note's Return ID (type Purchase Return): the selected supplier's purchase returns that are not settled by
+  // Cash Refund (the Supplier Ledger counts those already) and are on no other debit note; a pick copies its lines in.
+  dbnreturn: { title: 'Select Purchase Return', letter: 'R', list: 'Purchase Returns', plural: 'purchase returns',
+    subtitle: 'Its items are copied into the debit note.', search: 'Search return no, supplier invoice or reason...',
+    columns: [['code', 'Return ID'], ['date', 'Return Date'], ['supplierInvoiceNo', 'Supplier Invoice'], ['returnReason', 'Reason'], ['total', 'Total Return Amount']],
+    display: row => row.code,
+    rows: async () => {
+      const supplierId = byId('dbn-supplier-id').value;
+      const editing = String(dbnForm.page.editingId?.() || '');
+      const [returns, notes] = await Promise.all([apiRequest('api/purchase-returns.php'), apiRequest('api/debit-notes.php').catch(() => [])]);
+      const used = new Set(notes.filter(note => note.purchaseReturnId && String(note.id) !== editing).map(note => String(note.purchaseReturnId)));
+      return returns.filter(row => (!supplierId || String(row.supplierId) === supplierId) && row.settlementMode !== 'Cash Refund' && !used.has(String(row.id)))
+        .map(row => ({ ...row, date: pbDate(row.returnDate), total: pbAmount(row.grandTotal) }));
+    } },
   // The Purchase Return's Sales Return ID (Return Reason "Sales Return"): the customer's returned goods, whose items are
   // copied into the return to go back to the supplier.
   prtsr: { title: 'Select Sales Return', letter: 'S', list: 'Sales Returns', plural: 'sales returns',
@@ -13113,6 +13158,9 @@ const PBF_TABS = {
   pending: { label: 'Pending', status: 'Pending', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' },
   approved: { label: 'Approved', status: 'Approved', icon: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>' },
   rejected: { label: 'Rejected', status: 'Rejected', icon: '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>' },
+  // Supplier Outstanding: the invoices past the supplier's credit days, and those still within them.
+  over: { label: 'Past Terms', status: 'Past Terms', icon: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>' },
+  within: { label: 'Within Terms', status: 'Within Terms', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' },
 };
 const pbfStatusOf = tab => PBF_TABS[tab]?.status || null;
 const PBF_SVG = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -17792,7 +17840,7 @@ const pbCell = (row, field) => row.querySelector(`[data-field="${field}"]`);
 // column has the Purchase Order's buttons, move up, move down and remove.
 function composePurchaseTemplates() {
   const cells = id => [...byId(id).content.cloneNode(true).children];
-  for (const id of ['pb-line-simple', 'pb-line-po', 'pb-line-grn', 'pb-line-sales', 'pb-line-so', 'pb-line-qt', 'pb-line-dn', 'pb-line-ti', 'pb-line-pe', 'pb-line-se', 'pb-line-sr', 'pb-line-rp', 'pb-line-prt', 'pb-line-prp',
+  for (const id of ['pb-line-simple', 'pb-line-po', 'pb-line-grn', 'pb-line-sales', 'pb-line-so', 'pb-line-qt', 'pb-line-dn', 'pb-line-ti', 'pb-line-pe', 'pb-line-se', 'pb-line-sr', 'pb-line-rp', 'pb-line-prt', 'pb-line-prp', 'pb-line-dbn',
     'pb-line-sa', 'pb-line-st', 'pb-line-rsv', 'pb-line-cn']) {
     const row = byId(id).content.firstElementChild;
     row.prepend(...cells('pb-cell-item'));
@@ -17809,7 +17857,7 @@ function composePurchaseTemplates() {
       reason.setAttribute('aria-label', 'Rejection reason');
       nameCell.append(reason);
     }
-    if (['pb-line-po', 'pb-line-sales', 'pb-line-dn', 'pb-line-ti', 'pb-line-pe', 'pb-line-se', 'pb-line-sr', 'pb-line-rp', 'pb-line-prt', 'pb-line-prp', 'pb-line-st', 'pb-line-cn'].includes(id)) {          // priced lines keep the brand in the item name cell
+    if (['pb-line-po', 'pb-line-sales', 'pb-line-dn', 'pb-line-ti', 'pb-line-pe', 'pb-line-se', 'pb-line-sr', 'pb-line-rp', 'pb-line-prt', 'pb-line-prp', 'pb-line-dbn', 'pb-line-st', 'pb-line-cn'].includes(id)) {          // priced lines keep the brand in the item name cell
       const brandCell = row.querySelector('[data-brand-cell]');
       const brandId = hidden(); brandId.dataset.field = 'brandId';
       const brandName = hidden(); brandName.dataset.field = 'brandName';
@@ -17980,7 +18028,7 @@ async function applyPurchaseItem(form, row, itemId) {
   syncBoundSelects(row);
   // A quotation / sales order / delivery note line: the selling price; a purchase order line: its supplier's buying price.
   const offered = poSource ? poSource.cost : pbNum(itemLinePrice(item, row));
-  const sales = isSalesLine(row) || !!poSource || ['prt', 'prp'].includes(row.dataset.pbRow);   // a new pick replaces the old item's price
+  const sales = isSalesLine(row) || !!poSource || ['prt', 'prp', 'dbn'].includes(row.dataset.pbRow);   // a new pick replaces the old item's price
   // A sales / purchase replacement line: the returned item's price is the Old Price, and the New Price too while the
   // same item goes back (a replacement item picked keeps its own price).
   const priceFields = !['rp', 'prp'].includes(row.dataset.pbRow) ? ['price', 'unitCost']
@@ -18510,7 +18558,7 @@ async function loadPurchaseLines(form, lines, toRow) {
 let PB_VAT_RATE = 5;                                // the VAT % a line gets when VAT is enabled: the company's (Create a Company)
 // The documents whose line prices and totals are always in OMR; the Currency field is the party's (supplier's or
 // customer's) currency, and the summary (and the PDF) also gives the Grand Total in it at the fixed SO_RATES_TO_OMR.
-const PRICES_IN_OMR = ['po', 'pe', 'se', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'sr', 'prt', 'rp', 'prp', 'cn'];
+const PRICES_IN_OMR = ['po', 'pe', 'se', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'sr', 'prt', 'rp', 'prp', 'dbn', 'cn'];
 
 /* Line maths, the same as pb_totals() on the server. */
 function purchaseTotals(rows, kind, vatMode, discount, shipping) {
@@ -23767,6 +23815,1369 @@ function caInit() {
   caEl('search').addEventListener('input', () => { ca.page = 1; caRender(); });
 }
 
+/* ---------- Supplier Outstanding (Purchase Book › Payable › Supplier Outstanding, #/purchase-book/supplier-outstanding) ----------
+   One row per unpaid purchase entry, and one per supplier's opening balance left (api/supplier-outstanding.php,
+   src/supplier_outstanding.php):
+     Pending Invoice, Invoice Date, Bill Amount   the purchase entry (the supplier's invoice number, else its PUR- number)
+     Terms                                        the Supplier master: Credit Period, else Payment Terms (Net 30: 30 days)
+     Paid, Balance                                the payment vouchers against it (bounced / cancelled ones do not count)
+     Days Since Invoice                           today − the invoice date: "91 days, 31 over" past the terms, else "… left"
+   The cards and the total add up the rows the search and filters show, opening balances included.
+   View: what was bought (item, brand, quantity, rate, total), the vouchers that paid it, and the supplier's total
+   outstanding (opening balance left + unpaid invoices). Export (E): the rows shown, as an Excel sheet or a PDF. */
+const SOUT_PER_PAGE = 20;
+const sout = { rows: [], today: '', page: 1, seq: 0, key: null };
+const soutEl = suffix => byId(`sout-${suffix}`);
+const soutDate = iso => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  return m ? `${m[3]} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1]} ${m[1]}` : '';
+};
+const soutPlural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// "91 days, 31 over" / "58 days, 2 left"; no terms: the days alone. Opening balance: no date, no days.
+function soutDays(row) {
+  if (row.daysSince === null) return { text: 'Opening balance', tone: 'is-none' };
+  const days = soutPlural(row.daysSince, 'day');
+  if (row.creditDays === null) return { text: days, tone: 'is-none' };
+  const gap = row.daysSince - row.creditDays;
+  return gap > 0 ? { text: `${days}, ${gap} over`, tone: 'is-over' } : { text: `${days}, ${-gap} left`, tone: 'is-ok' };
+}
+const soutMoney = value => pbShow(pbNum(value));
+const soutMoneyNode = (value, size = '') => {
+  const frag = document.createDocumentFragment();
+  frag.append(soutMoney(value), el('small', size, ` ${BASE_CURRENCY}`));
+  return frag;
+};
+
+/* Filter (F): the Filter popup (#pb-filter) as on the other lists. All (search and tick the invoices to show; none
+   ticked: all), Date (the invoice date From – To, or a year / month), Supplier, Value (the balance, = < >), and Past
+   Terms / Within Terms (the invoices of each, ticked as on All). Nothing changes until Apply Filters; the button then
+   reads Filter (n). A row's popup code: its purchase entry number, an opening balance OB- and the supplier code. */
+const soutStatus = row => (row.kind === 'opening' ? 'Opening Balance' : row.overdue ? 'Past Terms' : 'Within Terms');
+const SOUT_DOC_FILTER = {
+  tabs: ['all', 'date', 'party', 'value', 'over', 'within'], short: 'Entry', partyTab: 'Supplier', partyNoun: 'Supplier',
+  searchHint: 'supplier, invoice or terms', sub: 'Search and select the invoices to show',
+  parties: row => [{ key: `sup:${row.supplierId}`, code: row.supplierCode || '', name: row.supplierName }],
+  details: row => [row.supplierName, [row.kind === 'opening' ? 'Opening balance' : `Inv ${row.invoiceNo}`, row.terms, soutDays(row).text,
+    `Balance ${soutMoney(row.balance)}`].filter(Boolean).join(' · ')],
+  searchText: row => [row.supplierName, row.supplierCode, row.invoiceNo, row.entryCode, row.terms].join(' '),
+  // An opening balance has no date: left out once a date is set.
+  dateMatch: (row, { from, to }) => (!from || (row.date && row.date >= from)) && (!to || (row.date && row.date <= to)),
+};
+const soutFilterList = {
+  config: { nouns: 'Supplier Outstanding', docFilter: SOUT_DOC_FILTER },
+  many: 'invoices',
+  rows: [], shown: [], applied: new Set(), facets: pbfEmpty(), range: { from: '', to: '' },
+  count: n => `${n} invoice${n === 1 ? '' : 's'}`,
+  $: name => soutEl(name === 'filter' ? 'filter-btn' : name),
+  render: () => { sout.page = 1; soutRender(); },
+};
+// The popup's rows: code, the date (createdOn), the balance as grandTotal (Value) and the status (the status tabs).
+const soutFilterRow = row => Object.assign(row, { code: row.entryCode || `OB-${row.supplierCode}`, createdOn: row.date || '',
+  grandTotal: row.balance, status: soutStatus(row) });
+function soutOpenFilter() {
+  soutFilterList.rows = sout.rows.map(soutFilterRow);
+  openPbFilter(soutFilterList);
+}
+function soutSyncFilter() {
+  const { applied, range, facets } = soutFilterList;
+  const count = (applied.size ? 1 : 0) + (range.from || range.to ? 1 : 0) + pbfActive(facets);
+  soutEl('filter-label').textContent = count ? `Filter (${count})` : 'Filter';
+  soutEl('filter-btn').classList.toggle('is-on', count > 0);
+}
+function soutFiltered() {
+  const q = soutEl('search').value.trim().toLowerCase();
+  const { applied, range } = soutFilterList;
+  const facets = { ...soutFilterList.facets, ...range };
+  const rows = sout.rows.filter(row => (!q || [row.supplierName, row.supplierCode, row.invoiceNo, row.entryCode, row.terms]
+    .some(text => String(text || '').toLowerCase().includes(q)))
+    && (!applied.size || applied.has(soutFilterRow(row).code))
+    && pbfPass(SOUT_DOC_FILTER, facets, soutFilterRow(row)));
+  soutFilterList.shown = rows;
+  return rows;
+}
+
+function soutCards(rows) {
+  const sum = list => list.reduce((total, row) => total + pbNum(row.balance), 0);
+  const year = sout.today.slice(0, 4);
+  const month = sout.today.slice(0, 7);
+  const suppliers = new Set(rows.map(row => row.supplierId));
+  const late = new Set(rows.filter(row => row.overdue).map(row => row.supplierId));
+  const invoices = rows.filter(row => row.kind === 'invoice');
+  const openings = rows.filter(row => row.kind === 'opening');
+  const thisYear = invoices.filter(row => row.date.startsWith(year));
+  const thisMonth = invoices.filter(row => row.date.startsWith(month));
+  const money = (id, value) => soutEl(id).replaceChildren(soutMoneyNode(value));
+  soutEl('kpi-suppliers').textContent = String(suppliers.size);
+  soutEl('kpi-suppliers-note').textContent = late.size ? `${late.size} with payments past terms` : 'None past their terms';
+  money('kpi-total', sum(rows));
+  soutEl('kpi-total-note').textContent = `${soutPlural(invoices.length, 'pending invoice')} to be paid`
+    + (openings.length ? ` + ${openings.length === 1 ? 'an opening balance' : `${openings.length} opening balances`}` : '');
+  money('kpi-year', sum(thisYear));
+  soutEl('kpi-year-note').textContent = `Invoices dated in ${year}`;
+  money('kpi-month', sum(thisMonth));
+  const monthName = sout.today ? new Date(`${sout.today}T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : '';
+  soutEl('kpi-month-note').textContent = `Invoices dated in ${monthName}`;
+  soutEl('total').replaceChildren(soutMoneyNode(sum(rows)));
+}
+
+function soutRender() {
+  const rows = soutFiltered();
+  soutSyncFilter();
+  soutCards(rows);
+  const pages = Math.max(1, Math.ceil(rows.length / SOUT_PER_PAGE));
+  sout.page = Math.min(Math.max(1, sout.page), pages);
+  const start = (sout.page - 1) * SOUT_PER_PAGE;
+  const shown = rows.slice(start, start + SOUT_PER_PAGE);
+  soutEl('rows').replaceChildren(...shown.map(row => {
+    const tr = el('tr');
+    tr.dataset.key = row.key;
+    tr.tabIndex = -1;
+    const supplier = el('td', 'sout-sup', row.supplierName);
+    const invoice = el('td', 'sout-inv', row.invoiceNo);
+    if (row.entryCode && row.entryCode !== row.invoiceNo) invoice.append(el('small', '', row.entryCode));
+    const days = soutDays(row);
+    const daysTd = el('td');
+    daysTd.append(el('span', `sout-days ${days.tone}`, days.text));
+    const money = (value, extra = '') => {
+      const td = el('td', `num vchl-amt ${extra}`.trim(), soutMoney(value));
+      if (row.currency && row.currency !== BASE_CURRENCY) td.append(' ', el('small', '', row.currency));
+      return td;
+    };
+    const view = el('button', 'vchl-act');
+    view.type = 'button';
+    view.dataset.soutView = row.key;
+    view.setAttribute('aria-label', `View ${row.invoiceNo} of ${row.supplierName}`);
+    view.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>View</span>';
+    const act = el('td', 'vchl-c-act');
+    act.append(view);
+    tr.append(supplier, el('td', '', row.terms || '—'), invoice, el('td', '', row.date ? soutDate(row.date) : '—'), daysTd,
+      money(row.amount), money(row.paid, pbNum(row.paid) > 0 ? '' : 'sout-paid-zero'), money(row.balance), act);
+    return tr;
+  }));
+  const empty = soutEl('empty');
+  empty.hidden = rows.length > 0;
+  empty.textContent = sout.rows.length ? 'No invoices match the search or filters.' : 'Nothing is owed to any supplier: every purchase entry and opening balance is paid.';
+  soutEl('showing').textContent = rows.length
+    ? `Showing ${start + 1}–${start + shown.length} of ${rows.length} (${soutPlural(rows.filter(r => r.kind === 'invoice').length, 'invoice')}). All amounts in ${BASE_CURRENCY}.`
+    : 'Showing 0 of 0';
+  const button = (label, page, { on = false, disabled = false } = {}) => {
+    const b = el('button', `vchl-page${on ? ' is-on' : ''}`, label);
+    b.type = 'button';
+    b.disabled = disabled;
+    if (!disabled) b.dataset.soutPage = String(page);
+    if (on) b.setAttribute('aria-current', 'page');
+    return b;
+  };
+  const items = [button('Previous', sout.page - 1, { disabled: sout.page === 1 })];
+  let last = 0;
+  for (let page = 1; page <= pages; page++) {
+    if (page !== 1 && page !== pages && Math.abs(page - sout.page) > 1) continue;
+    if (page - last > 1) items.push(el('span', 'vchl-to', '…'));
+    items.push(button(String(page), page, { on: page === sout.page }));
+    last = page;
+  }
+  items.push(button('Next', sout.page + 1, { disabled: sout.page === pages }));
+  soutEl('pages').replaceChildren(...items);
+}
+
+async function soutLoad({ quiet = true } = {}) {
+  const seq = ++sout.seq;
+  if (!sout.rows.length) { soutEl('empty').hidden = false; soutEl('empty').textContent = 'Loading…'; }
+  try {
+    const data = await apiRequest('api/supplier-outstanding.php');
+    if (seq !== sout.seq) return;
+    sout.rows = data.rows;
+    sout.today = data.today;
+    soutEl('asof').textContent = `as of ${soutDate(data.today)}`;
+    soutRender();
+    if (!quiet) showToast('Refreshed', `${soutPlural(data.rows.length, 'row')} owed to suppliers.`);
+  } catch (error) {
+    if (seq !== sout.seq) return;
+    soutEl('empty').hidden = false;
+    soutEl('empty').textContent = 'The outstanding invoices could not be loaded.';
+    showToast('Supplier Outstanding could not be loaded', error.message, true);
+  }
+}
+
+// View: the invoice's items and payments, and below the supplier's total outstanding with the opening balance.
+async function soutOpenView(key) {
+  const row = sout.rows.find(entry => entry.key === key);
+  if (!row) return;
+  sout.key = key;
+  const dialog = byId('sout-view');
+  const body = soutEl('view-body');
+  soutEl('view-title').textContent = row.kind === 'opening' ? `${row.supplierName} · Opening Balance` : row.invoiceNo;
+  soutEl('view-meta').textContent = [row.supplierName, row.entryCode && `Purchase Entry ${row.entryCode}`, row.date && soutDate(row.date), row.terms]
+    .filter(Boolean).join('  ·  ');
+  body.replaceChildren(el('p', 'vchl-empty', 'Loading…'));
+  if (!dialog.open) dialog.showModal();
+  let data;
+  try {
+    data = await apiRequest(`api/supplier-outstanding.php?supplier=${row.supplierId}${row.entryId ? `&entry=${row.entryId}` : ''}`);
+  } catch (error) {
+    body.replaceChildren(el('p', 'vchl-empty', 'The details could not be loaded.'));
+    showToast('Could not load the details', error.message, true);
+    return;
+  }
+  if (sout.key !== key || !dialog.open) return;
+  const parts = [];
+  const card = (label, value, tone = '') => {
+    const box = el('div');
+    const strong = el('strong', tone);
+    strong.append(value);
+    box.append(el('span', '', label), strong);
+    return box;
+  };
+  const table = (head, rows, foot) => {
+    const wrap = el('div', 'ml-table-wrap stk-hist-table');
+    const t = el('table', 'ml-table stk-table');
+    const thead = el('thead');
+    const htr = el('tr');
+    for (const [text, cls] of head) htr.append(el('th', cls || '', text));
+    thead.append(htr);
+    const tbody = el('tbody');
+    tbody.append(...rows);
+    if (foot) tbody.append(foot);
+    t.append(thead, tbody);
+    wrap.append(t);
+    return wrap;
+  };
+  const entry = data.entry;
+  if (entry) {
+    const days = soutDays({ daysSince: entry.daysSince, creditDays: data.supplier.creditDays });
+    const kpis = el('div', 'stk-hist-kpis');
+    kpis.append(card('Bill Amount', soutMoneyNode(entry.amount)), card('Paid', soutMoneyNode(entry.paid)),
+      card('Balance', soutMoneyNode(entry.balance), pbNum(entry.balance) > 0 ? 'is-out' : 'is-in'), card('Days Since Invoice', days.text, days.tone === 'is-over' ? 'is-out' : ''));
+    parts.push(kpis, el('h3', '', `Products purchased (${entry.items.length})`));
+    const qtyTotal = entry.items.reduce((total, item) => total + pbNum(item.qty), 0);
+    const lines = entry.items.map((item, i) => {
+      const tr = el('tr');
+      const name = el('td', 'stk-item');
+      name.append(el('div', 'stk-item-name', item.name), ...(item.code ? [el('div', 'stk-sku', `SKU: ${item.code}`)] : []));
+      tr.append(el('td', 'stk-mono', String(i + 1)), name, el('td', '', item.brand || '—'),
+        el('td', 'num', `${groupDigits(String(pbNum(item.qty)))}${item.unit ? ` ${item.unit}` : ''}`),
+        el('td', 'num stk-money', item.free ? 'Free' : soutMoney(item.rate)), el('td', 'num stk-money', soutMoney(item.total)));
+      return tr;
+    });
+    const foot = (label, value) => {
+      const tr = el('tr', 'sout-foot-row');
+      const td = el('td', '', label);
+      td.colSpan = 5;
+      tr.append(td, el('td', 'num stk-money', value));
+      return tr;
+    };
+    const totalRow = foot(`Total · ${groupDigits(String(qtyTotal))} qty`, soutMoney(entry.subtotal));
+    const extra = [];
+    if (pbNum(entry.discount) > 0) extra.push(foot('Less: Discount', `−${soutMoney(entry.discount)}`), foot('Bill Amount', soutMoney(entry.amount)));
+    const itemsTable = table([['S.No'], ['Product'], ['Brand'], ['Qty', 'num'], ['Rate', 'num'], ['Total', 'num']],
+      lines.length ? lines : [(() => { const tr = el('tr'); const td = el('td', '', 'No items on this purchase entry.'); td.colSpan = 6; tr.append(td); return tr; })()], totalRow);
+    itemsTable.querySelector('tbody').append(...extra);
+    parts.push(itemsTable);
+    if (entry.payments.length) {
+      parts.push(el('h3', '', 'Payments made'), table([['Voucher No'], ['Date'], ['Mode'], ['Status'], ['Amount', 'num']], entry.payments.map(p => {
+        const tr = el('tr');
+        tr.append(el('td', 'stk-mono', p.code), el('td', '', soutDate(p.date)), el('td', '', p.mode), el('td', '', p.status), el('td', 'num stk-money', soutMoney(p.amount)));
+        return tr;
+      })));
+    }
+  }
+  // The supplier's account: opening balance left + every unpaid invoice = total outstanding.
+  const acc = data.account;
+  const box = el('div', 'sout-account');
+  const dl = el('dl');
+  const line = (label, value, cls = '') => {
+    const dd = el('dd', cls);
+    dd.append(value);
+    dl.append(el('dt', cls, label), dd);
+  };
+  line('Opening balance (not yet paid)', soutMoneyNode(acc.opening));
+  line(`Unpaid invoices (${acc.invoiceCount})`, soutMoneyNode(acc.invoices));
+  line(`Total outstanding to ${data.supplier.name}`, soutMoneyNode(acc.total), 'is-total');
+  if (pbNum(acc.advance) > 0) {
+    line('Less: advances / on account paid', `−${soutMoney(acc.advance)}`, 'is-note');
+    line('Net payable', soutMoneyNode(acc.net), 'is-note');
+  }
+  box.append(el('h3', '', `${data.supplier.name} · total outstanding`), dl);
+  parts.push(box);
+  body.replaceChildren(...parts);
+  body.scrollTop = 0;
+  dialog.querySelector('.stk-hist-foot button').focus();
+}
+
+// Import (I): the Purchase Entry import (one row an item, grouped into bills by Doc No; the template has Supplier,
+// Supplier Invoice No and Invoice Date): the outstanding invoices come from the purchase entries, so a bill imported
+// there shows here. The page loads again when the import closes.
+function soutImport() {
+  soutImport.pending = true;
+  openMasterImport(peList);
+}
+
+// Export popup › Excel Sheet / PDF: the rows the search and filters show, on every page.
+function soutOpenExport() {
+  const rows = soutFiltered();
+  if (!rows.length) { showToast('Nothing to export', 'No invoices are listed.', true); return; }
+  const invoices = rows.filter(row => row.kind === 'invoice').length;
+  const openings = rows.length - invoices;
+  const total = rows.reduce((sum, row) => sum + pbNum(row.balance), 0);
+  soutEl('export-sub').textContent = `${soutPlural(invoices, 'invoice')}${openings ? ` and ${soutPlural(openings, 'opening balance')}` : ''} listed · ${soutMoney(total)} ${BASE_CURRENCY} to be paid`;
+  const dialog = soutEl('export');
+  dialog.showModal();
+  dialog.querySelector('.sout-xdlg-opt').focus();
+}
+function soutPickExport(kind) {
+  soutEl('export').close();
+  if (kind === 'xlsx') soutExport(); else soutPdf();
+}
+function soutExport() {
+  const rows = soutFiltered();
+  if (!rows.length) { showToast('Nothing to export', 'No invoices are listed.', true); return; }
+  const head = ['Supplier', 'Supplier Code', 'Terms', 'Pending Invoice', 'Purchase Entry', 'Invoice Date', 'Days Since Invoice', 'Status', 'Currency', 'Bill Amount', 'Paid', 'Balance'];
+  const body = rows.map(row => [row.supplierName, row.supplierCode, row.terms, row.invoiceNo, row.entryCode, row.date ? soutDate(row.date) : '',
+    row.daysSince === null ? '' : String(row.daysSince), soutDays(row).text, row.currency, pbMoney(pbNum(row.amount)), pbMoney(pbNum(row.paid)), pbMoney(pbNum(row.balance))]);
+  const total = rows.reduce((sum, row) => sum + pbNum(row.balance), 0);
+  body.push(['Total', '', '', '', '', '', '', '', '', '', '', pbMoney(total)]);
+  downloadXlsx(`Supplier-Outstanding-${todayInputValue()}.xlsx`, 'Supplier Outstanding', head, body);
+  showToast('Export ready', `${soutPlural(rows.length, 'row')} saved as an Excel file.`);
+}
+
+// PDF: the rows shown, by supplier with each supplier's subtotal (opening balance included), the grand total, and
+// what the filters were. Opens the print dialog: Save as PDF, or print.
+async function soutPdf() {
+  const rows = soutFiltered();
+  if (!rows.length) { showToast('Nothing to export', 'No invoices are listed.', true); return; }
+  const win = window.open('', '_blank');           // opened at once, while the click still allows a pop-up
+  if (!win) { showToast('PDF blocked', 'Allow pop-ups for this site to make the PDF.', true); return; }
+  const esc = value => String(value ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const company = byId('app')?.querySelector('.brand-name')?.textContent || '';
+  // What was filtered: the search, the Filter popup's dates, suppliers, balance and ticked invoices.
+  const q = soutEl('search').value.trim();
+  const { applied, range, facets } = soutFilterList;
+  const suppliers = [...new Set(sout.rows.filter(r => facets.parties.has(`sup:${r.supplierId}`)).map(r => r.supplierName))];
+  const filters = [q && `search "${q}"`, (range.from || range.to) && `invoice date ${[range.from && `from ${soutDate(range.from)}`, range.to && `to ${soutDate(range.to)}`].filter(Boolean).join(' ')}`,
+    suppliers.length && `supplier: ${suppliers.join(', ')}`, pbfNumOn(facets.num.value) && pbfNumText('balance', facets.num.value),
+    applied.size && `${soutPlural(applied.size, 'invoice')} picked`].filter(Boolean).join(' · ');
+  const money = value => esc(soutMoney(value));
+  const groups = new Map();
+  for (const row of rows) {
+    if (!groups.has(row.supplierId)) groups.set(row.supplierId, []);
+    groups.get(row.supplierId).push(row);
+  }
+  let total = 0;
+  const body = [...groups.values()].map(list => {
+    const sum = list.reduce((s, row) => s + pbNum(row.balance), 0);
+    total += sum;
+    const lines = list.map(row => {
+      const days = soutDays(row);
+      const cur = row.currency && row.currency !== BASE_CURRENCY ? ` ${esc(row.currency)}` : '';
+      return `<tr><td>${esc(row.supplierName)}</td><td>${esc(row.terms || '—')}</td><td>${esc(row.invoiceNo)}${row.entryCode && row.entryCode !== row.invoiceNo ? `<small>${esc(row.entryCode)}</small>` : ''}</td>
+        <td>${esc(row.date ? soutDate(row.date) : '—')}</td><td class="${days.tone}">${esc(days.text)}</td>
+        <td class="num">${money(row.amount)}${cur}</td><td class="num">${money(row.paid)}${cur}</td><td class="num">${money(row.balance)}${cur}</td></tr>`;
+    }).join('');
+    return `${lines}<tr class="sub"><td colspan="7">${esc(list[0].supplierName)} · total outstanding</td><td class="num">${money(sum)}</td></tr>`;
+  }).join('');
+  // The company letterhead (uploaded, else the drawn one the GRN uses) behind every page, A4 portrait, the text between
+  // its header and footer; without one, a plain A4 landscape page.
+  win.document.write('<!doctype html><title>Supplier Outstanding</title><p style="font: 13px Arial, sans-serif; color: #475569">Preparing the PDF…</p>');
+  const letterhead = (await companyLetterhead()) || (await drawnLetterhead(company));
+  if (win.closed) return;
+  const mm = (share, size) => `${(share * size).toFixed(1)}mm`;
+  const page = letterhead
+    ? `@page { size: A4; margin: 0; } body { margin: 0; padding: 0 ${mm(letterhead.side ?? 0.06, 210)}; }
+       .lh { position: fixed; left: 0; top: 0; width: 210mm; height: 297mm; z-index: -1; }
+       .frame { width: 100%; border-collapse: collapse; } .frame > * > tr > td { padding: 0; border: 0; }
+       .frame > thead td { height: ${mm(letterhead.top ?? 0.05, 297)}; } .frame > tfoot td { height: ${mm(letterhead.bottom ?? 0.05, 297)}; }`
+    : '@page { size: A4 landscape; margin: 10mm; }';
+  win.document.open();
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Supplier Outstanding ${esc(sout.today)}</title><style>
+    body { font: 9.5px/1.4 Arial, sans-serif; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    h1 { margin: 0 0 2px; font-size: 16px; } p { margin: 0 0 10px; color: #475569; }
+    table { width: 100%; border-collapse: collapse; } th, td { padding: 4px 6px; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+    th { background: #eef6ef; font-size: 8px; text-transform: uppercase; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    td small { display: block; color: #64748b; font-size: 8px; } .num { text-align: right; white-space: nowrap; }
+    .is-over { color: #b91c1c; font-weight: 700; } .is-ok { color: #166534; } .is-none { color: #64748b; }
+    .sub td { font-weight: 700; background: #f8fafc; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .total td { font-size: 11px; font-weight: 800; background: #eef6ef; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { break-inside: avoid; }
+    ${page} .frame > tbody > tr { break-inside: auto; }</style></head><body>
+    ${letterhead ? `<img class="lh" src="${esc(letterhead.src)}" alt=""><table class="frame"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>` : ''}
+    <h1>${!letterhead && company ? `${esc(company)} · ` : ''}Supplier Outstanding</h1>
+    <p>As of ${esc(soutDate(sout.today))} · ${soutPlural(groups.size, 'supplier')} · ${soutPlural(rows.filter(r => r.kind === 'invoice').length, 'invoice')}${rows.some(r => r.kind === 'opening') ? ' and opening balances' : ''} · amounts in ${esc(BASE_CURRENCY)}${filters ? ` · ${esc(filters)}` : ''} · printed ${esc(new Date().toLocaleString('en-GB'))}</p>
+    <table><thead><tr><th>Supplier</th><th>Terms</th><th>Pending Invoice</th><th>Invoice Date</th><th>Days Since Invoice</th><th class="num">Bill Amount</th><th class="num">Paid</th><th class="num">Balance</th></tr></thead>
+    <tbody>${body}<tr class="total"><td colspan="7">Total amount to be paid</td><td class="num">${money(total)} ${esc(BASE_CURRENCY)}</td></tr></tbody></table>
+    ${letterhead ? '</td></tr></tbody></table>' : ''}
+    <script>window.onload = () => { window.print(); };<\/script></body></html>`);
+  win.document.close();
+}
+
+// Keys: Esc closes the View, else back to the menu; / the search; F the filters; ↑ ↓ along the rows; Enter on a row: View.
+function soutKeys(event) {
+  if (byId('pb-filter').open) return handlePbFilterKeys(event);   // Filter (#pb-filter)
+  if (byId('master-import').open) return handleMasterImportKeys(event);   // Import (the Purchase Entry import)
+  if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  const dialog = byId('sout-view');
+  const target = event.target;
+  const exporter = soutEl('export');
+  if (exporter.open) {                                  // the Export popup: X Excel, P PDF, ↑ ↓ between them, Esc closes it
+    const items = [...exporter.querySelectorAll('.sout-xdlg-opt')];
+    const key = event.key.toLowerCase();
+    const plainKey = !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (event.key === 'Escape') { event.preventDefault(); exporter.close(); return true; }
+    if (plainKey && (key === 'x' || key === 'p')) { event.preventDefault(); if (!event.repeat) soutPickExport(key === 'x' ? 'xlsx' : 'pdf'); return true; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const at = items.indexOf(document.activeElement);
+      items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+      return true;
+    }
+    return false;
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (dialog.open) dialog.close();
+    else if (!event.repeat) leavePageToMenu();
+    return true;
+  }
+  if (dialog.open) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      soutEl('view-body').scrollBy(0, event.key === 'ArrowDown' ? 60 : -60);
+      return true;
+    }
+    return false;
+  }
+  const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !isTextEntry(target) && target.tagName !== 'SELECT';
+  if (plain && event.key === '/') {
+    event.preventDefault();
+    soutEl('search').focus();
+    soutEl('search').select();
+    return true;
+  }
+  if (plain && event.key.toLowerCase() === 'f') {
+    event.preventDefault();
+    if (!event.repeat) soutOpenFilter();
+    return true;
+  }
+  if (plain && event.key.toLowerCase() === 'i') {
+    event.preventDefault();
+    if (!event.repeat) soutImport();
+    return true;
+  }
+  if (plain && event.key.toLowerCase() === 'e') {
+    event.preventDefault();
+    if (!event.repeat) soutOpenExport();
+    return true;
+  }
+  const rows = [...soutEl('rows').rows];
+  const tr = target.closest?.('#sout-rows tr');
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.altKey && (tr || target === soutEl('search'))) {
+    event.preventDefault();
+    const index = tr ? rows.indexOf(tr) + (event.key === 'ArrowDown' ? 1 : -1) : event.key === 'ArrowDown' ? 0 : -1;
+    if (index < 0 && tr) soutEl('search').focus();
+    else rows[index]?.focus();
+    return true;
+  }
+  if (event.key === 'Enter' && tr && target === tr) {
+    event.preventDefault();
+    if (!event.repeat) soutOpenView(tr.dataset.key);
+    return true;
+  }
+  return false;
+}
+
+function soutInit() {
+  const page = byId('sout-page');
+  const dialog = byId('sout-view');
+  FORM_PAGES['purchase-book/supplier-outstanding'] = { page: 'sout', alwaysReset: true, isEditing: () => false,
+    reset: () => { sout.page = 1; soutLoad(); }, firstField: () => soutEl('search') };
+  FORM_KEY_HANDLERS.sout = soutKeys;
+  page.addEventListener('click', event => {
+    const view = event.target.closest('[data-sout-view]');
+    if (view) { soutOpenView(view.dataset.soutView); return; }
+    const pageButton = event.target.closest('[data-sout-page]');
+    if (pageButton) { sout.page = Number(pageButton.dataset.soutPage); soutRender(); return; }
+    const action = event.target.closest('[data-sout]')?.dataset.sout;
+    if (action === 'back') leavePageToMenu();
+    else if (action === 'import') soutImport();
+    else if (action === 'filter') soutOpenFilter();
+    else if (action === 'export') soutOpenExport();
+    else if (action === 'export-xlsx') soutPickExport('xlsx');
+    else if (action === 'export-pdf') soutPickExport('pdf');
+    else if (action === 'export-close' || event.target === soutEl('export')) soutEl('export').close();
+    else if (action === 'close' || event.target === dialog) dialog.close();      // the buttons, or a click beside the popup
+  });
+  soutEl('rows').addEventListener('dblclick', event => {
+    const tr = event.target.closest('tr');
+    if (tr && !event.target.closest('button')) soutOpenView(tr.dataset.key);
+  });
+  byId('master-import').addEventListener('close', () => {
+    if (!soutImport.pending) return;
+    soutImport.pending = false;
+    if (currentPage === 'sout') { soutLoad(); soutEl('import-btn').focus(); }
+  });
+  // The Export popup closed: back on the Export button.
+  soutEl('export').addEventListener('close', () => { if (currentPage === 'sout') soutEl('export-btn').focus(); });
+  // Closed: back on the row's View button.
+  dialog.addEventListener('close', () => { soutEl('rows').querySelector(`[data-sout-view="${CSS.escape(sout.key || '')}"]`)?.focus(); sout.key = null; });
+  const again = () => { sout.page = 1; soutRender(); };
+  soutEl('search').addEventListener('input', again);
+}
+
+/* ---------- Supplier Ledger (Purchase Book › Payable › Supplier Ledger, #/purchase-book/supplier-ledger) ----------
+   One supplier's account between two dates (api/supplier-ledger.php, src/supplier_ledger.php). Opening the page shows
+   Select Supplier (the standard lookup popup); picking one opens Open Supplier Ledger (#sled-open: the supplier, From
+   and To dates, both included, and the transaction type); Next shows the ledger:
+     Opening Balance   the Supplier master's opening balance and every transaction before the From date
+     Credit            purchases (purchase entries; GRNs no entry has recorded yet) and refunds received
+     Debit             payment voucher lines (Voucher No = the PV number, Transaction Type = its Payment Mode,
+                       Reference = the invoice it is against) and purchase returns settled by Cash Refund
+     Closing Balance   opening + total credit − total debit. Positive: Cr (we owe the supplier); negative: Dr.
+   The search narrows the rows shown (not the figures). Filter (F) opens Open Supplier Ledger again; Export (E): the
+   rows shown as an Excel sheet or a PDF. View: the purchase's items and details, or the payment voucher's. */
+const SLED_PER_PAGE = 10;   // as the Payment / Receipt Voucher list; the rest are on the next pages
+const sled = { data: null, page: 1, seq: 0, viewKey: null, typesLoaded: false };
+const sledEl = suffix => byId(`sled-${suffix}`);
+const sledMoney = value => (Math.abs(pbNum(value)) < 0.0005 ? '' : pbShow(pbNum(value)));
+// "4,391.600 Cr" (we owe the supplier) / "120.000 Dr" (the supplier owes us) / "0.000".
+const sledBalance = value => {
+  const n = pbNum(value);
+  return Math.abs(n) < 0.0005 ? pbShow(0) : `${pbShow(Math.abs(n))} ${n > 0 ? 'Cr' : 'Dr'}`;
+};
+const sledTypeClass = { purchase: '', payment: 'is-payment', return: 'is-return', refund: 'is-refund', debitnote: 'is-debitnote' };
+// The From date first offered: the first day of the month two months back (23 Dec → 01 Oct); To: today.
+function sledDefaultFrom(today) {
+  const [y, m] = today.split('-').map(Number);
+  const d = new Date(y, m - 3, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+async function sledLoadTypes() {
+  if (sled.typesLoaded) return;
+  try {
+    const data = await apiRequest('api/supplier-ledger.php?types=1');
+    const select = sledEl('type');
+    const value = select.value;
+    select.replaceChildren(...data.types.map(([key, label]) => { const o = el('option', '', label); o.value = key; return o; }));
+    select.value = value;
+    sled.typesLoaded = true;
+  } catch (error) {
+    showToast('Transaction types could not be loaded', error.message, true);
+  }
+}
+
+// The page opened: nothing shown yet, today's default dates, and Select Supplier straight away.
+function sledReset() {
+  sled.seq++;
+  sled.data = null;
+  sled.page = 1;
+  setLookupValue(sledEl('supplier'), null, { silent: true });
+  const today = todayInputValue();
+  sledEl('from').value = sledDefaultFrom(today);
+  sledEl('to').value = today;
+  sledEl('type').value = '';
+  sledEl('search').value = '';
+  sledRender();
+  sledLoadTypes();
+}
+function sledPickSupplier() {
+  openLookup(sledEl('supplier'));
+}
+
+// Popup 2, Open Supplier Ledger.
+function sledShowOpen() {
+  const dialog = sledEl('open');
+  sledEl('open-error').hidden = true;
+  if (!dialog.open) dialog.showModal();
+  (sledEl('supplier-id').value ? sledEl('from') : sledEl('supplier')).focus();
+}
+function sledOpenCancel() {
+  sledEl('open').close();
+  if (sled.data) {                                     // back to the ledger shown: the popup shows its choices again
+    setLookupValue(sledEl('supplier'), { id: sled.data.supplier.id, name: sled.data.supplier.name }, { silent: true });
+    sledEl('from').value = sled.data.from;
+    sledEl('to').value = sled.data.to;
+    sledEl('type').value = sled.data.type;
+    sledEl('filter-btn').focus();
+  } else {
+    sledEl('empty-btn').focus();
+  }
+}
+function sledOpenSubmit() {
+  const error = sledEl('open-error');
+  const problem = (node, message) => { error.textContent = message; error.hidden = false; node.focus(); };
+  const from = sledEl('from').value;
+  const to = sledEl('to').value;
+  if (!sledEl('supplier-id').value) return problem(sledEl('supplier'), 'Select the supplier.');
+  if (!from) return problem(sledEl('from'), 'Enter the From date.');
+  if (!to) return problem(sledEl('to'), 'Enter the To date.');
+  if (from > to) return problem(sledEl('to'), 'The To date cannot be before the From date.');
+  error.hidden = true;
+  sledEl('open').close();
+  sled.page = 1;
+  sledEl('search').value = '';
+  sledLoad({ supplier: sledEl('supplier-id').value, from, to, type: sledEl('type').value });
+}
+
+async function sledLoad({ supplier, from, to, type }) {
+  const seq = ++sled.seq;
+  sledEl('rows').replaceChildren();
+  sledEl('empty').hidden = false;
+  sledEl('empty-text').textContent = 'Loading…';
+  sledEl('empty-btn').hidden = true;
+  try {
+    const query = new URLSearchParams({ supplier, from, to, type });
+    const data = await apiRequest(`api/supplier-ledger.php?${query}`);
+    if (seq !== sled.seq) return;
+    sled.data = data;
+    sledRender();
+    sledEl('filter-btn').focus();
+  } catch (error) {
+    if (seq !== sled.seq) return;
+    sledRender();
+    sledEl('empty-text').textContent = 'The ledger could not be loaded.';
+    showToast('Supplier Ledger could not be loaded', error.message, true);
+  }
+}
+
+// The transactions the search leaves (the figures above are always the ledger's).
+function sledFiltered() {
+  if (!sled.data) return [];
+  const q = sledEl('search').value.trim().toLowerCase();
+  return sled.data.rows.filter(row => !q || [row.voucherNo, row.type, row.reference, soutDate(row.date), row.date]
+    .some(text => String(text || '').toLowerCase().includes(q)));
+}
+
+function sledRender() {
+  const data = sled.data;
+  const set = (id, text) => { sledEl(id).textContent = text; };
+  if (!data) {
+    for (const id of ['code', 'name', 'currency', 'days', 'opening', 'debit', 'credit', 'closing']) set(id, '—');
+    set('range', '');
+    sledEl('rows').replaceChildren();
+    sledEl('empty').hidden = false;
+    set('empty-text', 'Select a supplier to open the ledger.');
+    sledEl('empty-btn').hidden = false;
+    set('showing', '');
+    sledEl('pages').replaceChildren();
+    return;
+  }
+  const s = data.supplier;
+  set('code', s.code);
+  set('name', s.name);
+  set('currency', s.currency || BASE_CURRENCY);
+  set('days', s.creditDays ? `${s.creditDays} days` : s.terms || '—');
+  set('opening', sledBalance(data.opening));
+  set('debit', pbShow(pbNum(data.totalDebit)));
+  set('credit', pbShow(pbNum(data.totalCredit)));
+  set('closing', sledBalance(data.closing));
+  set('range', `${soutDate(data.from)} to ${soutDate(data.to)}${data.type ? ` · ${data.typeLabel}` : ''}`);
+
+  const rows = sledFiltered();
+  const pages = Math.max(1, Math.ceil(rows.length / SLED_PER_PAGE));
+  sled.page = Math.min(Math.max(1, sled.page), pages);
+  const start = (sled.page - 1) * SLED_PER_PAGE;
+  const shown = rows.slice(start, start + SLED_PER_PAGE);
+  const money = value => el('td', 'num vchl-amt', sledMoney(value));
+  const trs = shown.map(row => {
+    const tr = el('tr');
+    tr.tabIndex = -1;
+    tr.dataset.key = row.view;
+    const type = el('td');
+    type.append(el('span', `sled-type ${sledTypeClass[row.group] || ''}`.trim(), row.type));
+    const bal = el('td', `num vchl-amt${pbNum(row.balance) < -0.0005 ? ' sled-dr' : ''}`, sledBalance(row.balance));
+    const act = el('td', 'vchl-c-act');
+    const view = el('button', 'vchl-act');
+    view.type = 'button';
+    view.dataset.sledView = row.view;
+    view.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>View';
+    view.setAttribute('aria-label', `View ${row.voucherNo}`);
+    act.append(view);
+    tr.append(el('td', '', soutDate(row.date)), el('td', 'sled-vno', row.voucherNo), type, el('td', '', row.reference || '—'),
+      money(row.debit), money(row.credit), bal, act);
+    return tr;
+  });
+  // The opening balance heads the first page (not when searching: it is no transaction).
+  if (sled.page === 1 && !sledEl('search').value.trim()) {
+    const tr = el('tr', 'is-opening');
+    const type = el('td');
+    type.append(el('span', 'sled-type is-plain', 'Opening balance'));
+    tr.append(el('td', '', soutDate(data.from)), el('td'), type, el('td'), el('td'), el('td'),
+      el('td', `num vchl-amt${pbNum(data.opening) < -0.0005 ? ' sled-dr' : ''}`, sledBalance(data.opening)), el('td'));
+    trs.unshift(tr);
+  }
+  sledEl('rows').replaceChildren(...trs);
+  const empty = sledEl('empty');
+  empty.hidden = rows.length > 0;
+  sledEl('empty-btn').hidden = true;
+  set('empty-text', data.rows.length ? 'No transactions match the search.' : `No transactions between ${soutDate(data.from)} and ${soutDate(data.to)}.`);
+  const currency = s.currency || BASE_CURRENCY;
+  set('showing', rows.length ? `Showing ${start + 1}–${start + shown.length} of ${rows.length}. All amounts in ${currency}.` : `All amounts in ${currency}.`);
+  const button = (label, page, { on = false, disabled = false } = {}) => {
+    const b = el('button', `vchl-page${on ? ' is-on' : ''}`, label);
+    b.type = 'button';
+    b.disabled = disabled;
+    if (!disabled) b.dataset.sledPage = String(page);
+    return b;
+  };
+  const items = [button('Previous', sled.page - 1, { disabled: sled.page === 1 })];
+  for (let page = 1; page <= pages; page++) {
+    if (page !== 1 && page !== pages && Math.abs(page - sled.page) > 1) continue;
+    if (items.length > 1 && page - Number(items[items.length - 1].dataset.sledPage || sled.page) > 1) items.push(el('span', 'vchl-to', '…'));
+    items.push(button(String(page), page, { on: page === sled.page }));
+  }
+  items.push(button('Next', sled.page + 1, { disabled: sled.page === pages }));
+  sledEl('pages').replaceChildren(...items);
+}
+
+// View: the transaction's details (a purchase's items, quantities, prices and totals; a payment voucher's details and lines).
+async function sledOpenView(key) {
+  const data = sled.data;
+  const row = data?.rows.find(entry => entry.view === key);
+  if (!row) return;
+  sled.viewKey = key;
+  const dialog = sledEl('view');
+  const body = sledEl('view-body');
+  sledEl('view-kicker').textContent = row.type;
+  sledEl('view-title').textContent = row.voucherNo;
+  sledEl('view-meta').textContent = [data.supplier.name, soutDate(row.date)].join('  ·  ');
+  body.replaceChildren(el('p', 'vchl-empty', 'Loading…'));
+  if (!dialog.open) dialog.showModal();
+  let v;
+  try {
+    v = await apiRequest(`api/supplier-ledger.php?supplier=${data.supplier.id}&view=${encodeURIComponent(key)}`);
+  } catch (error) {
+    body.replaceChildren(el('p', 'vchl-empty', 'The details could not be loaded.'));
+    showToast('Could not load the details', error.message, true);
+    return;
+  }
+  if (sled.viewKey !== key || !dialog.open) return;
+  sledEl('view-kicker').textContent = v.kicker;
+  sledEl('view-title').textContent = v.title;
+  const cur = v.currency && v.currency !== (data.supplier.currency || BASE_CURRENCY) ? ` ${v.currency}` : '';
+  const parts = [];
+  // The details: label / value pairs, the empty ones left out; long texts across the whole width.
+  const fields = el('dl', 'sled-fields');
+  for (const [label, value] of v.fields) {
+    const text = value && typeof value === 'object' ? soutDate(value.date) : String(value ?? '').trim();
+    if (!text) continue;
+    const box = el('div', ['Remarks', 'Narration', 'In the ledger'].includes(label) ? 'is-wide' : '');
+    box.append(el('dt', '', label), el('dd', '', text));
+    fields.append(box);
+  }
+  parts.push(fields);
+  const table = (head, rows, emptyText, foot = []) => {
+    const wrap = el('div', 'ml-table-wrap stk-hist-table');
+    const t = el('table', 'ml-table stk-table');
+    const thead = el('thead');
+    const htr = el('tr');
+    for (const [text, cls] of head) htr.append(el('th', cls || '', text));
+    thead.append(htr);
+    const tbody = el('tbody');
+    if (!rows.length) {
+      const tr = el('tr');
+      const td = el('td', '', emptyText);
+      td.colSpan = head.length;
+      tr.append(td);
+      tbody.append(tr);
+    }
+    tbody.append(...rows, ...foot);
+    t.append(thead, tbody);
+    wrap.append(t);
+    return wrap;
+  };
+  const qty = item => `${groupDigits(String(pbNum(item.qty)))}${item.unit ? ` ${item.unit}` : ''}`;
+  if (v.items) {
+    parts.push(el('h3', '', v.kind === 'return' ? `Items returned (${v.items.length})` : v.kind === 'debitnote' ? `Items on the debit note (${v.items.length})` : `Items bought (${v.items.length})`));
+    const lines = v.items.map((item, i) => {
+      const tr = el('tr');
+      const name = el('td', 'stk-item');
+      name.append(el('div', 'stk-item-name', item.name), ...(item.code ? [el('div', 'stk-sku', `SKU: ${item.code}`)] : []));
+      tr.append(el('td', 'stk-mono', String(i + 1)), name, el('td', '', item.brand || '—'), el('td', 'num', qty(item)),
+        el('td', 'num stk-money', item.free ? 'Free' : pbShow(pbNum(item.rate))), el('td', 'num', `${pbNum(item.vat)}%`),
+        el('td', 'num stk-money', pbShow(pbNum(item.total))));
+      return tr;
+    });
+    const totalQty = v.items.reduce((sum, item) => sum + pbNum(item.qty), 0);
+    const foot = el('tr', 'sout-foot-row');
+    const label = el('td', '', `Total · ${groupDigits(String(Math.round(totalQty * 1000) / 1000))} qty`);
+    label.colSpan = 6;
+    foot.append(label, el('td', 'num stk-money', pbShow(v.items.reduce((sum, item) => sum + pbNum(item.total), 0))));
+    parts.push(table([['S.No'], ['Item'], ['Brand'], ['Quantity', 'num'], ['Price', 'num'], ['VAT', 'num'], ['Total', 'num']], lines,
+      'No items on this document.', v.items.length ? [foot] : []));
+  }
+  if (v.lines) {
+    parts.push(el('h3', '', `Paid against (${v.lines.length})`));
+    parts.push(table([['Type of Ref'], ['Against'], ['Date'], ['Invoice Amount', 'num'], ['Allocation', 'num']], v.lines.map(line => {
+      const tr = el('tr');
+      tr.append(el('td', '', line.kind), el('td', 'stk-mono', line.against || line.description || '—'), el('td', '', line.date ? soutDate(line.date) : '—'),
+        el('td', 'num stk-money', pbNum(line.refAmount) ? pbShow(pbNum(line.refAmount)) : '—'), el('td', 'num stk-money', pbShow(pbNum(line.amount))));
+      return tr;
+    }), 'No lines.'));
+  }
+  // Totals: a "less" figure (discount, deduction) only when there is one.
+  const totals = el('dl', 'sled-totals');
+  for (const [label, value, strong, less] of v.totals) {
+    if (less && !pbNum(value)) continue;
+    const cls = strong ? 'is-strong' : '';
+    totals.append(el('dt', cls, less ? `Less: ${label}` : label), el('dd', cls, `${less ? '−' : ''}${pbShow(pbNum(value))}${cur}`));
+  }
+  parts.push(totals);
+  if (v.payments?.length) {
+    parts.push(el('h3', '', 'Payments made'), table([['Voucher No'], ['Date'], ['Mode'], ['Status'], ['Amount', 'num']], v.payments.map(p => {
+      const tr = el('tr');
+      tr.append(el('td', 'stk-mono', p.code), el('td', '', soutDate(p.date)), el('td', '', p.mode), el('td', '', p.status), el('td', 'num stk-money', pbShow(pbNum(p.amount))));
+      return tr;
+    }), ''));
+  }
+  if (v.attachments?.length) {
+    const list = el('ul', 'sled-files');
+    list.append(...v.attachments.map(file => el('li', '', `${file.slot}: ${file.name}`)));
+    parts.push(el('h3', '', 'Attachments'), list);
+  }
+  body.replaceChildren(...parts);
+  body.scrollTop = 0;
+  dialog.querySelector('.stk-hist-foot button').focus();
+}
+
+// Export popup › Excel Sheet / PDF: the opening balance, the rows the search shows (every page) and the totals.
+function sledOpenExport() {
+  if (!sled.data) { showToast('Nothing to export', 'Open a supplier\'s ledger first.', true); return; }
+  const rows = sledFiltered();
+  sledEl('export-sub').textContent = `${sled.data.supplier.name} · ${soutDate(sled.data.from)} to ${soutDate(sled.data.to)} · ${soutPlural(rows.length, 'transaction')}`;
+  const dialog = sledEl('export');
+  dialog.showModal();
+  dialog.querySelector('.sout-xdlg-opt').focus();
+}
+function sledPickExport(kind) {
+  sledEl('export').close();
+  if (kind === 'xlsx') sledExport(); else sledPdf();
+}
+function sledExportRows() {
+  const data = sled.data;
+  const rows = sledFiltered();
+  const plain = value => (Math.abs(pbNum(value)) < 0.0005 ? '' : pbMoney(pbNum(value)));
+  const bal = value => { const n = pbNum(value); return Math.abs(n) < 0.0005 ? pbMoney(0) : `${pbMoney(Math.abs(n))} ${n > 0 ? 'Cr' : 'Dr'}`; };
+  return {
+    head: ['Date', 'Voucher No', 'Transaction Type', 'Reference', 'Debit', 'Credit', 'Balance'],
+    body: [[soutDate(data.from), '', 'Opening balance', '', '', '', bal(data.opening)],
+      ...rows.map(row => [soutDate(row.date), row.voucherNo, row.type, row.reference, plain(row.debit), plain(row.credit), bal(row.balance)])],
+    foot: [['', '', 'Total', '', pbMoney(pbNum(data.totalDebit)), pbMoney(pbNum(data.totalCredit)), ''],
+      [soutDate(data.to), '', 'Closing balance', '', '', '', bal(data.closing)]],
+    searched: rows.length !== data.rows.length,
+  };
+}
+function sledExport() {
+  const data = sled.data;
+  const { head, body, foot } = sledExportRows();
+  const name = `Supplier-Ledger-${data.supplier.code}-${data.from}-to-${data.to}.xlsx`.replace(/[^\w.-]+/g, '-');
+  downloadXlsx(name, 'Supplier Ledger', head, [...body, ...foot]);
+  showToast('Export ready', `${soutPlural(body.length - 1, 'transaction')} saved as an Excel file.`);
+}
+// PDF: the supplier, the figures and the rows, on the company letterhead (else the drawn one). Opens the print dialog.
+async function sledPdf() {
+  const data = sled.data;
+  const win = window.open('', '_blank');           // opened at once, while the click still allows a pop-up
+  if (!win) { showToast('PDF blocked', 'Allow pop-ups for this site to make the PDF.', true); return; }
+  const esc = value => String(value ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const company = byId('app')?.querySelector('.brand-name')?.textContent || '';
+  const { body, searched } = sledExportRows();
+  const q = sledEl('search').value.trim();
+  const s = data.supplier;
+  win.document.write('<!doctype html><title>Supplier Ledger</title><p style="font: 13px Arial, sans-serif; color: #475569">Preparing the PDF…</p>');
+  const letterhead = (await companyLetterhead()) || (await drawnLetterhead(company));
+  if (win.closed) return;
+  const mm = (share, size) => `${(share * size).toFixed(1)}mm`;
+  const page = letterhead
+    ? `@page { size: A4; margin: 0; } body { margin: 0; padding: 0 ${mm(letterhead.side ?? 0.06, 210)}; }
+       .lh { position: fixed; left: 0; top: 0; width: 210mm; height: 297mm; z-index: -1; }
+       .frame { width: 100%; border-collapse: collapse; } .frame > * > tr > td { padding: 0; border: 0; }
+       .frame > thead td { height: ${mm(letterhead.top ?? 0.05, 297)}; } .frame > tfoot td { height: ${mm(letterhead.bottom ?? 0.05, 297)}; }`
+    : '@page { size: A4; margin: 12mm; }';
+  const lines = body.map((r, i) => `<tr${i === 0 ? ' class="sub"' : ''}><td>${esc(r[0])}</td><td><b>${esc(r[1])}</b></td><td>${esc(r[2])}</td><td>${esc(r[3])}</td>
+    <td class="num">${esc(groupDigits(r[4]))}</td><td class="num">${esc(groupDigits(r[5]))}</td><td class="num">${esc(groupDigits(r[6]))}</td></tr>`).join('');
+  win.document.open();
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Supplier Ledger ${esc(s.code)}</title><style>
+    body { font: 9.5px/1.4 Arial, sans-serif; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    h1 { margin: 0 0 2px; font-size: 16px; } p { margin: 0 0 8px; color: #475569; }
+    table { width: 100%; border-collapse: collapse; } th, td { padding: 4px 6px; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+    th { background: #eaf4ea; font-size: 8px; text-transform: uppercase; } .num { text-align: right; white-space: nowrap; }
+    .card { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 0 0 10px; border: 1px solid #c4dcc7; }
+    .card div { padding: 6px 8px; border-right: 1px solid #c4dcc7; } .card div:last-child { border-right: 0; background: #3b6542; color: #fff; }
+    .card span { display: block; font-size: 7.5px; font-weight: 700; text-transform: uppercase; } .card b { font-size: 12px; }
+    .sub td { background: #f8fafc; font-weight: 700; } .total td { font-weight: 800; background: #eaf4ea; }
+    thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { break-inside: avoid; }
+    ${page} .frame > tbody > tr { break-inside: auto; }</style></head><body>
+    ${letterhead ? `<img class="lh" src="${esc(letterhead.src)}" alt=""><table class="frame"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>` : ''}
+    <h1>${!letterhead && company ? `${esc(company)} · ` : ''}Supplier Ledger</h1>
+    <p><b>${esc(s.name)}</b> (${esc(s.code)}) · ${esc(soutDate(data.from))} to ${esc(soutDate(data.to))}${data.type ? ` · ${esc(data.typeLabel)}` : ''}${searched ? ` · search "${esc(q)}"` : ''} · amounts in ${esc(s.currency || BASE_CURRENCY)} · printed ${esc(new Date().toLocaleString('en-GB'))}</p>
+    <div class="card"><div><span>Opening Balance</span><b>${esc(sledBalance(data.opening))}</b></div><div><span>Total Debit</span><b>${esc(pbShow(pbNum(data.totalDebit)))}</b></div>
+      <div><span>Total Credit</span><b>${esc(pbShow(pbNum(data.totalCredit)))}</b></div><div><span>Closing Balance</span><b>${esc(sledBalance(data.closing))}</b></div></div>
+    <table><thead><tr><th>Date</th><th>Voucher No.</th><th>Transaction Type</th><th>Reference</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th></tr></thead>
+    <tbody>${lines}<tr class="total"><td colspan="4">Total</td><td class="num">${esc(pbShow(pbNum(data.totalDebit)))}</td><td class="num">${esc(pbShow(pbNum(data.totalCredit)))}</td>
+      <td class="num">${esc(sledBalance(data.closing))}</td></tr></tbody></table>
+    ${letterhead ? '</td></tr></tbody></table>' : ''}
+    <script>window.onload = () => { window.print(); };<\/script></body></html>`);
+  win.document.close();
+}
+
+// Keys: Open Supplier Ledger (Enter next field, Shift+Enter Next, Esc cancel); Esc closes the View, else back to the
+// menu; / the search; F Filter; E Export; ↑ ↓ along the rows; Enter on a row: View.
+function sledKeys(event) {
+  const target = event.target;
+  const plainKey = !event.ctrlKey && !event.metaKey && !event.altKey;
+  const exporter = sledEl('export');
+  if (exporter.open) {                                  // the Export popup: X Excel, P PDF, ↑ ↓ between them, Esc closes it
+    const items = [...exporter.querySelectorAll('.sout-xdlg-opt')];
+    const key = event.key.toLowerCase();
+    if (event.key === 'Escape') { event.preventDefault(); exporter.close(); return true; }
+    if (plainKey && (key === 'x' || key === 'p')) { event.preventDefault(); if (!event.repeat) sledPickExport(key === 'x' ? 'xlsx' : 'pdf'); return true; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const at = items.indexOf(document.activeElement);
+      items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+      return true;
+    }
+    return false;
+  }
+  const opener = sledEl('open');
+  if (opener.open) {
+    if (event.key === 'Escape') { event.preventDefault(); if (!event.repeat) sledOpenCancel(); return true; }
+    if (event.key === 'Enter' && (event.shiftKey || event.ctrlKey || event.metaKey)) { event.preventDefault(); if (!event.repeat) sledOpenSubmit(); return true; }
+    if (event.key === 'Enter' && plainKey) {
+      event.preventDefault();
+      if (event.repeat) return true;
+      if (target === sledEl('from')) sledEl('to').focus();
+      else if (target === sledEl('to')) sledEl('type').focus();
+      else if (target === sledEl('type')) sledEl('open-next').focus();
+      else if (target.tagName === 'BUTTON') target.click();
+      return true;
+    }
+    return false;
+  }
+  const dialog = sledEl('view');
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (dialog.open) dialog.close();
+    else if (!event.repeat) leavePageToMenu();
+    return true;
+  }
+  if (dialog.open) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      sledEl('view-body').scrollBy(0, event.key === 'ArrowDown' ? 60 : -60);
+      return true;
+    }
+    return false;
+  }
+  const plain = plainKey && !event.shiftKey && !isTextEntry(target) && target.tagName !== 'SELECT';
+  if (plain && event.key === '/') {
+    event.preventDefault();
+    sledEl('search').focus();
+    sledEl('search').select();
+    return true;
+  }
+  if (plain && event.key.toLowerCase() === 'f') {
+    event.preventDefault();
+    if (!event.repeat) sledFilter();
+    return true;
+  }
+  if (plain && event.key.toLowerCase() === 'e') {
+    event.preventDefault();
+    if (!event.repeat) sledOpenExport();
+    return true;
+  }
+  const rows = [...sledEl('rows').rows].filter(tr => tr.dataset.key);
+  const tr = target.closest?.('#sled-rows tr');
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.altKey && (tr || target === sledEl('search'))) {
+    event.preventDefault();
+    const index = tr ? rows.indexOf(tr) + (event.key === 'ArrowDown' ? 1 : -1) : event.key === 'ArrowDown' ? 0 : -1;
+    if (index < 0 && tr) sledEl('search').focus();
+    else rows[index]?.focus();
+    return true;
+  }
+  if (event.key === 'Enter' && tr && target === tr && tr.dataset.key) {
+    event.preventDefault();
+    if (!event.repeat) sledOpenView(tr.dataset.key);
+    return true;
+  }
+  return false;
+}
+
+// Filter: Open Supplier Ledger again; no supplier yet: Select Supplier first.
+function sledFilter() {
+  if (sledEl('supplier-id').value) sledShowOpen(); else sledPickSupplier();
+}
+
+function sledInit() {
+  const page = byId('sled-page');
+  const dialog = sledEl('view');
+  const supplier = sledEl('supplier');
+  FORM_PAGES['purchase-book/supplier-ledger'] = { page: 'sled', alwaysReset: true, isEditing: () => false,
+    reset: sledReset, firstField: () => sledEl('search'), onShow: sledPickSupplier };
+  FORM_KEY_HANDLERS.sled = sledKeys;
+  page.addEventListener('click', event => {
+    const view = event.target.closest('[data-sled-view]');
+    if (view) { sledOpenView(view.dataset.sledView); return; }
+    const pageButton = event.target.closest('[data-sled-page]');
+    if (pageButton) { sled.page = Number(pageButton.dataset.sledPage); sledRender(); return; }
+    const action = event.target.closest('[data-sled]')?.dataset.sled;
+    if (action === 'back') leavePageToMenu();
+    else if (action === 'pick') sledPickSupplier();
+    else if (action === 'filter') sledFilter();
+    else if (action === 'open-cancel') sledOpenCancel();
+    else if (action === 'export') sledOpenExport();
+    else if (action === 'export-xlsx') sledPickExport('xlsx');
+    else if (action === 'export-pdf') sledPickExport('pdf');
+    else if (action === 'export-close' || event.target === sledEl('export')) sledEl('export').close();
+    else if (action === 'close' || event.target === dialog) dialog.close();      // the buttons, or a click beside the popup
+  });
+  sledEl('rows').addEventListener('dblclick', event => {
+    const tr = event.target.closest('tr');
+    if (tr?.dataset.key && !event.target.closest('button')) sledOpenView(tr.dataset.key);
+  });
+  sledEl('open-form').addEventListener('submit', event => { event.preventDefault(); sledOpenSubmit(); });
+  sledEl('open').addEventListener('cancel', event => { event.preventDefault(); sledOpenCancel(); });
+  // Picked in Select Supplier and moving on (Enter): to the From date.
+  sledEl('open-form').enterNext = () => { if (sledEl('open').open) sledEl('from').focus(); };
+  // Select Supplier closed: a supplier picked opens Open Supplier Ledger (popup 2); none picked leaves the page as it is.
+  byId('lookup').addEventListener('close', () => {
+    if (currentPage !== 'sled' || lookup.field !== supplier) return;
+    setTimeout(() => {
+      if (byId('lookup').open || currentPage !== 'sled') return;
+      if (sledEl('supplier-id').value) sledShowOpen();
+    }, 0);
+  });
+  sledEl('export').addEventListener('close', () => { if (currentPage === 'sled') sledEl('export-btn').focus(); });
+  dialog.addEventListener('close', () => {
+    sledEl('rows').querySelector(`[data-sled-view="${CSS.escape(sled.viewKey || '')}"]`)?.focus();
+    sled.viewKey = null;
+  });
+  sledEl('search').addEventListener('input', () => { sled.page = 1; sledRender(); });
+}
+
+/* ---------- Supplier Aging (Purchase Book › Payable › Supplier Aging, #/purchase-book/supplier-aging) ----------
+   Each supplier's unpaid balance by days past its due date (api/supplier-aging.php, src/supplier_aging.php; the
+   invoices, payments and terms are Supplier Outstanding's):
+     Due date        the supplier's invoice date + the credit days of its terms (no terms: due on the invoice date)
+     Not Due         not yet past the due date; 1–30, 31–60, 61–90, Above 90: days past it
+     Opening         an opening balance left is dated the day the supplier was created, and ages as an invoice does
+   The cards add up the suppliers the search shows. Enter / double-click on a supplier: its invoices with their due
+   dates (View). Export (E): the suppliers shown, as an Excel sheet or a PDF. */
+const SAGE_PER_PAGE = 20;
+const SAGE_BUCKETS = [['notDue', 'Not Due'], ['d30', '1–30 Days'], ['d60', '31–60 Days'], ['d90', '61–90 Days'], ['over90', 'Above 90 Days']];
+const sage = { suppliers: [], today: '', page: 1, seq: 0, viewId: null };
+const sageEl = suffix => byId(`sage-${suffix}`);
+const sageTone = bucket => (bucket === 'notDue' ? 'is-ok' : 'is-over');
+const sageNil = value => Math.abs(pbNum(value)) < 0.0005;
+const sageMoneyNode = value => {
+  const frag = document.createDocumentFragment();
+  frag.append(soutMoney(value), el('small', '', BASE_CURRENCY));
+  return frag;
+};
+
+function sageFiltered() {
+  const q = sageEl('search').value.trim().toLowerCase();
+  return sage.suppliers.filter(s => !q || [s.code, s.name].some(v => String(v || '').toLowerCase().includes(q)));
+}
+
+// The cards: Overdue / Not Due (invoice count and balance), and each bucket's total, of the suppliers listed.
+function sageCards(list) {
+  const sums = Object.fromEntries(SAGE_BUCKETS.map(([key]) => [key, 0]));
+  let over = 0;
+  let ok = 0;
+  for (const s of list) {
+    for (const [key] of SAGE_BUCKETS) sums[key] += pbNum(s.buckets[key]);
+    for (const inv of s.invoices) { if (inv.bucket === 'notDue') ok++; else over++; }
+  }
+  const overAmt = sums.d30 + sums.d60 + sums.d90 + sums.over90;
+  sageEl('over-count').textContent = soutPlural(over, 'invoice');
+  sageEl('ok-count').textContent = soutPlural(ok, 'invoice');
+  sageEl('over-amt').replaceChildren(sageMoneyNode(overAmt));
+  sageEl('ok-amt').replaceChildren(sageMoneyNode(sums.notDue));
+  for (const [key] of SAGE_BUCKETS) sageEl(`b-${key}`).textContent = soutMoney(sums[key]);
+  sageEl('b-total').textContent = soutMoney(overAmt + sums.notDue);
+}
+
+function sageRender() {
+  const list = sageFiltered();
+  sageCards(list);
+  const pages = Math.max(1, Math.ceil(list.length / SAGE_PER_PAGE));
+  sage.page = Math.min(Math.max(1, sage.page), pages);
+  const start = (sage.page - 1) * SAGE_PER_PAGE;
+  const shown = list.slice(start, start + SAGE_PER_PAGE);
+  sageEl('rows').replaceChildren(...shown.map(s => {
+    const tr = el('tr');
+    tr.dataset.id = String(s.id);
+    tr.tabIndex = -1;
+    tr.title = `${s.name}: Enter or double-click for the invoices`;
+    tr.append(el('td', 'sage-code', s.code || '—'), el('td', 'sage-name', s.name));
+    for (const [key] of SAGE_BUCKETS) {
+      const value = s.buckets[key];
+      tr.append(sageNil(value) ? el('td', 'num is-nil', '–') : el('td', `num ${sageTone(key)}`, soutMoney(value)));
+    }
+    tr.append(el('td', 'num sage-total', soutMoney(s.total)));
+    return tr;
+  }));
+  const empty = sageEl('empty');
+  empty.hidden = list.length > 0;
+  empty.textContent = sage.suppliers.length ? 'No supplier matches the search.' : 'Nothing is owed to any supplier: every purchase entry and opening balance is paid.';
+  sageEl('showing').textContent = list.length
+    ? `Showing ${start + 1}–${start + shown.length} of ${soutPlural(list.length, 'supplier')}. All amounts in ${BASE_CURRENCY}.`
+    : 'Showing 0 of 0';
+  const button = (label, page, { on = false, disabled = false } = {}) => {
+    const b = el('button', `vchl-page${on ? ' is-on' : ''}`, label);
+    b.type = 'button';
+    b.disabled = disabled;
+    if (!disabled) b.dataset.sagePage = String(page);
+    if (on) b.setAttribute('aria-current', 'page');
+    return b;
+  };
+  const items = [button('Previous', sage.page - 1, { disabled: sage.page === 1 })];
+  let last = 0;
+  for (let page = 1; page <= pages; page++) {
+    if (page !== 1 && page !== pages && Math.abs(page - sage.page) > 1) continue;
+    if (page - last > 1) items.push(el('span', 'vchl-to', '…'));
+    items.push(button(String(page), page, { on: page === sage.page }));
+    last = page;
+  }
+  items.push(button('Next', sage.page + 1, { disabled: sage.page === pages }));
+  sageEl('pages').replaceChildren(...items);
+}
+
+async function sageLoad() {
+  const seq = ++sage.seq;
+  if (!sage.suppliers.length) { sageEl('empty').hidden = false; sageEl('empty').textContent = 'Loading…'; }
+  try {
+    const data = await apiRequest('api/supplier-aging.php');
+    if (seq !== sage.seq) return;
+    sage.suppliers = data.suppliers;
+    sage.today = data.today;
+    sageEl('asof').textContent = `as of ${soutDate(data.today)}, by days past due date`;
+    sageRender();
+  } catch (error) {
+    if (seq !== sage.seq) return;
+    sageEl('empty').hidden = false;
+    sageEl('empty').textContent = 'Supplier Aging could not be loaded.';
+    showToast('Supplier Aging could not be loaded', error.message, true);
+  }
+}
+
+// "12 days overdue" / "Due in 5 days" / "Due today".
+function sageDueText(inv) {
+  if (inv.overdue > 0) return `${soutPlural(inv.overdue, 'day')} overdue`;
+  return inv.overdue === 0 ? 'Due today' : `Due in ${soutPlural(-inv.overdue, 'day')}`;
+}
+
+// View: the supplier's unpaid invoices, oldest first, with the due date, the days past it and the bucket.
+function sageOpenView(id) {
+  const s = sage.suppliers.find(entry => String(entry.id) === String(id));
+  if (!s) return;
+  sage.viewId = s.id;
+  sageEl('view-title').textContent = s.name;
+  sageEl('view-meta').textContent = [s.code, s.terms || 'No credit terms: due on the invoice date', `as of ${soutDate(sage.today)}`].filter(Boolean).join(' · ');
+  const label = Object.fromEntries(SAGE_BUCKETS);
+  const kpis = el('div', 'stk-hist-kpis');
+  const overdue = SAGE_BUCKETS.slice(1).reduce((sum, [key]) => sum + pbNum(s.buckets[key]), 0);
+  for (const [text, value, tone] of [['Not Due', s.buckets.notDue, 'is-in'], ['Overdue', overdue, overdue > 0 ? 'is-out' : ''], ['Total Outstanding', s.total, '']]) {
+    const box = el('div');
+    const strong = el('strong', tone);
+    strong.append(sageMoneyNode(value));
+    box.append(el('span', '', text), strong);
+    kpis.append(box);
+  }
+  const wrap = el('div', 'ml-table-wrap stk-hist-table');
+  const t = el('table', 'ml-table stk-table');
+  t.style.minWidth = '0';
+  const thead = el('thead');
+  const htr = el('tr');
+  for (const [text, cls] of [['Invoice'], ['Invoice Date'], ['Due Date'], ['Days'], ['Aging'], ['Bill Amount', 'num'], ['Paid', 'num'], ['Balance', 'num']]) htr.append(el('th', cls || '', text));
+  thead.append(htr);
+  const tbody = el('tbody');
+  for (const inv of s.invoices) {
+    const tr = el('tr');
+    const invoice = el('td', 'sout-inv', inv.invoiceNo);
+    if (inv.entryCode && inv.entryCode !== inv.invoiceNo) invoice.append(el('small', '', inv.entryCode));
+    const cur = inv.currency && inv.currency !== BASE_CURRENCY ? ` ${inv.currency}` : '';
+    const aging = el('td');
+    aging.append(el('span', `sage-bucket-tag ${sageTone(inv.bucket)}`, label[inv.bucket]));
+    tr.append(invoice, el('td', '', inv.date ? soutDate(inv.date) : '—'), el('td', '', inv.dueDate ? soutDate(inv.dueDate) : '—'),
+      el('td', inv.overdue > 0 ? 'is-over' : '', sageDueText(inv)), aging,
+      el('td', 'num stk-money', soutMoney(inv.amount) + cur), el('td', 'num stk-money', soutMoney(inv.paid) + cur), el('td', 'num stk-money', soutMoney(inv.balance) + cur));
+    tbody.append(tr);
+  }
+  const foot = el('tr', 'sout-foot-row');
+  const footLabel = el('td', '', `Total · ${soutPlural(s.invoices.length, 'line')}`);
+  footLabel.colSpan = 7;
+  foot.append(footLabel, el('td', 'num stk-money', soutMoney(s.total)));
+  tbody.append(foot);
+  t.append(thead, tbody);
+  wrap.append(t);
+  sageEl('view-body').replaceChildren(kpis, el('h3', '', 'Unpaid invoices'), wrap);
+  const dialog = sageEl('view');
+  dialog.showModal();
+  sageEl('view-body').focus();
+}
+
+function sageOpenExport() {
+  const list = sageFiltered();
+  if (!list.length) { showToast('Nothing to export', 'No suppliers are listed.', true); return; }
+  const total = list.reduce((sum, s) => sum + pbNum(s.total), 0);
+  sageEl('export-sub').textContent = `${soutPlural(list.length, 'supplier')} listed · ${soutMoney(total)} ${BASE_CURRENCY} outstanding`;
+  sageEl('export').showModal();
+  sageEl('export').querySelector('.sout-xdlg-opt').focus();
+}
+function sagePickExport(kind) {
+  sageEl('export').close();
+  if (kind === 'xlsx') sageExport(); else sagePdf();
+}
+// The bucket totals of the suppliers listed, and their grand total.
+function sageTotals(list) {
+  const sums = Object.fromEntries(SAGE_BUCKETS.map(([key]) => [key, list.reduce((sum, s) => sum + pbNum(s.buckets[key]), 0)]));
+  return { sums, total: list.reduce((sum, s) => sum + pbNum(s.total), 0) };
+}
+function sageExport() {
+  const list = sageFiltered();
+  if (!list.length) { showToast('Nothing to export', 'No suppliers are listed.', true); return; }
+  const head = ['Code', 'Supplier Name', 'Terms', ...SAGE_BUCKETS.map(([, text]) => text), 'Total'];
+  const body = list.map(s => [s.code, s.name, s.terms, ...SAGE_BUCKETS.map(([key]) => pbMoney(pbNum(s.buckets[key]))), pbMoney(pbNum(s.total))]);
+  const { sums, total } = sageTotals(list);
+  body.push(['Total', '', '', ...SAGE_BUCKETS.map(([key]) => pbMoney(sums[key])), pbMoney(total)]);
+  downloadXlsx(`Supplier-Aging-${todayInputValue()}.xlsx`, 'Supplier Aging', head, body);
+  showToast('Export ready', `${soutPlural(list.length, 'supplier')} saved as an Excel file.`);
+}
+
+// PDF: the suppliers shown with their buckets and the totals, on the company letterhead. Opens the print dialog.
+async function sagePdf() {
+  const list = sageFiltered();
+  if (!list.length) { showToast('Nothing to export', 'No suppliers are listed.', true); return; }
+  const win = window.open('', '_blank');           // opened at once, while the click still allows a pop-up
+  if (!win) { showToast('PDF blocked', 'Allow pop-ups for this site to make the PDF.', true); return; }
+  const esc = value => String(value ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const company = byId('app')?.querySelector('.brand-name')?.textContent || '';
+  const q = sageEl('search').value.trim();
+  const cell = (key, value) => (sageNil(value) ? '<td class="num nil">–</td>' : `<td class="num ${key === 'notDue' ? 'ok' : 'over'}">${esc(soutMoney(value))}</td>`);
+  const rows = list.map(s => `<tr><td><b>${esc(s.code)}</b></td><td>${esc(s.name)}</td>${SAGE_BUCKETS.map(([key]) => cell(key, s.buckets[key])).join('')}<td class="num"><b>${esc(soutMoney(s.total))}</b></td></tr>`).join('');
+  const { sums, total } = sageTotals(list);
+  win.document.write('<!doctype html><title>Supplier Aging</title><p style="font: 13px Arial, sans-serif; color: #475569">Preparing the PDF…</p>');
+  const letterhead = (await companyLetterhead()) || (await drawnLetterhead(company));
+  if (win.closed) return;
+  const mm = (share, size) => `${(share * size).toFixed(1)}mm`;
+  const page = letterhead
+    ? `@page { size: A4; margin: 0; } body { margin: 0; padding: 0 ${mm(letterhead.side ?? 0.06, 210)}; }
+       .lh { position: fixed; left: 0; top: 0; width: 210mm; height: 297mm; z-index: -1; }
+       .frame { width: 100%; border-collapse: collapse; } .frame > * > tr > td { padding: 0; border: 0; }
+       .frame > thead td { height: ${mm(letterhead.top ?? 0.05, 297)}; } .frame > tfoot td { height: ${mm(letterhead.bottom ?? 0.05, 297)}; }`
+    : '@page { size: A4 landscape; margin: 10mm; }';
+  win.document.open();
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Supplier Aging ${esc(sage.today)}</title><style>
+    body { font: 9.5px/1.4 Arial, sans-serif; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    h1 { margin: 0 0 2px; font-size: 16px; } p { margin: 0 0 10px; color: #475569; }
+    table { width: 100%; border-collapse: collapse; } th, td { padding: 4px 6px; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+    th { background: #eaf4ea; font-size: 8px; text-transform: uppercase; } .num { text-align: right; white-space: nowrap; }
+    .ok { color: #2f6239; } .over { color: #9b2c2c; } .nil { color: #94a3b8; }
+    .total td { font-size: 11px; font-weight: 800; background: #eaf4ea; }
+    thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { break-inside: avoid; }
+    ${page} .frame > tbody > tr { break-inside: auto; }</style></head><body>
+    ${letterhead ? `<img class="lh" src="${esc(letterhead.src)}" alt=""><table class="frame"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>` : ''}
+    <h1>${!letterhead && company ? `${esc(company)} · ` : ''}Supplier Aging</h1>
+    <p>As of ${esc(soutDate(sage.today))}, by days past due date · ${soutPlural(list.length, 'supplier')} · amounts in ${esc(BASE_CURRENCY)}${q ? ` · search "${esc(q)}"` : ''} · opening balances dated from the supplier's creation · printed ${esc(new Date().toLocaleString('en-GB'))}</p>
+    <table><thead><tr><th>Code</th><th>Supplier Name</th>${SAGE_BUCKETS.map(([, text]) => `<th class="num">${esc(text)}</th>`).join('')}<th class="num">Total</th></tr></thead>
+    <tbody>${rows}<tr class="total"><td colspan="2">Total</td>${SAGE_BUCKETS.map(([key]) => `<td class="num">${esc(soutMoney(sums[key]))}</td>`).join('')}<td class="num">${esc(soutMoney(total))} ${esc(BASE_CURRENCY)}</td></tr></tbody></table>
+    ${letterhead ? '</td></tr></tbody></table>' : ''}
+    <script>window.onload = () => { window.print(); };<\/script></body></html>`);
+  win.document.close();
+}
+
+// Keys: Esc closes a popup, else back to the menu; / the search; E Export; ↑ ↓ along the rows; Enter on a row: View.
+function sageKeys(event) {
+  const target = event.target;
+  const exporter = sageEl('export');
+  const dialog = sageEl('view');
+  if (exporter.open) {                                  // the Export popup: X Excel, P PDF, ↑ ↓ between them, Esc closes it
+    const items = [...exporter.querySelectorAll('.sout-xdlg-opt')];
+    const key = event.key.toLowerCase();
+    if (event.key === 'Escape') { event.preventDefault(); exporter.close(); return true; }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && (key === 'x' || key === 'p')) { event.preventDefault(); if (!event.repeat) sagePickExport(key === 'x' ? 'xlsx' : 'pdf'); return true; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const at = items.indexOf(document.activeElement);
+      items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+      return true;
+    }
+    return false;
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (dialog.open) dialog.close();
+    else if (!event.repeat) leavePageToMenu();
+    return true;
+  }
+  if (dialog.open) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      sageEl('view-body').scrollBy(0, event.key === 'ArrowDown' ? 60 : -60);
+      return true;
+    }
+    return false;
+  }
+  const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !isTextEntry(target) && target.tagName !== 'SELECT';
+  if (plain && event.key === '/') {
+    event.preventDefault();
+    sageEl('search').focus();
+    sageEl('search').select();
+    return true;
+  }
+  if (plain && event.key.toLowerCase() === 'e') {
+    event.preventDefault();
+    if (!event.repeat) sageOpenExport();
+    return true;
+  }
+  const rows = [...sageEl('rows').rows];
+  const tr = target.closest?.('#sage-rows tr');
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.altKey && (tr || target === sageEl('search'))) {
+    event.preventDefault();
+    const index = tr ? rows.indexOf(tr) + (event.key === 'ArrowDown' ? 1 : -1) : event.key === 'ArrowDown' ? 0 : -1;
+    if (index < 0 && tr) sageEl('search').focus();
+    else rows[index]?.focus();
+    return true;
+  }
+  if (event.key === 'Enter' && tr && target === tr) {
+    event.preventDefault();
+    if (!event.repeat) sageOpenView(tr.dataset.id);
+    return true;
+  }
+  return false;
+}
+
+function sageInit() {
+  const page = byId('sage-page');
+  const dialog = sageEl('view');
+  FORM_PAGES['purchase-book/supplier-aging'] = { page: 'sage', alwaysReset: true, isEditing: () => false,
+    reset: () => { sage.page = 1; sageLoad(); }, firstField: () => sageEl('search') };
+  FORM_KEY_HANDLERS.sage = sageKeys;
+  page.addEventListener('click', event => {
+    const pageButton = event.target.closest('[data-sage-page]');
+    if (pageButton) { sage.page = Number(pageButton.dataset.sagePage); sageRender(); return; }
+    const action = event.target.closest('[data-sage]')?.dataset.sage;
+    if (action === 'back') leavePageToMenu();
+    else if (action === 'export') sageOpenExport();
+    else if (action === 'export-xlsx') sagePickExport('xlsx');
+    else if (action === 'export-pdf') sagePickExport('pdf');
+    else if (action === 'export-close' || event.target === sageEl('export')) sageEl('export').close();
+    else if (action === 'close' || event.target === dialog) dialog.close();      // the buttons, or a click beside the popup
+  });
+  sageEl('rows').addEventListener('dblclick', event => {
+    const tr = event.target.closest('tr');
+    if (tr?.dataset.id) sageOpenView(tr.dataset.id);
+  });
+  sageEl('export').addEventListener('close', () => { if (currentPage === 'sage') sageEl('export-btn').focus(); });
+  // Closed: back on the supplier's row.
+  dialog.addEventListener('close', () => {
+    sageEl('rows').querySelector(`tr[data-id="${CSS.escape(String(sage.viewId ?? ''))}"]`)?.focus();
+    sage.viewId = null;
+  });
+  sageEl('search').addEventListener('input', () => { sage.page = 1; sageRender(); });
+}
+
 /* ---------- Accounting Voucher (Transaction Entry › Accounting › Payment Voucher, Receipt Voucher) ----------
    One page (#vch-page) for both kinds: #/entry/payment-voucher (PV-2026-0001) and #/entry/receipt-voucher (RV-2026-0001).
    Header: date, financial year (the date's year), type, currency, project, the bank or cash account paid from / received
@@ -25310,16 +26721,25 @@ function peSetCurrency(code) {
   fillLookup(byId('pe-currency'), PO_CURRENCIES.find(row => row.code === text) || { id: text, code: text, name: text });
 }
 
+// The GRN's / purchase order's own VAT mode (rates with VAT excluded or included), discount and shipping, as the
+// purchase entry's: with its lines' rates and VAT %, the same grand total.
+function peTakeCharges(doc) {
+  byId('pe-vat-mode').value = doc.vatMode === 'include' ? 'include' : 'exclude';
+  byId('pe-discount').value = pbMoney(pbNum(doc.discountAmount));
+  byId('pe-shipping').value = pbMoney(pbNum(doc.shipping));
+}
+
 const peForm = createPurchaseForm({
   key: 'pe', route: 'entry/purchase-entry/new', noun: 'Purchase Entry', api: 'api/purchase-entries.php',
   kind: 'po', template: 'pb-line-pe', lookups: ['purchaseorder', 'grn'], vatDefault: 'exclude',
   firstField: () => byId('pe-date'),
   onShow: () => openLookup(byId('pe-supplier')),          // a new purchase entry starts by picking the supplier
-  fieldNodes: { purchaseDate: 'pe-date', supplierId: 'pe-supplier', supplierInvoiceNo: 'pe-invoice-no', purchaseOrderId: 'pe-po',
-    grnId: 'pe-grn', currency: 'pe-currency', discountAmount: 'pe-discount', remarks: 'pe-remarks-editor' },
+  fieldNodes: { purchaseDate: 'pe-date', supplierId: 'pe-supplier', supplierInvoiceNo: 'pe-invoice-no', supplierInvoiceDate: 'pe-invoice-date', purchaseOrderId: 'pe-po',
+    grnId: 'pe-grn', currency: 'pe-currency', discountAmount: 'pe-discount', shipping: 'pe-shipping', remarks: 'pe-remarks-editor' },
   header: () => ({
     purchaseDate: byId('pe-date').value, supplierId: byId('pe-supplier-id').value || null,
-    supplierInvoiceNo: byId('pe-invoice-no').value.trim(), purchaseOrderId: byId('pe-po-id').value || null,
+    supplierInvoiceNo: byId('pe-invoice-no').value.trim(), supplierInvoiceDate: byId('pe-invoice-date').value || null,
+    purchaseOrderId: byId('pe-po-id').value || null,
     grnId: byId('pe-grn-id').value || null, currency: peCurrency(),
   }),
   check(form, errors) {
@@ -25330,10 +26750,14 @@ const peForm = createPurchaseForm({
   afterRefresh(totals) {
     const rows = peForm.page.rowsOf('items');
     const shared = totals.discount;
-    rows.forEach((row, i) => {
-      const gross = totals.lineTotals[i];
+    rows.forEach(row => {
+      // Total: quantity × rate (totals.lineTotals already carry the VAT, so not those). Line Total: less the line's
+      // share of the discount, plus its VAT (none to add when the rates include VAT).
+      const gross = pbNum(pbCell(row, 'quantity').value) * pbNum(pbCell(row, 'price').value);
+      const net = gross - (totals.subtotal > 0 ? shared * gross / totals.subtotal : 0);
       row.querySelector('[data-gross]').textContent = pbShow(gross);
-      row.querySelector('[data-total]').textContent = pbShow(gross - (totals.subtotal > 0 ? shared * gross / totals.subtotal : 0));
+      const vat = peForm.vatMode() === 'include' ? 0 : pbNum(pbCell(row, 'vatRate').value);
+      row.querySelector('[data-total]').textContent = pbShow(net * (1 + vat / 100));
     });
     byId('pe-item-count').textContent = String(rows.filter(row => pbCell(row, 'itemId').value || pbCell(row, 'itemName').value.trim()).length || rows.length);
     for (const label of byId('pe-form').querySelectorAll('[data-pe-base]')) label.textContent = BASE_CURRENCY;   // PRICES_IN_OMR
@@ -25344,12 +26768,14 @@ const peForm = createPurchaseForm({
     byId('pe-date').value = pe.purchaseDate;
     fillLookup(byId('pe-supplier'), pe.supplierId ? { id: pe.supplierId, name: pe.supplierName } : null);
     byId('pe-invoice-no').value = pe.supplierInvoiceNo || '';
+    byId('pe-invoice-date').value = pe.supplierInvoiceDate || pe.purchaseDate || '';
     fillLookup(byId('pe-po'), pe.purchaseOrderId ? { id: pe.purchaseOrderId, code: pe.purchaseOrderCode } : null);
     fillLookup(byId('pe-grn'), pe.grnId ? { id: pe.grnId, code: pe.grnCode } : null);
     peSetCurrency(pe.currency);
   },
   onReset() {
     byId('pe-date').value = todayInputValue();
+    byId('pe-invoice-date').value = todayInputValue();     // the supplier's invoice date: today until changed
     peSetCurrency(BASE_CURRENCY);                          // hidden ids were cleared by the reset
     forgetLookups('purchaseorder', 'grn');
   },
@@ -25366,7 +26792,7 @@ const peForm = createPurchaseForm({
       form.refresh();
     });
     byId('pe-form').addEventListener('input', event => {
-      if (event.target.id === 'pe-currency' || event.target.id === 'pe-discount') form.refresh();
+      if (['pe-currency', 'pe-discount', 'pe-shipping'].includes(event.target.id)) form.refresh();
     });
     // As the old Purchase Entry: a purchase order sets the supplier and currency, then takes its latest GRN (the
     // lines from that GRN's accepted quantities); with no GRN yet, the purchase order's own lines. A GRN picked sets
@@ -25386,12 +26812,14 @@ const peForm = createPurchaseForm({
         const po = (await loadLookup('purchaseorder')).find(row => String(row.id) === String(grn.purchaseOrderId));
         fillLookup(byId('pe-po'), { id: grn.purchaseOrderId, code: po?.code || grn.poNumber });
       }
-      // The accepted quantity is what is billed, at the GRN's unit cost.
+      // The accepted quantity is what is billed, at the GRN's unit cost less its line discount, with its VAT %; the
+      // GRN's VAT mode, discount and shipping come too (peTakeCharges): the same grand total as the GRN.
       const lines = grn.items.filter(line => pbNum(line.acceptedQty) > 0);
       await loadPurchaseLines(form, lines, line => ({
-        ...purchaseLineRow(line), quantity: pbQty(pbNum(line.acceptedQty)), price: pbMoney(pbNum(line.unitCost)),
-        vatRate: '0.00', discountPct: '0.00', discountAmount: '0.000', foc: 'No',
+        ...purchaseLineRow(line), quantity: pbQty(pbNum(line.acceptedQty)), price: pbMoney(pbNum(line.unitCost) * (1 - pbNum(line.discountPct) / 100)),
+        vatRate: pbNum(line.vatRate).toFixed(2), discountPct: '0.00', discountAmount: '0.000', foc: 'No',
       }));
+      peTakeCharges(grn);
       form.refresh();
       fetched(lines.length, grn.code);
     };
@@ -25409,10 +26837,15 @@ const peForm = createPurchaseForm({
           return;
         }
         fillLookup(byId('pe-grn'), null);
-        await loadPurchaseLines(form, po.items, line => ({
-          ...purchaseLineRow(line), quantity: pbQty(pbNum(line.quantity)), price: pbMoney(line.foc ? 0 : pbNum(line.price)),
-          vatRate: '0.00', discountPct: '0.00', discountAmount: '0.000', foc: 'No',
-        }));
+        // The purchase order's lines with their VAT %, the line discount taken off the rate, and its discount and shipping.
+        await loadPurchaseLines(form, po.items, line => {
+          const qty = pbNum(line.quantity);
+          const gross = line.foc ? 0 : qty * pbNum(line.price);
+          const net = qty > 0 ? Math.max(0, gross - pbNum(line.discountAmount)) / qty : 0;
+          return { ...purchaseLineRow(line), quantity: pbQty(qty), price: pbMoney(net),
+            vatRate: pbNum(line.vatRate).toFixed(2), discountPct: '0.00', discountAmount: '0.000', foc: 'No' };
+        });
+        peTakeCharges(po);
         form.refresh();
         fetched(po.items.length, po.code);
       } catch (error) { showToast('The purchase order could not be loaded', error.message, true); }
@@ -26214,6 +27647,197 @@ const prtForm = createPurchaseForm({
   },
 });
 
+/* ---------- Debit Note (Transaction Entry, DBN-0001) ----------
+   What a supplier owes back against one of its invoices (api/debit-notes.php, backend/src/debit_note.php): Supplier
+   (+ New makes one), Purchase Invoice Number (the supplier's purchase entries by its own invoice number; a pick shows
+   the invoice's date, PO number and what is left on it), Debit Note Type, Return ID (Purchase Return only: a pick copies
+   the return's lines, stock point and deductions in), Stock Point, lines priced quantity × rate − discount with VAT %
+   on top, the Deduction, remarks, signatory slots and the seal.
+   Total Debit Amount = Subtotal (excl. VAT) − Total Discount + VAT − Deduction. Saved, it comes off the invoice's balance
+   (Supplier Outstanding, Supplier Aging, the Payment Voucher) and is a Debit in the Supplier Ledger: at most what is
+   left on the invoice. No stock moves. */
+const DBN_PURCHASE_RETURN = 'Purchase Return';
+const dbn = { invoices: [], left: null, supplierId: '' };   // supplierId: the supplier the invoice was picked for
+const dbnFromReturn = () => byId('dbn-type').value === DBN_PURCHASE_RETURN;
+
+// Return ID is used by the Purchase Return type only: disabled (and emptied) for the others.
+function dbnSyncType() {
+  const on = dbnFromReturn();
+  const field = byId('dbn-return');
+  field.disabled = !on;
+  field.placeholder = on ? 'Select purchase return...' : 'Only for a Purchase Return';
+  if (!on && lookupIdInput(field).value) fillLookup(field, null);
+}
+
+// The picked invoice's date, PO number and what is left on it (null: none picked).
+function dbnShowInvoice(invoice) {
+  byId('dbn-invoice-date').value = invoice?.invoiceDate || '';
+  byId('dbn-po').value = invoice?.poCode || '';
+  dbn.left = invoice ? pbNum(invoice.balance) : null;
+  dbnForm.refresh();
+}
+
+// The supplier's invoices again (the one being edited not counted), and the picked one's figures.
+async function dbnLoadInvoice(id) {
+  const supplierId = byId('dbn-supplier-id').value;
+  if (!supplierId || !id) { dbnShowInvoice(null); return; }
+  const except = dbnForm.page.editingId?.() || '';
+  try {
+    dbn.invoices = await apiRequest(`api/debit-notes.php?invoices=${encodeURIComponent(supplierId)}${except ? `&except=${except}` : ''}`);
+  } catch { dbn.invoices = []; }
+  if (String(byId('dbn-invoice-id').value) !== String(id)) return;
+  dbnShowInvoice(dbn.invoices.find(row => String(row.id) === String(id)) || null);
+}
+
+const dbnForm = createPurchaseForm({
+  key: 'dbn', route: 'entry/debit-note/new', noun: 'Debit Note', api: 'api/debit-notes.php', listRoute: 'entry/debit-note',
+  kind: 'po', template: 'pb-line-dbn', lookups: ['dbninvoice', 'dbnreturn'], vatDefault: 'exclude',
+  firstField: () => byId('dbn-date'),
+  onShow: () => openLookup(byId('dbn-supplier')),          // a new debit note starts by picking the supplier
+  fieldNodes: { noteDate: 'dbn-date', supplierId: 'dbn-supplier', purchaseEntryId: 'dbn-invoice', noteType: 'dbn-type',
+    purchaseReturnId: 'dbn-return', warehouseId: 'dbn-warehouse', deductionAmount: 'dbn-deduction', remarks: 'dbn-remarks-editor' },
+  header: () => ({
+    noteDate: byId('dbn-date').value, supplierId: byId('dbn-supplier-id').value || null,
+    purchaseEntryId: byId('dbn-invoice-id').value || null, noteType: byId('dbn-type').value,
+    purchaseReturnId: dbnFromReturn() ? byId('dbn-return-id').value || null : null,
+    warehouseId: byId('dbn-warehouse').value || null, deductionAmount: byId('dbn-deduction').value.trim() || '0',
+  }),
+  check(form, errors) {
+    if (!byId('dbn-date').value) errors.push({ node: byId('dbn-date'), message: 'Enter the debit note date.' });
+    if (!byId('dbn-supplier-id').value) errors.push({ node: byId('dbn-supplier'), message: 'Select the supplier.' });
+    if (!byId('dbn-invoice-id').value) errors.push({ node: byId('dbn-invoice'), message: 'Select the purchase invoice.' });
+    if (!byId('dbn-type').value) errors.push({ node: byId('dbn-type'), message: 'Select the debit note type.' });
+    if (dbnFromReturn() && !byId('dbn-return-id').value) errors.push({ node: byId('dbn-return'), message: 'Select the purchase return (Return ID).' });
+    const deduction = byId('dbn-deduction').value.trim();
+    if (deduction !== '' && !/^\d{1,11}(\.\d{1,3})?$/.test(deduction)) errors.push({ node: byId('dbn-deduction'), message: 'Enter an amount with up to 3 decimals.' });
+    const total = pbNum(byId('dbn-grand').textContent.replace(/,/g, ''));
+    if (dbn.left !== null && total > dbn.left + 0.0005) {
+      errors.push({ node: byId('dbn-invoice'), message: `The Total Debit Amount (${pbShow(total)}) is more than the ${pbShow(dbn.left)} left on invoice ${byId('dbn-invoice').value}.` });
+    }
+  },
+  // Subtotal (excl. VAT) = Σ quantity × rate; Total Discount = Σ line discounts; Total Debit Amount less the Deduction.
+  afterRefresh(totals) {
+    const rows = dbnForm.page.rowsOf('items');
+    let gross = 0;
+    let discount = 0;
+    for (const row of rows) {
+      gross += pbNum(pbCell(row, 'quantity').value) * pbNum(pbCell(row, 'price').value);
+      discount += pbNum(pbCell(row, 'discountAmount').value);
+    }
+    byId('dbn-gross').textContent = pbShow(gross);
+    byId('dbn-line-discount').textContent = pbShow(Math.min(discount, gross));
+    const deduction = Math.min(pbNum(byId('dbn-deduction').value), Math.max(0, totals.grand));
+    const grand = totals.grand - deduction;
+    byId('dbn-grand').textContent = pbShow(grand);
+    const left = byId('dbn-left');
+    left.hidden = dbn.left === null;
+    if (dbn.left !== null) {
+      const over = grand > dbn.left + 0.0005;
+      left.textContent = over ? `More than the ${pbShow(dbn.left)} left on this invoice`
+        : `Left on the invoice: ${pbShow(dbn.left)} · after this note: ${pbShow(dbn.left - grand)}`;
+      left.classList.toggle('is-over', over);
+    }
+    byId('dbn-item-count').textContent = String(rows.filter(row => pbCell(row, 'itemId').value || pbCell(row, 'itemName').value.trim()).length || rows.length);
+    byId('dbn-save-label').textContent = dbnForm.page.isEditing() ? 'Update Debit Note' : 'Save Debit Note';
+  },
+  fill(form, d) {
+    byId('dbn-date').value = d.noteDate;
+    fillLookup(byId('dbn-supplier'), d.supplierId ? { id: d.supplierId, name: d.supplierName } : null);
+    fillLookup(byId('dbn-invoice'), d.purchaseEntryId ? { id: d.purchaseEntryId, invoiceNo: d.invoiceNo } : null);
+    byId('dbn-invoice-date').value = d.invoiceDate || '';
+    byId('dbn-po').value = d.poNumber || '';
+    setSelectValue(byId('dbn-type'), d.noteType || '');
+    dbnSyncType();
+    fillLookup(byId('dbn-return'), d.purchaseReturnId ? { id: d.purchaseReturnId, code: d.purchaseReturnCode } : null);
+    setSelectValue(byId('dbn-warehouse'), d.warehouseId ? String(d.warehouseId) : '', prtWarehouseLabel(d));
+    byId('dbn-deduction').value = pbMoney(pbNum(d.deductionAmount));
+    dbn.supplierId = d.supplierId ? String(d.supplierId) : '';
+    dbn.left = null;
+    dbnLoadInvoice(d.purchaseEntryId);
+  },
+  onReset() {
+    byId('dbn-date').value = todayInputValue();
+    byId('dbn-invoice-date').value = '';
+    byId('dbn-po').value = '';
+    byId('dbn-deduction').value = '0.000';
+    byId('dbn-type').value = DBN_PURCHASE_RETURN;
+    dbn.invoices = [];
+    dbn.left = null;
+    dbn.supplierId = '';
+    dbnSyncType();
+    forgetLookups('dbninvoice', 'dbnreturn');
+    // Stock Point: the stock points (the list is loaded before a saved debit note is filled in).
+    return purchaseOptions(byId('dbn-warehouse'), 'api/warehouses.php', row => [row.code, row.name].filter(Boolean).join(' – '));
+  },
+  init(form) {
+    // + New: Quick Add Supplier; the new supplier is filled into Supplier.
+    byId('dbn-supplier-new').addEventListener('click', () => openQuickSupplier(byId('dbn-supplier')));
+    // Another supplier: its invoice and purchase return go (the same one picked again keeps them).
+    byId('dbn-supplier').addEventListener('input', () => {
+      const id = byId('dbn-supplier-id').value;
+      if (id && id === dbn.supplierId) return;
+      dbn.supplierId = id;
+      fillLookup(byId('dbn-invoice'), null);
+      fillLookup(byId('dbn-return'), null);
+      dbnShowInvoice(null);
+      form.page.absorb();
+    });
+    // An invoice picked: its date, PO number and what is left on it.
+    byId('dbn-invoice').addEventListener('input', () => {
+      const id = byId('dbn-invoice-id').value;
+      dbnShowInvoice(id ? dbn.invoices.find(row => String(row.id) === String(id)) || null : null);
+      form.page.absorb();
+    });
+    // Debit Note Type: Return ID only for a Purchase Return, and its list opens when none is picked yet.
+    byId('dbn-type').addEventListener('change', () => {
+      dbnSyncType();
+      if (dbnFromReturn() && !byId('dbn-return-id').value && byId('dbn-supplier-id').value) openLookup(byId('dbn-return'));
+    });
+    byId('dbn-form').addEventListener('input', event => {
+      if (event.target.id === 'dbn-deduction') form.refresh();
+    });
+    // Return ID picked: the return's lines (quantity returned at its unit price, its VAT %), its stock point, and its
+    // discount and supplier deduction as the Deduction: the same amount as the return. With no invoice picked yet, the
+    // supplier's invoice for the return's GRN (else its supplier invoice number) is picked.
+    byId('dbn-return').addEventListener('input', async () => {
+      const value = byId('dbn-return-id').value;
+      if (!value) return;
+      try {
+        const doc = await apiRequest(`api/purchase-returns.php?id=${value}`);
+        if (byId('dbn-return-id').value !== value) return;          // another return was picked meanwhile
+        if (!byId('dbn-supplier-id').value && doc.supplierId) {
+          fillLookup(byId('dbn-supplier'), { id: doc.supplierId, name: doc.supplierName });
+          dbn.supplierId = String(doc.supplierId);
+        }
+        if (doc.warehouseId) setSelectValue(byId('dbn-warehouse'), String(doc.warehouseId), prtWarehouseLabel(doc));
+        const included = doc.vatMode === 'include';
+        await loadPurchaseLines(form, doc.items, line => {
+          const rate = pbNum(line.vatRate);
+          const price = included ? pbNum(line.price) / (1 + rate / 100) : pbNum(line.price);   // the note adds VAT on top
+          return { ...purchaseLineRow(line), quantity: pbQty(pbNum(line.quantity)), price: pbMoney(price), vatRate: rate.toFixed(2),
+            discountPct: '0.00', discountAmount: '0.000', foc: 'No' };
+        });
+        byId('dbn-deduction').value = pbMoney(pbNum(doc.discountAmount) + pbNum(doc.supplierDeduction));
+        if (!byId('dbn-invoice-id').value && byId('dbn-supplier-id').value) {
+          const supplierId = byId('dbn-supplier-id').value;
+          const invoices = await apiRequest(`api/debit-notes.php?invoices=${encodeURIComponent(supplierId)}`).catch(() => []);
+          if (byId('dbn-return-id').value !== value) return;
+          dbn.invoices = invoices;
+          const match = invoices.find(row => doc.grnId && String(row.grnId) === String(doc.grnId))
+            || invoices.find(row => doc.supplierInvoiceNo && sameText(row.invoiceNo, doc.supplierInvoiceNo));
+          if (match) {
+            fillLookup(byId('dbn-invoice'), { id: match.id, invoiceNo: match.invoiceNo });
+            dbnShowInvoice(match);
+          }
+        }
+        form.page.absorb();
+        form.refresh();
+        showToast('Items fetched', `${doc.items.length} item${doc.items.length === 1 ? '' : 's'} from ${doc.code}.`);
+      } catch (error) { showToast('The purchase return could not be loaded', error.message, true); }
+    });
+  },
+});
+
 /* ---------- Purchase Replacement (Return & Replacement) ----------
    Goods a supplier sends in place of goods sent back to it. Ref ID picks the purchase order or GRN they came in on:
    its supplier, contact, currency, stock point, VAT and lines are copied in, each line's quantity (a GRN's received
@@ -26563,7 +28187,7 @@ const rpForm = createPurchaseForm({
   },
 });
 
-const PURCHASE_FORMS = [prForm, rfqForm, poForm, grnForm, qtForm, soForm, dnForm, piForm, tiForm, posForm, souqForm, peForm, seForm, srForm, rpForm, prtForm, prpForm, saForm, stForm, rsvForm, cnForm];
+const PURCHASE_FORMS = [prForm, rfqForm, poForm, grnForm, qtForm, soForm, dnForm, piForm, tiForm, posForm, souqForm, peForm, seForm, srForm, rpForm, prtForm, prpForm, dbnForm, saForm, stForm, rsvForm, cnForm];
 
 /* ---------- GRN line: rejection reason and Stock Transfer ----------
    Rejected is Received - Accepted; while it is more than 0 the line shows a Rejection Reason box under the item name.
@@ -27068,6 +28692,12 @@ const PB_DOC_FILTERS = {
   },
   // Transaction Entry › Purchase Entry: the Tax Invoice's filter without VAT and Disc %. Employee: the Created By of its
   // purchase order (or its GRN's).
+  // Transaction Entry › Debit Note: the Purchase Entry's filter (Party: the supplier).
+  dbn: {
+    tabs: ['all', 'date', 'party', 'value', 'qty'], short: 'Debit Note', searchHint: 'supplier, invoice no or debit note type',
+    parties: pbfSupplierOf, partyTab: 'Creditors', partyNoun: 'Supplier', partyKinds: true, oneKind: true, countryPick: true,
+    details: row => [row.supplierName || 'No supplier', [pbfItems(row), row.invoiceNo && `Inv ${row.invoiceNo}`, row.noteType].filter(Boolean).join(' · ')],
+  },
   pe: {
     tabs: ['all', 'date', 'party', 'value', 'qty', 'emp'], short: 'Purchase', searchHint: 'supplier, invoice, PO / GRN or creator',
     parties: pbfSupplierOf, partyTab: 'Creditors', partyNoun: 'Supplier', partyKinds: true, oneKind: true, countryPick: true,
@@ -28132,7 +29762,7 @@ function clearListFilter(list) {
    priced documents, returns and replacements (Total Refund / Price Difference are their grandTotal), and the stock
    adjustments and transfers (their value at unit cost; an adjustment's is the net difference, so it can be below 0).
    A stock reservation has no prices, so its list has no totals. */
-const LIST_TOTAL_KEYS = new Set(['po', 'grn', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'pe', 'se', 'sr', 'rp', 'prt', 'prp', 'sa', 'st', 'cn']);
+const LIST_TOTAL_KEYS = new Set(['po', 'grn', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'pe', 'se', 'sr', 'rp', 'prt', 'prp', 'dbn', 'sa', 'st', 'cn']);
 const omrText = n => `${(Number.isFinite(n) ? n : 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} ${BASE_CURRENCY}`;
 
 /* Under every list: Export (the rows the list shows, every page of them, as CSV; hidden when it shows none); with a filter on,
@@ -28440,25 +30070,28 @@ const peList = purchaseList({
     { key: 'date', label: 'Date', type: 'mono', group: 'Purchase' },
     { key: 'name', label: 'Supplier', type: 'name', group: 'Supplier' },
     { key: 'supplierInvoiceNo', label: 'Supplier Invoice No', type: 'mono', group: 'Supplier' },
+    detail({ key: 'invoiceDate', label: 'Invoice Date', type: 'mono', group: 'Supplier' }),
     { key: 'reference', label: 'PO / GRN', type: 'mono', group: 'Purchase' },
     { key: 'totalQty', label: 'Total Qty', type: 'qty', group: 'Purchase' },
     { key: 'grandTotal', label: 'Grand Total', type: 'qty-ok', group: 'Purchase' },
     detail({ key: 'currency', label: 'Currency', type: 'pill', group: 'Supplier' }),
     detail({ key: 'discountAmount', label: 'Discount Amount', type: 'mono', group: 'Purchase' }),
   ],
-  fromApi: r => ({ ...r, date: r.purchaseDate, reference: [r.purchaseOrderCode, r.grnCode].filter(Boolean).join(' / '),
+  fromApi: r => ({ ...r, date: r.purchaseDate, invoiceDate: r.supplierInvoiceDate, reference: [r.purchaseOrderCode, r.grnCode].filter(Boolean).join(' / '),
     grandTotal: pbAmount(r.grandTotal), discountAmount: pbAmount(r.discountAmount) }),
-  importColumns: [{ key: 'purchaseDate', label: 'Date', headers: ['purchase date', 'bill date', 'invoice date'], read: readSheetDate('Date') },
+  importColumns: [{ key: 'purchaseDate', label: 'Date', headers: ['purchase date'], read: readSheetDate('Date') },
     { key: 'supplier', label: 'Supplier', headers: ['supplier name', 'vendor'] },
     { key: 'supplierInvoiceNo', label: 'Supplier Invoice No', headers: ['invoice no', 'supplier invoice', 'bill no'] },
+    { key: 'supplierInvoiceDate', label: 'Invoice Date', headers: ['supplier invoice date', 'bill date'], read: readSheetDate('Invoice Date') },
     ...PB_IMPORT_ITEM, pbImportQty, pbImportUnit,
     { key: 'price', label: 'Rate', headers: ['price', 'unit price'], read: readSheetNumber('Rate') },
     pbImportRemarks],
   importSamples: [
-    { docNo: '1', purchaseDate: '2026-11-19', supplier: 'GULF VALVES LLC', supplierInvoiceNo: 'INV-98234', itemName: 'GATE VALVE 2"', quantity: '10', unit: 'Pieces', price: '12.500' },
+    { docNo: '1', purchaseDate: '2026-11-19', supplier: 'GULF VALVES LLC', supplierInvoiceNo: 'INV-98234', supplierInvoiceDate: '2026-11-17', itemName: 'GATE VALVE 2"', quantity: '10', unit: 'Pieces', price: '12.500' },
     { docNo: '1', itemName: 'PTFE TAPE', quantity: '25', unit: 'Pieces', price: '0.350' },
   ],
-  importHeader: async g => ({ purchaseDate: g.purchaseDate, supplierId: await importLookupId('supplier', g.supplier, undefined, createImportSupplier), supplierInvoiceNo: g.supplierInvoiceNo }),
+  importHeader: async g => ({ purchaseDate: g.purchaseDate, supplierId: await importLookupId('supplier', g.supplier, undefined, createImportSupplier), supplierInvoiceNo: g.supplierInvoiceNo,
+    supplierInvoiceDate: g.supplierInvoiceDate || null }),
   importLine: line => ({ quantity: line.quantity || '1', price: line.price || '0', vatRate: '0', discountPct: '0' }),
 });
 
@@ -28647,6 +30280,50 @@ const prpList = purchaseList({
     vatRate: line.vatRate || '5', discountPct: '0' }),
 });
 
+const dbnList = purchaseList({
+  key: 'dbn', route: 'entry/debit-note', noun: 'Debit Note', nouns: 'Debit Notes', api: 'api/debit-notes.php',
+  kind: 'po', form: dbnForm, lookups: ['dbninvoice', 'dbnreturn'], dateOf: record => record.noteDate,
+  columns: [
+    { key: 'code', label: 'Debit Note No', type: 'code', group: 'Debit Note' },
+    { key: 'date', label: 'Date', type: 'mono', group: 'Debit Note' },
+    { key: 'name', label: 'Supplier', type: 'name', group: 'Supplier' },
+    { key: 'invoiceNo', label: 'Purchase Invoice No', type: 'mono', group: 'Supplier' },
+    { key: 'noteType', label: 'Debit Note Type', type: 'pill', group: 'Debit Note' },
+    { key: 'purchaseReturnCode', label: 'Return ID', type: 'mono', group: 'Debit Note' },
+    { key: 'grandTotal', label: 'Total Debit Amount', type: 'qty-ok', group: 'Debit Note' },
+    detail({ key: 'invoiceDate', label: 'Invoice Date', type: 'mono', group: 'Supplier' }),
+    detail({ key: 'poNumber', label: 'PO Number', type: 'mono', group: 'Supplier' }),
+    detail({ key: 'warehouseName', label: 'Stock Point', group: 'Debit Note' }),
+    detail({ key: 'totalQty', label: 'Total Qty', type: 'qty', group: 'Debit Note' }),
+    detail({ key: 'vatAmount', label: 'VAT Amount', type: 'mono', group: 'Debit Note' }),
+    detail({ key: 'deductionAmount', label: 'Deduction', type: 'mono', group: 'Debit Note' }),
+  ],
+  fromApi: r => ({ ...r, date: r.noteDate, grandTotal: pbAmount(r.grandTotal), vatAmount: pbAmount(r.vatAmount), deductionAmount: pbAmount(r.deductionAmount),
+    supplierInvoiceNo: r.invoiceNo }),
+  importColumns: [{ key: 'noteDate', label: 'Date', headers: ['debit note date', 'note date'], read: readSheetDate('Date') },
+    { key: 'supplier', label: 'Supplier', headers: ['supplier name', 'vendor', 'creditor'] },
+    { key: 'invoiceNo', label: 'Purchase Invoice No', headers: ['invoice no', 'invoice number', 'supplier invoice', 'purchase invoice'] },
+    { key: 'noteType', label: 'Debit Note Type', headers: ['type', 'note type'], read: readSelectChoice('Debit note type', 'dbn-type') },
+    ...PB_IMPORT_ITEM, pbImportQty, pbImportUnit,
+    { key: 'price', label: 'Rate', headers: ['price', 'unit price'], read: readSheetNumber('Rate') },
+    { key: 'vatRate', label: 'VAT %', headers: ['vat rate', 'vat percent'], read: readSheetNumber('VAT %', 2) },
+    pbImportRemarks],
+  importHint: 'One item per row. Rows with the same Document No become one debit note. Purchase Invoice No is the supplier\'s invoice number on a purchase entry of that supplier; the debit note type Purchase Return needs a Return ID, so it is not imported (use Rate Difference, Short Supply, Damaged Goods, Discount / Rebate or Other).',
+  importSamples: [
+    { docNo: '1', noteDate: '2026-12-22', supplier: 'XYZ SUPPLIES LLC', invoiceNo: 'PINV-001', noteType: 'Rate Difference', itemName: 'HYDRAULIC HOSE', quantity: '2', unit: 'Nos', price: '10.000', vatRate: '5' },
+  ],
+  async importHeader(g) {
+    const supplierId = await importLookupId('supplier', g.supplier);
+    let purchaseEntryId = null;
+    if (supplierId && g.invoiceNo) {
+      const invoices = await apiRequest(`api/debit-notes.php?invoices=${encodeURIComponent(supplierId)}`).catch(() => []);
+      purchaseEntryId = invoices.find(row => sameText(row.invoiceNo, g.invoiceNo) || sameText(row.code, g.invoiceNo))?.id || null;
+    }
+    return { noteDate: g.noteDate, supplierId, purchaseEntryId, noteType: g.noteType || 'Other', vatMode: 'exclude' };
+  },
+  importLine: line => ({ quantity: line.quantity || '1', price: line.price || '0', vatRate: line.vatRate || '5', discountPct: '0' }),
+});
+
 const rpList = purchaseList({
   listHooks: RR_LIST_HOOKS,
   key: 'rp', route: 'returns/sales-replacement', noun: 'Sales Replacement', nouns: 'Sales Replacements', api: 'api/sales-replacements.php',
@@ -28691,7 +30368,7 @@ const rpList = purchaseList({
     vatRate: line.vatRate || '5', discountPct: '0' }),
 });
 
-const PURCHASE_LISTS = [prList, rfqList, poList, grnList, qtList, soList, dnList, piList, tiList, posList, souqList, peList, seList, srList, rpList, prtList, prpList, saList, stList, rsvList, cnList];
+const PURCHASE_LISTS = [prList, rfqList, poList, grnList, qtList, soList, dnList, piList, tiList, posList, souqList, peList, seList, srList, rpList, prtList, prpList, dbnList, saList, stList, rsvList, cnList];
 
 /* ---------- The company letterhead behind every printed page ----------
    The letterhead given on Create a Company (uploaded as a PNG / JPG / PDF, or generated) is printed as the whole
@@ -28838,7 +30515,7 @@ function letterheadBands(source, width, height) {
    Ticked "Include Signatory Slots" prints the signatory slots (name and title each); "Attach Seal" prints the company seal. */
 const PB_TITLES = { pr: 'Purchase Request', rfq: 'Request for Quotation', po: 'Purchase Order', grn: 'Goods Received Note',
   qt: 'Quotation', so: 'Sales Order', dn: 'Delivery Note', pi: 'Proforma Invoice', ti: 'Tax Invoice', pos: 'POS Invoice', souq: 'Souq Invoice', pe: 'Purchase Invoice', se: 'Sales Invoice', sr: 'Sales Return',
-  rp: 'Sales Replacement', prt: 'Purchase Return', prp: 'Purchase Replacement',
+  rp: 'Sales Replacement', prt: 'Purchase Return', prp: 'Purchase Replacement', dbn: 'Debit Note',
   sa: 'Stock Adjustment', st: 'Stock Transfer', rsv: 'Stock Reservation', pv: 'Payment Voucher', rv: 'Receipt Voucher',
   co: 'Customer Outstanding Statement', cl: 'Customer Ledger Statement', cn: 'Credit Note', ca: 'Customer Aging Statement' };
 const SALES_KEYS = ['qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'se', 'sr', 'rp', 'cn'];       // documents to a customer (Trade Management, Sales Entry)
@@ -29020,7 +30697,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   const isSales = SALES_KEYS.includes(spec.key);
   // Everything the page needs is asked for at once (not one after another), so it shows without a wait.
   const [profile, uploadedLetterhead, ownSupplier, picked, customer] = await Promise.all([companyProfile(), companyLetterhead(),
-    (procurement || ['po', 'pe', 'prt', 'prp', 'pv'].includes(spec.key)) && doc.supplierId ? pbSupplier(String(doc.supplierId)).catch(() => null) : null,
+    (procurement || ['po', 'pe', 'prt', 'prp', 'dbn', 'pv'].includes(spec.key)) && doc.supplierId ? pbSupplier(String(doc.supplierId)).catch(() => null) : null,
     chosenSupplier,
     (isSales || spec.key === 'rv') && doc.customerId ? pbCustomer(String(doc.customerId)).catch(() => null) : null]);
   if (!stillWanted()) return;
@@ -29136,7 +30813,8 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
       party: { label: 'Supplier', name: doc.supplierName, lines: supplierLines(supplier).filter(line => !Array.isArray(line) || line[0] !== 'VATIN') },
       cols: 3,
       meta: [['Purchase No', doc.code], ['Purchase Date', poSlashDate(doc.purchaseDate)], ['Supplier Inv No', doc.supplierInvoiceNo],
-        ['PO Ref', doc.purchaseOrderCode], ['GRN Ref', doc.grnCode], ['Currency', doc.currency]],
+        ['Supplier Inv Date', poSlashDate(doc.supplierInvoiceDate || doc.purchaseDate)], ['PO Ref', doc.purchaseOrderCode], ['GRN Ref', doc.grnCode],
+        ['Currency', doc.currency]],
     }),
     // Supply Management: the company beside the stock point (adjustment), both stock points (transfer) or the
     // customer (reservation).
@@ -29198,6 +30876,13 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
         ['Supplier Inv No', doc.supplierInvoiceNo], ['Replacement Reason', doc.replacementReason], ['Receive To', doc.warehouseName],
         ['Returned Goods', doc.returnedGoods], ['Currency', doc.currency], ['Created By', doc.createdBy], ['Created By Contact', doc.createdByContact]],
     }),
+    // A debit note: the supplier with its details; DBN No · Date · Type, the invoice it is against (its date and PO), the return.
+    dbn: () => ({
+      party: { label: 'Supplier', name: doc.supplierName, lines: supplierLines(supplier) },
+      meta: [['Debit Note No', doc.code], ['Debit Note Date', pbDate(doc.noteDate)], ['Debit Note Type', doc.noteType],
+        ['Purchase Invoice No', doc.invoiceNo], ['Purchase Invoice Date', pbDate(doc.invoiceDate)], ['PO Number', doc.poNumber],
+        ['Return ID Ref', doc.purchaseReturnCode], ['Stock Point', doc.warehouseName]],
+    }),
     // Payment / Receipt Voucher: this company (Paid By / Received By) beside the payee / payer, then the voucher's details.
     pv: () => vchSheetLayout(doc, { supplierLines: supplierLines(supplier), customer }),
     rv: () => vchSheetLayout(doc, { supplierLines: supplierLines(supplier), customer }),
@@ -29240,7 +30925,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     : pbNum(l.quantity) * pbNum(l.price) > 0 ? pbNum(l.discountAmount) / (pbNum(l.quantity) * pbNum(l.price)) * 100 : 0);
   const grnMoney = value => pbNum(value).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });   // 12,946.500
   const columns = [
-    [['grn', 'pe', 'se', 'sr', 'prt', 'pv', 'rv', 'co', 'cl', 'cn', 'ca'].includes(spec.key) ? '#' : 'SL.NO', 'sno', (l, i) => i + 1],
+    [['grn', 'pe', 'se', 'sr', 'prt', 'dbn', 'pv', 'rv', 'co', 'cl', 'cn', 'ca'].includes(spec.key) ? '#' : 'SL.NO', 'sno', (l, i) => i + 1],
     ...(spec.key === 'pr' ? [['Item Code', 'code', l => l.itemCode]] : []),
     [voucher ? (doc.vchBook ? 'Invoice Number' : 'Ledger Account / Particulars') : spec.key === 'co' ? 'Customer' : spec.key === 'ca' ? (doc.caCustomer ? 'Invoice No' : 'Customer Name') : spec.key === 'cl' ? 'Date' : 'Item Name', 'name', l => l.itemName],
     // A multi-supplier sales order's All Suppliers copy: each line's supplier, after the item.
@@ -29257,9 +30942,11 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     so: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit],
       [`Unit Price (${doc.inPartyCurrency ? doc.currency : BASE_CURRENCY})`, 'num', l => pbAmount(l.price)],
       ...(proforma || ['pi', 'ti', 'pos', 'souq'].includes(spec.key) ? [['VAT (%)', 'num', l => pbNum(l.vatRate).toFixed(2)]] : []), ['Total Price', 'num total', l => pbAmount(l.lineTotal)]],
-    // A purchase entry: quantity × rate, no VAT or line discount.
+    // A purchase entry: quantity × rate, the VAT % when a line has VAT (a sales entry has none); no line discount.
     pe: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit],
-      [`Price (${BASE_CURRENCY})`, 'num', l => pbAmount(l.price)], ['Line Total', 'num total', l => pbAmount(l.lineTotal)]],
+      [`Price (${BASE_CURRENCY})`, 'num', l => pbAmount(l.price)],
+      ...((doc.items || []).some(l => pbNum(l.vatRate) > 0) ? [['VAT %', 'num', l => `${pbNum(l.vatRate).toFixed(2)}%`]] : []),
+      ['Line Total', 'num total', l => pbAmount(l.lineTotal)]],
     // A sales return: the quantity returned and the condition it came back in.
     sr: [['Return Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit], ['Condition', 'center', l => l.condition],
       [`Unit Price (${BASE_CURRENCY})`, 'num', l => pbAmount(l.price)],
@@ -29271,6 +30958,9 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     prt: [['Received Qty', 'num', l => qty(l.receivedQty)], ['Return Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit],
       ['Condition', 'center', l => l.condition], [`Unit Price (${BASE_CURRENCY})`, 'num', l => pbAmount(l.price)],
       ['VAT (%)', 'num', l => pbNum(l.vatRate).toFixed(2)], ['Total Price', 'num total', l => pbAmount(l.lineTotal)]],
+    // A debit note: quantity × rate less the line's discount, its VAT % on top.
+    dbn: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit], [`Rate (${BASE_CURRENCY})`, 'num', l => pbAmount(l.price)],
+      ['Discount', 'num', l => pbAmount(l.discountAmount)], ['VAT %', 'num', l => `${pbNum(l.vatRate).toFixed(2)}%`], ['Line Total', 'num total', l => pbAmount(l.lineTotal)]],
     // A purchase replacement: what the supplier sends in place of each returned item, at the old and the new price.
     prp: [['Received Qty', 'num', l => qty(l.receivedQty)], ['Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit],
       ['Condition', 'center', l => l.condition], ['Replacement Item', 'supplier', l => l.replacementItemName || 'Same item'],
@@ -29303,7 +30993,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     ca: [...(doc.caCustomer ? [['Type', 'center', l => l.code], ['Invoice Date', 'center', l => l.dateText], ['Due Date', 'center', l => l.dueText]] : [['Code', 'code', l => l.code]]),
       ['Not Due', 'num', l => pbAmount(l.notDue)], ['1–30', 'num', l => pbAmount(l.d1_30)], ['31–60', 'num', l => pbAmount(l.d31_60)],
       ['61–90', 'num', l => pbAmount(l.d61_90)], ['Above 90', 'num', l => pbAmount(l.over90)], [`Total (${doc.currency})`, 'num total', l => pbAmount(l.total)]],
-    }[SUPPLY_KEYS.includes(spec.key) ? spec.key : ['so', 'pi', 'ti', 'pos', 'souq'].includes(spec.key) ? 'so' : spec.key === 'pe' || spec.key === 'se' ? 'pe' : ['sr', 'rp', 'prt', 'prp', 'cn'].includes(spec.key) ? spec.key : spec.kind],
+    }[SUPPLY_KEYS.includes(spec.key) ? spec.key : ['so', 'pi', 'ti', 'pos', 'souq'].includes(spec.key) ? 'so' : spec.key === 'pe' || spec.key === 'se' ? 'pe' : ['sr', 'rp', 'prt', 'prp', 'dbn', 'cn'].includes(spec.key) ? spec.key : spec.kind],
   ];
   const cellClass = kind => kind.split(' ').map(part => `ps-c-${part}`).join(' ');
 
@@ -29415,7 +31105,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   parts.push(box);
 
   parts.push(el('div', 'ps-section-title', { pr: 'Requested Items', rfq: 'Requested Items', po: 'Ordered Items', grn: 'Received & Accepted Items',
-    qt: 'Quoted Items', so: 'Ordered Items', dn: 'Delivered Items', pi: 'Invoiced Items', ti: 'Invoiced Items', pe: 'Ordered Items', se: 'Sold Items', sr: 'Returned Items', cn: 'Credited Items', prt: 'Returned Items', prp: 'Replacement Items',
+    qt: 'Quoted Items', so: 'Ordered Items', dn: 'Delivered Items', pi: 'Invoiced Items', ti: 'Invoiced Items', pe: 'Ordered Items', se: 'Sold Items', sr: 'Returned Items', cn: 'Credited Items', prt: 'Returned Items', prp: 'Replacement Items', dbn: 'Debited Items',
     sa: 'Adjusted Items', st: 'Transferred Items', rsv: 'Reserved Items', pv: 'Payment Details', rv: 'Receipt Details', co: 'Outstanding Invoices', cl: 'Transactions', ca: doc.caCustomer ? 'Unpaid Invoices by Age' : 'Customers by Age' }[spec.key]));
   const table = el('table', `ps-table ps-table-${spec.kind}${noPrices ? ' ps-table-noprices' : ''}${spec.key === 'po' ? ' ps-table-pdoc' : ''}`);
   const thead = el('thead');
@@ -29597,7 +31287,7 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     const inOmr = PRICES_IN_OMR.includes(spec.key) && !doc.inPartyCurrency;   // a PO / quotation / delivery note / tax invoice in another currency: already converted
     // A sales order, purchase / sales entry and purchase / sales return print only the OMR totals (no Grand Total in
     // the party's currency).
-    const poRate = inOmr && !['so', 'pe', 'se', 'sr', 'prt'].includes(spec.key) && doc.currency && doc.currency !== BASE_CURRENCY ? rateToBase(doc.currency) : 0;
+    const poRate = inOmr && !['so', 'pe', 'se', 'sr', 'prt', 'dbn'].includes(spec.key) && doc.currency && doc.currency !== BASE_CURRENCY ? rateToBase(doc.currency) : 0;
     const currency = inOmr ? ` ${BASE_CURRENCY}` : doc.currency ? ` ${doc.currency}` : '';
     const grn = spec.key === 'grn';
     for (const [label, value, strong] of [[grn ? 'Subtotal (Accepted Net)' : 'Subtotal (Net)', doc.subtotal],
@@ -29607,18 +31297,20 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
       ...(spec.key === 'qt' ? [['Round Off', doc.roundOff]] : []),          // left out when 0
       ...(spec.key === 'sr' ? [['Restocking Fee', doc.restockingFee]] : []),  // left out when 0
       ...(spec.key === 'prt' ? [['Supplier Deduction', doc.supplierDeduction]] : []),
-      [{ sr: 'Total Refund', prt: 'Total Return Amount' }[spec.key] || 'Grand Total', doc.grandTotal, true],
+      ...(spec.key === 'dbn' ? [['Deduction', doc.deductionAmount]] : []),
+      [{ sr: 'Total Refund', prt: 'Total Return Amount', dbn: 'Total Debit Amount' }[spec.key] || 'Grand Total', doc.grandTotal, true],
       // A sales order's advance (left out when none) and what is still due.
       ...(['so', 'pi', 'ti', 'souq'].includes(spec.key) && pbNum(doc.advancePayment) ? [['Advance Payment', doc.advancePayment], ['Balance Due', pbNum(doc.grandTotal) - pbNum(doc.advancePayment)]] : []),
       // A POS invoice: the advance and (on credit) what is still due, each left out when none. Not the amount received
       // or the change.
       ...(spec.key === 'pos' ? [['Advance Payment', doc.advancePayment], ['Balance Due', doc.balanceDue]] : [])]) {
       if (!strong && !pbNum(value) && !label.startsWith('Subtotal') && !label.includes('VAT')) continue;   // a zero discount / shipping is left out
-      if ((spec.key === 'pe' || spec.key === 'se' || (spec.key === 'so' && !proforma)) && label.includes('VAT')) continue;   // no VAT on a sales order / purchase or sales entry
-      const discount = label === 'Discount' || label === 'Restocking Fee' || label === 'Supplier Deduction';
-      const entry = ['pe', 'se', 'sr', 'prt'].includes(spec.key);   // the old Purchase Invoice: "Special Discount: -1.000"
+      // No VAT on a sales order or sales entry; on a purchase entry only when it has some (from its GRN / purchase order).
+      if ((spec.key === 'se' || (spec.key === 'pe' && !pbNum(doc.vatAmount)) || (spec.key === 'so' && !proforma)) && label.includes('VAT')) continue;
+      const discount = label === 'Discount' || label === 'Restocking Fee' || label === 'Supplier Deduction' || label === 'Deduction';
+      const entry = ['pe', 'se', 'sr', 'prt', 'dbn'].includes(spec.key);   // the old Purchase Invoice: "Special Discount: -1.000"
       const row = el('div', strong ? 'ps-total-grand' : discount && (grn || entry) ? 'ps-total-discount' : '');
-      row.append(el('dt', '', `${label === 'Discount' && entry && !['sr', 'prt'].includes(spec.key) ? 'Special Discount' : label}:`), el('dd', '', `${discount && (grn || entry) ? '-' : ''}${pbAmount(value)}${currency}`));
+      row.append(el('dt', '', `${label === 'Discount' && entry && !['sr', 'prt', 'dbn'].includes(spec.key) ? 'Special Discount' : label}:`), el('dd', '', `${discount && (grn || entry) ? '-' : ''}${pbAmount(value)}${currency}`));
       totals.append(row);
     }
     if (poRate) {
@@ -29908,7 +31600,7 @@ function previewData(spec, id) {
 
 // The list row's supplier / customer, for the same documents as fillPurchaseSheet asks for them (kept once fetched).
 function warmPreviewParty(spec, row) {
-  if (row?.supplierId && ['grn', 'po', 'pe', 'prt', 'prp'].includes(spec.key)) pbSupplier(String(row.supplierId)).catch(() => {});
+  if (row?.supplierId && ['grn', 'po', 'pe', 'prt', 'prp', 'dbn'].includes(spec.key)) pbSupplier(String(row.supplierId)).catch(() => {});
   if (row?.customerId && SALES_KEYS.includes(spec.key)) pbCustomer(String(row.customerId)).catch(() => {});
 }
 
@@ -30094,6 +31786,9 @@ function initPurchaseBook() {
   coutInit();                                 // Trade Management › Receivable › Customer Outstanding
   clInit();                                   // Trade Management › Receivable › Customer Ledger
   caInit();                                   // Trade Management › Receivable › Customer Aging
+  soutInit();                                 // Purchase Book › Payable › Supplier Outstanding
+  sledInit();                                 // Purchase Book › Payable › Supplier Ledger
+  sageInit();                                 // Purchase Book › Payable › Supplier Aging
   vchInit();                                  // Transaction Entry › Accounting › Payment Voucher, Receipt Voucher
   vchlInit();                                 // … and their lists (#/entry/payment-voucher, #/entry/receipt-voucher)
   initSealButtons();
