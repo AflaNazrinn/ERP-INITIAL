@@ -156,16 +156,19 @@ function voucher_party_account(string $kind, int $partyId, int $exceptId = 0): a
                 'amount' => (float) $row['grand_total'], 'paid' => $paidOn('grn_id', (int) $row['id'])];
         }
     } else {
+        // Credit notes (Accounting › Credit Note) adjusted against an invoice count as paid on it: the invoice tallies.
+        $creditedOn = static fn (string $column, int $docId): float => (float) query(
+            "SELECT COALESCE(SUM(adjusted_amount), 0) FROM credit_notes WHERE $column = ?", [$docId])->fetchColumn();
         foreach (query('SELECT id, se_code, se_date, customer_ref_no, grand_total FROM sales_entries WHERE customer_id = ? ORDER BY se_date, id', [$partyId])->fetchAll() as $row) {
             $docs[] = ['ref' => 'se:' . $row['id'], 'number' => $row['se_code'], 'partyRef' => $row['customer_ref_no'], 'date' => $row['se_date'],
-                'amount' => (float) $row['grand_total'], 'paid' => $paidOn('sales_entry_id', (int) $row['id'])];
+                'amount' => (float) $row['grand_total'], 'paid' => $paidOn('sales_entry_id', (int) $row['id']) + $creditedOn('sales_entry_id', (int) $row['id'])];
         }
         // Tax invoices no sales entry has recorded yet (a recorded one is its sales entry above, never twice).
         foreach (query('SELECT t.id, t.ti_code, t.ti_date, t.grand_total FROM tax_invoices t
                         WHERE t.customer_id = ? AND NOT EXISTS (SELECT 1 FROM sales_entries s WHERE s.tax_invoice_id = t.id)
                         ORDER BY t.ti_date, t.id', [$partyId])->fetchAll() as $row) {
             $docs[] = ['ref' => 'ti:' . $row['id'], 'number' => $row['ti_code'], 'partyRef' => '', 'date' => $row['ti_date'],
-                'amount' => (float) $row['grand_total'], 'paid' => $paidOn('tax_invoice_id', (int) $row['id'])];
+                'amount' => (float) $row['grand_total'], 'paid' => $paidOn('tax_invoice_id', (int) $row['id']) + $creditedOn('tax_invoice_id', (int) $row['id'])];
         }
         usort($docs, static fn (array $a, array $b) => [$a['date'], $a['number']] <=> [$b['date'], $b['number']]);
     }
@@ -188,6 +191,10 @@ function voucher_party_account(string $kind, int $partyId, int $exceptId = 0): a
     }
     $outstanding = array_sum(array_map(static fn (array $row) => (float) $row['balance'], $invoices));
     $advance = $sumLines(['advance', 'on_account']);
+    if (!$supplier) {
+        // A credit note's credit left over (its invoice was already paid) is the customer's, like an advance.
+        $advance += (float) query('SELECT COALESCE(SUM(credit_amount), 0) FROM credit_notes WHERE customer_id = ?', [$partyId])->fetchColumn();
+    }
     $phone = $party['phone'] !== '' ? $party['phone'] : $party['telephone'];
     $address = implode(', ', array_filter([trim((string) $party['address']), trim((string) $party['city']), trim((string) $party['country'])],
         static fn (string $part) => $part !== ''));
@@ -494,6 +501,7 @@ function voucher_save(string $kind, array $data, ?int $id = null): array
                     cash_account_id = ?, account_name = ?, mode = ?, status = ?, instrument_no = ?, instrument_date = ?, party_type = ?, supplier_id = ?,
                     customer_id = ?, employee_id = ?, party_name = ?, party_contact = ?, party_address = ?, party_amount = ?, bank_charges = ?,
                     total_amount = ?, narration = ?';
+        $invoices = $id !== null ? voucher_invoice_refs($id) : [];      // a receipt's invoices before the edit
         if ($id !== null) {
             query("UPDATE vouchers SET $columns WHERE id = ?", [...$values, $id]);
             query('DELETE FROM voucher_lines WHERE voucher_id = ?', [$id]);
@@ -508,16 +516,45 @@ function voucher_save(string $kind, array $data, ?int $id = null): array
                 [$id, $i, $line['kind'], $line['pe'], $line['grn'], $line['se'], $line['ti'], $line['number'], $line['date'], $line['refAmount'], $line['account'],
                  $line['description'], pb_money($line['amount'])]);
         }
+        voucher_resettle_credit_notes(array_merge($invoices, voucher_invoice_refs($id)));
         return $id;
     });
     return voucher_find($kind, $id);
+}
+
+/* The sales entries and tax invoices a voucher's lines are set against: [['se', 5], ['ti', 3] …]. */
+function voucher_invoice_refs(int $voucherId): array
+{
+    $refs = [];
+    foreach (query('SELECT sales_entry_id, tax_invoice_id FROM voucher_lines WHERE voucher_id = ?', [$voucherId])->fetchAll() as $row) {
+        if ($row['sales_entry_id'] !== null) {
+            $refs['se:' . $row['sales_entry_id']] = ['se', (int) $row['sales_entry_id']];
+        } elseif ($row['tax_invoice_id'] !== null) {
+            $refs['ti:' . $row['tax_invoice_id']] = ['ti', (int) $row['tax_invoice_id']];
+        }
+    }
+    return $refs;
+}
+
+/* A receipt changed what was received on these invoices: their credit notes are settled again (cn_resettle()). */
+function voucher_resettle_credit_notes(array $refs): void
+{
+    if (!$refs) {
+        return;
+    }
+    require_once __DIR__ . '/credit_note.php';
+    foreach ($refs as [$kind, $docId]) {
+        cn_resettle($kind === 'se' ? $docId : null, $kind === 'ti' ? $docId : null);
+    }
 }
 
 function voucher_delete(string $kind, int $id): void
 {
     voucher_find($kind, $id);
     $paths = query('SELECT file_path FROM voucher_documents WHERE voucher_id = ?', [$id])->fetchAll(PDO::FETCH_COLUMN);
+    $invoices = voucher_invoice_refs($id);
     delete_row('vouchers', $id, VOUCHER_NOUN[$kind] . ' not found.');
+    voucher_resettle_credit_notes($invoices);
     foreach ($paths as $path) {
         delete_stored((string) $path);
     }

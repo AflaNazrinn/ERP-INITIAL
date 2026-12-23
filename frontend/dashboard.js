@@ -2065,7 +2065,7 @@ function plainLookupCard(config, row) {
 /* The item popups list each item as a card: the code, the name, the category; on the right the
    price and "Available Stock: 12 PIECES" (amber at none, green with stock). */
 // A line of a document to a customer (Quotation, Sales Order, Delivery Note): its prices are selling prices.
-const SALES_ROW_KINDS = ['qt', 'so', 'dn', 'ti', 'se', 'sr', 'rp', 'sales'];
+const SALES_ROW_KINDS = ['qt', 'so', 'dn', 'ti', 'se', 'sr', 'rp', 'cn', 'sales'];
 const isSalesLine = node => SALES_ROW_KINDS.includes(node?.closest?.('[data-pb-row]')?.dataset.pbRow);
 // The price an item is offered at on this line: the selling price to a customer, else the buying rate.
 const itemLinePrice = (item, node) => (isSalesLine(node) ? item.sellingPrice : item.buyingRate);
@@ -2244,6 +2244,21 @@ const LOOKUPS = {
     rows: async () => (await apiRequest('api/sales-returns.php')).map(row => ({ ...row, date: pbDate(row.returnDate),
       items: String(row.itemCount ?? 0) })),
     columns: [['code', 'SR ID'], ['date', 'Date'], ['name', 'Customer'], ['items', 'Items']], display: row => row.code, meta: row => row.name },
+  // The Credit Note's Invoice Number: the selected customer's tax invoices only (id "ti:3"), each with what is left to pay
+  // (api/credit-notes.php?invoices); read afresh each time the popup opens.
+  cninvoice: { title: 'Select Invoice', letter: 'I', list: 'Tax Invoices', plural: 'tax invoices',
+    subtitle: 'The customer\'s tax invoices with what is left to pay. An unpaid invoice is adjusted by the credit note; a paid one leaves the credit with the customer.',
+    search: 'Search invoice number...',
+    rows: () => cnLoadInvoices(),
+    columns: [['code', 'Invoice No'], ['dateText', 'Date'], ['amountText', 'Amount'], ['balanceText', 'Balance'], ['status', 'Status']],
+    display: row => row.code, meta: row => `${row.status} · ${row.balanceText}` },
+  // The Credit Note's Return ID (type Sales Return): the selected customer's sales returns without a credit note yet.
+  cnreturn: { title: 'Select Sales Return', letter: 'R', list: 'Sales Returns', plural: 'sales returns',
+    subtitle: 'The customer\'s sales returns without a credit note. Its items are copied into the credit note.',
+    search: 'Search sales returns by number...',
+    rows: () => cnLoadReturns(),
+    columns: [['code', 'Return ID'], ['dateText', 'Date'], ['salesEntryCode', 'Sales Entry'], ['reason', 'Reason'], ['totalText', 'Total']],
+    display: row => row.code, meta: row => [row.salesEntryCode, row.totalText].filter(Boolean).join(' · ') },
   salesorder: { title: 'Select Sales Order', letter: 'S', list: 'Sales Orders', plural: 'sales orders', api: 'api/sales-orders.php',
     columns: [['code', 'SO ID'], ['name', 'Customer'], ['date', 'Date']], display: row => row.code },
   // On a Purchase Entry (data-lookup-party): the selected supplier's purchase orders, all of them when it has none.
@@ -17778,7 +17793,7 @@ const pbCell = (row, field) => row.querySelector(`[data-field="${field}"]`);
 function composePurchaseTemplates() {
   const cells = id => [...byId(id).content.cloneNode(true).children];
   for (const id of ['pb-line-simple', 'pb-line-po', 'pb-line-grn', 'pb-line-sales', 'pb-line-so', 'pb-line-qt', 'pb-line-dn', 'pb-line-ti', 'pb-line-pe', 'pb-line-se', 'pb-line-sr', 'pb-line-rp', 'pb-line-prt', 'pb-line-prp',
-    'pb-line-sa', 'pb-line-st', 'pb-line-rsv']) {
+    'pb-line-sa', 'pb-line-st', 'pb-line-rsv', 'pb-line-cn']) {
     const row = byId(id).content.firstElementChild;
     row.prepend(...cells('pb-cell-item'));
     const hidden = () => Object.assign(document.createElement('input'), { type: 'hidden' });
@@ -17794,7 +17809,7 @@ function composePurchaseTemplates() {
       reason.setAttribute('aria-label', 'Rejection reason');
       nameCell.append(reason);
     }
-    if (['pb-line-po', 'pb-line-sales', 'pb-line-dn', 'pb-line-ti', 'pb-line-pe', 'pb-line-se', 'pb-line-sr', 'pb-line-rp', 'pb-line-prt', 'pb-line-prp', 'pb-line-st'].includes(id)) {          // priced lines keep the brand in the item name cell
+    if (['pb-line-po', 'pb-line-sales', 'pb-line-dn', 'pb-line-ti', 'pb-line-pe', 'pb-line-se', 'pb-line-sr', 'pb-line-rp', 'pb-line-prt', 'pb-line-prp', 'pb-line-st', 'pb-line-cn'].includes(id)) {          // priced lines keep the brand in the item name cell
       const brandCell = row.querySelector('[data-brand-cell]');
       const brandId = hidden(); brandId.dataset.field = 'brandId';
       const brandName = hidden(); brandName.dataset.field = 'brandName';
@@ -18495,7 +18510,7 @@ async function loadPurchaseLines(form, lines, toRow) {
 let PB_VAT_RATE = 5;                                // the VAT % a line gets when VAT is enabled: the company's (Create a Company)
 // The documents whose line prices and totals are always in OMR; the Currency field is the party's (supplier's or
 // customer's) currency, and the summary (and the PDF) also gives the Grand Total in it at the fixed SO_RATES_TO_OMR.
-const PRICES_IN_OMR = ['po', 'pe', 'se', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'sr', 'prt', 'rp', 'prp'];
+const PRICES_IN_OMR = ['po', 'pe', 'se', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'sr', 'prt', 'rp', 'prp', 'cn'];
 
 /* Line maths, the same as pb_totals() on the server. */
 function purchaseTotals(rows, kind, vatMode, discount, shipping) {
@@ -22511,6 +22526,1247 @@ function mrgInit() {
   for (const id of ['channel', 'result', 'from', 'to']) mrgEl(id).addEventListener('change', again);
 }
 
+/* ---------- Customer Outstanding (Trade Management › Receivable, #/trade/customer-outstanding) ----------
+   Every invoice a customer has not paid in full, as the Receipt Voucher sees it: sales entries, tax invoices no sales
+   entry records yet and opening balances (OB-CUS-…), less what receipt vouchers set against them (bounced, cancelled
+   or failed receipts count for nothing). api/customer-outstanding.php, src/customer_outstanding.php.
+   Days Since Invoice: from the invoice date to today; with the customer's credit days, how many are left or how many
+   it is over ("85 days, 25 over"). The cards and the total at the foot add up the invoices listed (search and Filter).
+   Filter (F): the Filter popup (#pb-filter): All (tick invoices), Date, Customer, Value (the balance).
+   View (Enter): the invoice, its receipts and the customer's other pending invoices; Customer Statement PDF.
+   Import (I): the Customer import (customers with their opening balances). Export (E): an Excel sheet or a PDF (the
+   project's document design, on the company letterhead) of the invoices listed. */
+const COUT_PER_PAGE = 15;
+const cout = { data: null, rows: [], page: 1, loading: null, key: null };
+const coutEl = suffix => byId(`cout-${suffix}`);
+const coutMoney = value => pbShow(pbNum(value));
+// 28 Sep 2026 (PBF_MONTHS: Sep, not the browser's "Sept").
+const coutLongDate = iso => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? `${iso.slice(8, 10)} ${PBF_MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : '—');
+const coutDaysBetween = (from, to) => (/^\d{4}-\d{2}-\d{2}$/.test(from || '') ? Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 86400000)) : 0);
+const coutTerms = customer => (customer.creditDays ? `${customer.creditDays} days credit` : customer.paymentTerms || 'No terms');
+const coutDayWord = n => `${n} day${n === 1 ? '' : 's'}`;
+// "85 days, 25 over" (red), "47 days, 13 left" (green), or "12 days" when the customer has no credit days.
+function coutDaysText(row) {
+  const credit = row.customer.creditDays;
+  if (!credit) return { text: coutDayWord(row.days), tone: 'is-plain' };
+  return row.over > 0 ? { text: `${coutDayWord(row.days)}, ${row.over} over`, tone: 'is-over' }
+    : { text: `${coutDayWord(row.days)}, ${credit - row.days} left`, tone: 'is-left' };
+}
+const coutAmountNode = (value, currency = cout.data?.currency || BASE_CURRENCY) => {
+  const frag = document.createDocumentFragment();
+  frag.append(coutMoney(value), el('small', '', ` ${currency}`));
+  return frag;
+};
+
+// The Filter popup (#pb-filter) over the invoices: each row's code is its invoice number.
+const COUT_DOC_FILTER = {
+  tabs: ['all', 'date', 'party', 'value'], short: 'Invoice', partyNoun: 'Customer', partyTab: 'Customer',
+  searchHint: 'customer, type or reference',
+  parties: row => [{ key: `cus:${row.customerId}`, code: row.customer.code, name: row.customer.name }],
+  details: row => [row.customer.name, `${row.type} · ${coutTerms(row.customer)} · Balance ${coutMoney(row.balance)}`],
+  searchText: row => [row.customer.name, row.customer.code, row.type, row.partyRef, coutTerms(row.customer)].join(' '),
+  dateMatch: (row, { from, to }) => (!from || row.date >= from) && (!to || row.date <= to),
+};
+const coutFilterList = {
+  config: { nouns: 'Outstanding Invoices', docFilter: COUT_DOC_FILTER },
+  many: 'outstanding invoices',
+  rows: [], shown: [], applied: new Set(), facets: null, range: { from: '', to: '' },
+  count: n => `${n} invoice${n === 1 ? '' : 's'}`,
+  $: name => coutEl(name),
+  render: () => { cout.page = 1; coutRender(); },
+};
+function coutFilterReset() {
+  Object.assign(coutFilterList, { applied: new Set(), facets: pbfEmpty(), range: { from: '', to: '' } });
+}
+function coutOpenFilter() {
+  if (!cout.data) return;
+  coutFilterList.rows = cout.rows;
+  openPbFilter(coutFilterList);
+}
+
+function coutFiltered() {
+  if (!coutFilterList.facets) coutFilterReset();
+  const words = coutEl('search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const { applied, range } = coutFilterList;
+  const facets = { ...coutFilterList.facets, ...range };
+  return cout.rows.filter(row => (!applied.size || applied.has(row.code)) && pbfPass(COUT_DOC_FILTER, facets, row)
+    && (!words.length || words.every(word => row.search.includes(word))));
+}
+
+async function coutLoad({ quiet = true } = {}) {
+  if (cout.loading) return cout.loading;
+  if (!cout.data) { coutEl('empty').hidden = false; coutEl('empty').textContent = 'Loading…'; }
+  cout.loading = (async () => {
+    try {
+      const data = await apiRequest('api/customer-outstanding.php');
+      const customers = new Map(data.customers.map(c => [c.id, c]));
+      cout.data = { ...data, customers };
+      cout.rows = data.invoices.filter(inv => customers.has(inv.customerId)).map(inv => {
+        const customer = customers.get(inv.customerId);
+        const days = coutDaysBetween(inv.date, data.asOf);
+        const row = { ...inv, customer, code: inv.number, days, over: customer.creditDays ? days - customer.creditDays : 0,
+          grandTotal: inv.balance, createdOn: inv.date };
+        row.search = stkText(customer.name, customer.code, inv.number, inv.type, inv.partyRef, coutTerms(customer), coutLongDate(inv.date), vchDate(inv.date));
+        return row;
+      });
+      coutRender();
+      if (!quiet) showToast('Refreshed', `${cout.rows.length} outstanding invoice${cout.rows.length === 1 ? '' : 's'}.`);
+      return true;
+    } catch (error) {
+      coutEl('empty').hidden = false;
+      coutEl('empty').textContent = 'The outstanding invoices could not be loaded.';
+      showToast('Customer Outstanding could not be loaded', error.message, true);
+      return false;
+    } finally {
+      cout.loading = null;
+    }
+  })();
+  return cout.loading;
+}
+
+// The cards and the foot's total: the invoices listed.
+function coutTotals(rows) {
+  const asOf = cout.data?.asOf || todayInputValue();
+  const sum = list => list.reduce((total, row) => total + pbNum(row.balance), 0);
+  const ids = new Set(rows.map(row => row.customerId));
+  const late = new Set(rows.filter(row => row.over > 0).map(row => row.customerId));
+  return { customers: ids.size, late: late.size, total: sum(rows), count: rows.length,
+    year: sum(rows.filter(row => String(row.date).startsWith(asOf.slice(0, 4)))),
+    month: sum(rows.filter(row => String(row.date).startsWith(asOf.slice(0, 7)))),
+    bill: rows.reduce((total, row) => total + pbNum(row.amount), 0), received: rows.reduce((total, row) => total + pbNum(row.received), 0) };
+}
+
+function coutRender() {
+  if (!cout.data) return;
+  const rows = coutFiltered();
+  coutFilterList.shown = rows;
+  const { asOf, currency } = cout.data;
+  const at = new Date(`${asOf}T00:00:00`);
+  const t = coutTotals(rows);
+  coutEl('asof').textContent = `as of ${coutLongDate(asOf)}`;
+  coutEl('kpi-customers').textContent = String(t.customers);
+  coutEl('kpi-customers-note').textContent = `${t.late} with payments past terms`;
+  coutEl('kpi-total').replaceChildren(coutAmountNode(t.total, currency));
+  coutEl('kpi-total-note').textContent = `${t.count} pending invoice${t.count === 1 ? '' : 's'} to be received`;
+  coutEl('kpi-year').replaceChildren(coutAmountNode(t.year, currency));
+  coutEl('kpi-year-note').textContent = `Invoices dated in ${asOf.slice(0, 4)}`;
+  coutEl('kpi-month').replaceChildren(coutAmountNode(t.month, currency));
+  coutEl('kpi-month-note').textContent = `Invoices dated in ${at.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`;
+  coutEl('bottom-total').replaceChildren(coutAmountNode(t.total, currency));
+  // Filter (n): ticked invoices, a date range, Customer / Value.
+  const { applied, range, facets } = coutFilterList;
+  const active = (applied.size ? 1 : 0) + (range.from || range.to ? 1 : 0) + pbfActive(facets);
+  coutEl('filter-label').textContent = active ? `Filter (${active})` : 'Filter';
+  coutEl('filter').classList.toggle('is-on', active > 0);
+
+  const pages = Math.max(1, Math.ceil(rows.length / COUT_PER_PAGE));
+  cout.page = Math.min(Math.max(1, cout.page), pages);
+  const start = (cout.page - 1) * COUT_PER_PAGE;
+  const shown = rows.slice(start, start + COUT_PER_PAGE);
+  coutEl('body').replaceChildren(...shown.map(row => {
+    const tr = el('tr');
+    tr.tabIndex = -1;
+    tr.dataset.key = row.key;
+    const name = el('td', 'cout-name', row.customer.name);
+    name.title = row.customer.code;
+    const inv = el('td', 'cout-inv', row.number);
+    inv.title = row.partyRef && row.partyRef !== row.type ? `${row.type} · Ref ${row.partyRef}` : row.type;
+    const daysTd = el('td');
+    const { text, tone } = coutDaysText(row);
+    daysTd.append(el('span', `cout-days ${tone}`, text));
+    const view = el('button', 'cout-view-btn');
+    view.type = 'button';
+    view.dataset.coutView = row.key;
+    view.setAttribute('aria-label', `View ${row.number}`);
+    view.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+    view.append('View');
+    const act = el('td', 'center');
+    act.append(view);
+    tr.append(name, el('td', '', coutTerms(row.customer)), inv, el('td', '', coutLongDate(row.date)), daysTd,
+      el('td', 'num', coutMoney(row.amount)), el('td', `num cout-received${pbNum(row.received) > 0.0005 ? '' : ' is-zero'}`, coutMoney(row.received)),
+      el('td', 'num cout-balance', coutMoney(row.balance)), act);
+    return tr;
+  }));
+  const empty = coutEl('empty');
+  empty.hidden = rows.length > 0;
+  empty.textContent = cout.rows.length ? 'No invoices match the search or filters.' : 'No customer owes anything: every invoice is paid in full.';
+  coutEl('count').textContent = rows.length
+    ? `Showing ${start + 1}–${start + shown.length} of ${rows.length} invoice${rows.length === 1 ? '' : 's'}. All amounts in ${currency}.`
+    : `Showing 0 of 0 invoices. All amounts in ${currency}.`;
+  const button = (label, target, disabled) => {
+    const current = label === String(cout.page);
+    const b = el('button', `ml-page${current ? ' ml-page-current' : ''}`, label);
+    b.type = 'button';
+    b.disabled = disabled;
+    if (current) b.setAttribute('aria-current', 'page');
+    b.addEventListener('click', () => { cout.page = target; coutRender(); coutEl('pager').querySelector('[aria-current]')?.focus(); });
+    return b;
+  };
+  const numbers = auditPageNumbers(pages, cout.page);
+  coutEl('pager').replaceChildren(button('Previous', cout.page - 1, cout.page <= 1),
+    ...numbers.flatMap((n, i) => [...(i && n - numbers[i - 1] > 1 ? [el('span', 'stk-gap', '…')] : []), button(String(n), n, false)]),
+    button('Next', cout.page + 1, cout.page >= pages));
+}
+
+// View: the invoice with its receipts, and every pending invoice of the customer.
+function coutOpenView(key) {
+  const row = cout.rows.find(r => r.key === key);
+  if (!row) return;
+  cout.key = key;
+  const c = row.customer;
+  const currency = cout.data.currency;
+  coutEl('view-title').textContent = row.number;
+  coutEl('view-meta').textContent = [c.name, c.code, row.type, coutLongDate(row.date), coutTerms(c), c.contact && `Contact: ${c.contact}`].filter(Boolean).join('  ·  ');
+  const card = (label, value, tone = '') => {
+    const box = el('div');
+    const strong = el('strong', tone);
+    if (typeof value === 'string') strong.textContent = value; else strong.append(value);
+    box.append(el('span', '', label), strong);
+    return box;
+  };
+  const days = coutDaysText(row);
+  const others = cout.rows.filter(r => r.customerId === row.customerId);
+  const owed = others.reduce((total, r) => total + pbNum(r.balance), 0);
+  coutEl('view-kpis').replaceChildren(card('Bill Amount', coutAmountNode(row.amount, currency)), card('Received', coutAmountNode(row.received, currency)),
+    card('Balance', coutAmountNode(row.balance, currency), 'is-out'), card('Days Since Invoice', days.text, days.tone === 'is-over' ? 'is-out' : days.tone === 'is-left' ? 'is-in' : ''));
+  coutEl('view-receipts').replaceChildren(...(row.receipts.length ? row.receipts.map(r => {
+    const tr = el('tr');
+    tr.append(el('td', 'stk-mono', r.code), el('td', '', coutLongDate(r.date)), el('td', '', r.mode), el('td', '', r.status), el('td', 'num', coutMoney(r.amount)));
+    return tr;
+  }) : [(() => { const tr = el('tr'); const td = el('td', 'stk-dash', 'Nothing received against this invoice yet.'); td.colSpan = 5; tr.append(td); return tr; })()]));
+  const advance = pbNum(c.advance);
+  coutEl('view-others-title').textContent = `All pending invoices of ${c.name} · ${coutMoney(owed)} ${currency}${advance > 0.0005 ? ` · Advance received ${coutMoney(advance)} ${currency}` : ''}`;
+  coutEl('view-others').replaceChildren(...others.map(r => {
+    const tr = el('tr', r.key === row.key ? 'is-current' : '');
+    const d = coutDaysText(r);
+    const daysTd = el('td');
+    daysTd.append(el('span', `cout-days ${d.tone}`, d.text));
+    tr.append(el('td', 'stk-mono', r.number), el('td', '', r.type), el('td', '', coutLongDate(r.date)), daysTd,
+      el('td', 'num', coutMoney(r.amount)), el('td', 'num', coutMoney(r.received)), el('td', 'num', coutMoney(r.balance)));
+    return tr;
+  }));
+  const dialog = coutEl('view');
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector('.stk-hist-body').scrollTop = 0;
+  dialog.querySelector('[data-cout="close"].stk-btn-plain').focus();
+}
+
+// Export › Excel: one row per invoice listed, with a total row.
+function coutExportXlsx() {
+  const rows = coutFiltered();
+  if (!rows.length) { showToast('Nothing to export', 'No outstanding invoices are listed.', true); return; }
+  const t = coutTotals(rows);
+  const head = ['Customer', 'Customer Code', 'Contact', 'Terms', 'Invoice Type', 'Pending Invoice No', 'Invoice Date', 'Days Since Invoice', 'Days Over Terms',
+    'Bill Amount', 'Received', 'Balance'];
+  const body = rows.map(row => [row.customer.name, row.customer.code, row.customer.contact, coutTerms(row.customer), row.type, row.number, row.date,
+    String(row.days), row.customer.creditDays ? String(Math.max(0, row.over)) : '', pbMoney(pbNum(row.amount)), pbMoney(pbNum(row.received)), pbMoney(pbNum(row.balance))]);
+  body.push(['Total', '', '', '', '', '', '', '', '', pbMoney(t.bill), pbMoney(t.received), pbMoney(t.total)]);
+  downloadXlsx(`Customer-Outstanding-${cout.data.asOf}.xlsx`, 'Customer Outstanding', head, body);
+  showToast('Export ready', `${rows.length} invoice${rows.length === 1 ? '' : 's'} saved as an Excel sheet.`);
+}
+
+// Export › PDF (and View › Customer Statement PDF): the project's document design (fillPurchaseSheet, spec co) on the
+// company letterhead, in the preview (#pb-preview) to print or save as PDF.
+function coutPdf(rows, customer = null) {
+  if (!rows.length) { showToast('Nothing to export', 'No outstanding invoices are listed.', true); return; }
+  const { asOf, currency } = cout.data;
+  const t = coutTotals(rows);
+  const { applied, range, facets } = coutFilterList;
+  const q = coutEl('search').value.trim();
+  const filterText = customer ? '' : [q && `Search “${q}”`, (range.from || range.to) && `Dated ${[range.from && `from ${vchDate(range.from)}`, range.to && `to ${vchDate(range.to)}`].filter(Boolean).join(' ')}`,
+    applied.size && `${applied.size} invoice${applied.size === 1 ? '' : 's'} picked`, pbfActive(facets) && 'Customer / value filter'].filter(Boolean).join(' · ');
+  const doc = {
+    code: vchDate(asOf), asOf, currency, customerCount: t.customers, filterText,
+    scopeName: customer ? customer.name : 'All Customers',
+    scopeLines: customer ? [['Code', customer.code], customer.address, ['Contact Number', customer.contact], ['E-mail', customer.email], ['Terms', coutTerms(customer)]]
+      : [['Customers', String(t.customers)], ['Past Terms', `${t.late} customer${t.late === 1 ? '' : 's'}`]],
+    items: rows.map(row => ({ itemName: row.customer.name, terms: coutTerms(row.customer), number: row.number, dateText: vchDate(row.date),
+      daysText: coutDaysText(row).text, amount: row.amount, received: row.received, balance: row.balance })),
+    coBill: t.bill, coReceived: t.received, coTotal: t.total, coWords: vchWords(t.total, currency),
+    remarks: '', includeSignatory: false, signatories: [], attachSeal: false,
+  };
+  printPurchaseDocument({ key: 'co', kind: 'co', api: '', doc }, 0);
+}
+
+function coutExportOpen() {
+  if (!cout.data) return;
+  const rows = coutFiltered();
+  if (!rows.length) { showToast('Nothing to export', 'No outstanding invoices are listed.', true); return; }
+  coutEl('export-sub').textContent = `${rows.length} invoice${rows.length === 1 ? '' : 's'} listed · ${coutMoney(coutTotals(rows).total)} ${cout.data.currency} to be received`;
+  coutEl('export').showModal();
+  coutEl('export').querySelector('[data-cout="export-xlsx"]').focus();
+}
+
+// Import: the Customer master's import (customers with their opening balances); the list reloads after it.
+function coutImport() {
+  openMasterImport(customerList);
+  const dialog = byId('master-import');
+  if (dialog.open) dialog.addEventListener('close', () => { if (currentPage === 'cout') coutLoad(); }, { once: true });
+}
+
+function coutKeys(event) {
+  if (byId('pb-filter').open) return handlePbFilterKeys(event);
+  if (byId('master-import').open) return handleMasterImportKeys(event);
+  if (byId('master-confirm').open) return handleMasterConfirmKeys(event);
+  const view = coutEl('view');
+  const exp = coutEl('export');
+  if (exp.open) {
+    const key = event.key.toLowerCase();
+    if (event.key === 'Escape') { event.preventDefault(); exp.close(); return true; }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && (key === 'x' || key === 'p')) {
+      event.preventDefault();
+      exp.close();
+      if (!event.repeat) { if (key === 'x') coutExportXlsx(); else coutPdf(coutFiltered()); }
+      return true;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const choices = [...exp.querySelectorAll('.cout-export-choice')];
+      choices[(choices.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length].focus();
+      return true;
+    }
+    return false;
+  }
+  if (view.open) {
+    if (event.key === 'Escape') { event.preventDefault(); view.close(); return true; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      view.querySelector('.stk-hist-body').scrollBy(0, event.key === 'ArrowDown' ? 60 : -60);
+      return true;
+    }
+    return false;
+  }
+  const target = event.target;
+  const search = coutEl('search');
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (target === search && search.value) { search.value = ''; cout.page = 1; coutRender(); return true; }
+    leavePageToMenu();
+    return true;
+  }
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  const typing = isTextEntry(target) || target.tagName === 'SELECT';
+  const key = event.key.toLowerCase();
+  if (!typing && event.key === '/') { event.preventDefault(); search.focus(); search.select(); return true; }
+  if (!typing && !event.shiftKey && key === 'f') { event.preventDefault(); if (!event.repeat) coutOpenFilter(); return true; }
+  if (!typing && !event.shiftKey && key === 'i') { event.preventDefault(); if (!event.repeat) coutImport(); return true; }
+  if (!typing && !event.shiftKey && key === 'e') { event.preventDefault(); if (!event.repeat) coutExportOpen(); return true; }
+  const rows = [...coutEl('body').rows];
+  const tr = target.closest?.('#cout-body tr');
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (tr || target === search)) {
+    event.preventDefault();
+    const index = tr ? rows.indexOf(tr) + (event.key === 'ArrowDown' ? 1 : -1) : event.key === 'ArrowDown' ? 0 : -1;
+    if (index < 0 && tr) search.focus();
+    else rows[index]?.focus();
+    return true;
+  }
+  if (event.key === 'Enter' && tr && target === tr) {
+    event.preventDefault();
+    if (!event.repeat) coutOpenView(tr.dataset.key);
+    return true;
+  }
+  return false;
+}
+
+function coutInit() {
+  const page = byId('cout-page');
+  const view = coutEl('view');
+  const exp = coutEl('export');
+  FORM_PAGES['trade/customer-outstanding'] = { page: 'cout', alwaysReset: true, isEditing: () => false,
+    reset: () => { cout.page = 1; coutLoad(); }, firstField: () => coutEl('search') };
+  FORM_KEY_HANDLERS.cout = coutKeys;
+  page.addEventListener('click', event => {
+    const viewButton = event.target.closest('[data-cout-view]');
+    if (viewButton) { coutOpenView(viewButton.dataset.coutView); return; }
+    const action = event.target.closest('[data-cout]')?.dataset.cout;
+    if (action === 'back') leavePageToMenu();
+    else if (action === 'filter') coutOpenFilter();
+    else if (action === 'import') coutImport();
+    else if (action === 'export') coutExportOpen();
+    else if (action === 'export-close' || event.target === exp) exp.close();
+    else if (action === 'export-xlsx') { exp.close(); coutExportXlsx(); }
+    else if (action === 'export-pdf') { exp.close(); coutPdf(coutFiltered()); }
+    else if (action === 'view-pdf') {
+      const row = cout.rows.find(r => r.key === cout.key);
+      if (row) { view.close(); coutPdf(cout.rows.filter(r => r.customerId === row.customerId), row.customer); }
+    } else if (action === 'close' || event.target === view) view.close();
+  });
+  coutEl('body').addEventListener('dblclick', event => {
+    const tr = event.target.closest('tr');
+    if (tr && !event.target.closest('button')) coutOpenView(tr.dataset.key);
+  });
+  // Closed: back on the invoice's View button.
+  view.addEventListener('close', () => coutEl('body').querySelector(`[data-cout-view="${cout.key}"]`)?.focus());
+  exp.addEventListener('close', () => { if (currentPage === 'cout' && !byId('pb-preview').open) page.querySelector('[data-cout="export"]').focus(); });
+  coutEl('search').addEventListener('input', () => { cout.page = 1; coutRender(); });
+}
+
+/* ---------- Customer Ledger (Trade Management › Receivable, #/trade/customer-ledger) ----------
+   One customer's account between two dates (api/customer-ledger.php, src/customer_ledger.php):
+     Debit:  sales entries, and tax invoices no sales entry records yet.
+     Credit: receipt vouchers from the customer (bounced, cancelled or failed ones count for nothing), and sales
+             returns settled by Credit Note.
+     Opening Balance (on the From date) = the customer's opening balance + debits before it − credits before it.
+     Closing Balance = Opening Balance + Total Debit − Total Credit; above 0 Dr (the customer owes), below 0 Cr.
+   The page opens on the Open Customer Ledger popup (customer, From / To date, transaction type); Next loads the account.
+   Filter (F) opens the popup again. The transaction type and the search narrow the rows listed (each keeps its running
+   balance); the summary is the whole account for the dates. View (Enter) opens the document's PDF. Export (E): an
+   Excel sheet (X) or a PDF statement (P) of the rows listed. */
+const CL_PER_PAGE = 10;
+const CL_TYPES = { invoice: 'Sales invoice', receipt: 'Receipt', credit: 'Credit note' };
+const CL_TYPE_FILTER = { '': 'All transactions', invoice: 'Sales invoices', receipt: 'Receipts', credit: 'Credit notes' };
+// The document behind each row, for View (loaded from its own API).
+const CL_DOCS = {
+  se: { key: 'se', kind: 'po', api: 'api/sales-entries.php' },
+  ti: { key: 'ti', kind: 'po', api: 'api/tax-invoices.php' },
+  sr: { key: 'sr', kind: 'po', api: 'api/sales-returns.php' },
+  cn: { key: 'cn', kind: 'po', api: 'api/credit-notes.php' },
+  rv: { key: 'rv', kind: 'pv', api: 'api/receipt-vouchers.php' },
+};
+const cl = { data: null, query: null, rows: [], page: 1, pick: null, choosing: false, loading: false };
+const clEl = suffix => byId(`cl-${suffix}`);
+// 4,995.500 Dr / 120.000 Cr / 0.000
+const clBalance = value => {
+  const n = Math.round(pbNum(value) * 1000) / 1000;
+  return n > 0 ? `${pbShow(n)} Dr` : n < 0 ? `${pbShow(-n)} Cr` : pbShow(0);
+};
+const clTerms = customer => (customer.creditDays ? `${customer.creditDays} days` : customer.paymentTerms || '—');
+const clPeriodText = (from, to) => (from && to ? `${coutLongDate(from)} to ${coutLongDate(to)}` : from ? `From ${coutLongDate(from)}` : to ? `Up to ${coutLongDate(to)}` : 'All dates');
+// The popup's default dates: the first day of the month two months back, to today (01 Oct – 23 Dec).
+function clDefaultDates() {
+  const today = todayInputValue();
+  const d = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 3, 1);
+  return { from: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`, to: today };
+}
+
+// The rows listed: the opening balance first, then the entries of the transaction type that match the search.
+function clFiltered() {
+  if (!cl.data) return [];
+  const words = clEl('search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const type = cl.query?.type || '';
+  return cl.rows.filter(row => (!type || row.type === type) && (!words.length || words.every(word => row.search.includes(word))));
+}
+
+function clClear() {
+  cl.data = null;
+  cl.rows = [];
+  for (const id of ['code', 'name', 'currency', 'terms', 'opening', 'debit', 'credit', 'closing']) clEl(id).textContent = '—';
+  clEl('period').textContent = '';
+  clEl('body').replaceChildren();
+  clEl('empty').hidden = false;
+  clEl('empty').textContent = 'Choose a customer to see the ledger (F).';
+  clEl('count').textContent = '';
+  clEl('pager').replaceChildren();
+}
+
+async function clLoad() {
+  const { customerId, from, to } = cl.query;
+  cl.loading = true;
+  clEl('empty').hidden = false;
+  clEl('empty').textContent = 'Loading…';
+  clEl('body').replaceChildren();
+  try {
+    const params = new URLSearchParams({ customerId: String(customerId) });
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    const data = await apiRequest(`api/customer-ledger.php?${params}`);
+    cl.data = data;
+    cl.rows = data.rows.map((row, i) => ({ ...row, key: `${row.doc}:${row.id}:${i}`,
+      search: stkText(row.number, CL_TYPES[row.type], row.reference, row.date, coutLongDate(row.date), vchDate(row.date), row.debit, row.credit) }));
+    cl.page = 1;
+    clRender();
+    return true;
+  } catch (error) {
+    clClear();
+    clEl('empty').textContent = 'The ledger could not be loaded.';
+    showToast('Customer Ledger could not be loaded', error.message, true);
+    return false;
+  } finally {
+    cl.loading = false;
+  }
+}
+
+function clRender() {
+  const data = cl.data;
+  if (!data) return;
+  const c = data.customer;
+  clEl('code').textContent = c.code || '—';
+  clEl('name').textContent = c.name;
+  clEl('name').title = [c.organization, c.contact, c.address].filter(Boolean).join(' · ');
+  clEl('currency').textContent = c.currency;
+  clEl('terms').textContent = clTerms(c);
+  clEl('opening').textContent = clBalance(data.openingBalance);
+  clEl('debit').textContent = pbShow(pbNum(data.totalDebit));
+  clEl('credit').textContent = pbShow(pbNum(data.totalCredit));
+  clEl('closing').textContent = clBalance(data.closingBalance);
+  const type = cl.query?.type || '';
+  clEl('period').textContent = `${clPeriodText(data.from, data.to)}${type ? ` · ${CL_TYPE_FILTER[type]}` : ''}`;
+
+  const rows = clFiltered();
+  const pages = Math.max(1, Math.ceil(rows.length / CL_PER_PAGE));
+  cl.page = Math.min(Math.max(1, cl.page), pages);
+  const start = (cl.page - 1) * CL_PER_PAGE;
+  const shown = rows.slice(start, start + CL_PER_PAGE);
+  const opening = el('tr', 'is-opening');
+  opening.append(el('td', '', coutLongDate(data.from || c.openedOn)), el('td', ''), (() => { const td = el('td'); td.append(el('span', 'cl-type is-plain', 'Opening balance')); return td; })(),
+    el('td', ''), el('td', 'num', ''), el('td', 'num', ''), el('td', 'num cl-bal', clBalance(data.openingBalance)), el('td', ''));
+  // On the last page: the totals of the dates and the closing balance (the whole account, as the cards).
+  const total = el('tr', 'is-total');
+  total.append(el('td', '', coutLongDate(data.to || data.asOf)), el('td', ''), (() => { const td = el('td'); td.append(el('span', 'cl-type is-plain', 'Total / Closing balance')); return td; })(),
+    el('td', ''), el('td', 'num', pbShow(pbNum(data.totalDebit))), el('td', 'num', pbShow(pbNum(data.totalCredit))), el('td', 'num cl-bal', clBalance(data.closingBalance)), el('td', ''));
+  clEl('body').replaceChildren(...(cl.page === 1 ? [opening] : []), ...shown.map(row => {
+    const tr = el('tr');
+    tr.tabIndex = -1;
+    tr.dataset.key = row.key;
+    const typeTd = el('td');
+    typeTd.append(el('span', `cl-type${row.type === 'receipt' ? ' is-receipt' : ''}`, CL_TYPES[row.type]));
+    const view = el('button', 'cout-view-btn');
+    view.type = 'button';
+    view.dataset.clView = row.key;
+    view.setAttribute('aria-label', `View ${row.number}`);
+    view.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+    view.append('View');
+    const act = el('td', 'center');
+    act.append(view);
+    const ref = el('td', '', row.reference || '—');
+    if (row.status) ref.title = `Status: ${row.status}`;
+    tr.append(el('td', '', coutLongDate(row.date)), el('td', 'cl-no', row.number), typeTd, ref,
+      el('td', 'num', pbNum(row.debit) > 0.0005 ? pbShow(pbNum(row.debit)) : ''),
+      el('td', 'num', pbNum(row.credit) > 0.0005 ? pbShow(pbNum(row.credit)) : ''),
+      el('td', 'num cl-bal', clBalance(row.balance)), act);
+    return tr;
+  }), ...(cl.page === pages ? [total] : []));
+  const empty = clEl('empty');
+  empty.hidden = rows.length > 0;
+  empty.textContent = cl.rows.length ? 'No transactions match the search or transaction type.' : 'No transactions in these dates.';
+  clEl('count').textContent = rows.length
+    ? `Showing ${start + 1}–${start + shown.length} of ${rows.length}. All amounts in ${c.currency}.`
+    : `Showing 0 of 0. All amounts in ${c.currency}.`;
+  const button = (label, target, disabled) => {
+    const current = label === String(cl.page);
+    const b = el('button', `ml-page${current ? ' ml-page-current' : ''}`, label);
+    b.type = 'button';
+    b.disabled = disabled;
+    if (current) b.setAttribute('aria-current', 'page');
+    b.addEventListener('click', () => { cl.page = target; clRender(); clEl('pager').querySelector('[aria-current]')?.focus(); });
+    return b;
+  };
+  const numbers = auditPageNumbers(pages, cl.page);
+  clEl('pager').replaceChildren(button('Previous', cl.page - 1, cl.page <= 1),
+    ...numbers.flatMap((n, i) => [...(i && n - numbers[i - 1] > 1 ? [el('span', 'stk-gap', '…')] : []), button(String(n), n, false)]),
+    button('Next', cl.page + 1, cl.page >= pages));
+}
+
+/* Step 1: Select Customer (the shared "Select …" popup, #lookup, every customer listed); picking one opens step 2:
+   Open Customer Ledger (the customer picked, the dates and the transaction type). */
+function clSelectCustomer() {
+  clExportMenu(false);
+  if (clEl('open').open) clEl('open').close();
+  cl.choosing = true;
+  openLookup(clEl('cust-field'), { byKeyboard: true });
+}
+
+// The customer picked in Select Customer (or a new one made there with Create Customer).
+function clCustomerPicked() {
+  const id = Number(clEl('cust-id').value);
+  if (!id) return;
+  const row = (lookupCache.customer || []).find(c => Number(c.id) === id);
+  cl.pick = { id, code: row?.code || '', name: row?.name || clEl('cust-field').value };
+  cl.choosing = false;
+  clOpenPopup();
+}
+
+function clOpenPopup() {
+  clExportMenu(false);
+  if (!cl.pick) { clSelectCustomer(); return; }        // no customer yet: the customer list first
+  const dialog = clEl('open');
+  const q = cl.query || { ...clDefaultDates(), type: '' };
+  clEl('open-customer').value = cl.pick.code ? `${cl.pick.name} (${cl.pick.code})` : cl.pick.name;
+  clEl('open-from').value = q.from || '';
+  clEl('open-to').value = q.to || '';
+  clEl('open-type').value = q.type || '';
+  clEl('open-customer-error').hidden = true;
+  clEl('open-date-error').hidden = true;
+  if (!dialog.open) dialog.showModal();
+  clEl('open-from').focus();
+}
+
+async function clOpenSubmit() {
+  const from = clEl('open-from').value;
+  const to = clEl('open-to').value;
+  const dateError = clEl('open-date-error');
+  dateError.hidden = !(from && to && from > to);
+  dateError.textContent = 'From date is after To date.';
+  if (!cl.pick) { clSelectCustomer(); return; }
+  if (!dateError.hidden) { clEl('open-from').focus(); return; }
+  cl.query = { customerId: cl.pick.id, from, to, type: clEl('open-type').value };
+  clEl('open').close();
+  clEl('search').value = '';
+  if (await clLoad()) document.activeElement?.blur();      // on the page: / F E and ↓ work straight away
+}
+
+/* Export. */
+// The Export popup (as Customer Outstanding's): Excel Sheet (X) or PDF (P).
+function clExportMenu(show) {
+  const dlg = clEl('export-dlg');
+  if (!show) { if (dlg.open) dlg.close(); return; }
+  const rows = clFiltered();
+  clEl('export-sub').textContent = `${rows.length} transaction${rows.length === 1 ? '' : 's'} listed · Closing balance ${clBalance(cl.data.closingBalance)} ${cl.data.customer.currency}`;
+  if (!dlg.open) dlg.showModal();
+  dlg.querySelector('[data-cl="export-xlsx"]').focus();
+}
+function clExportToggle() {
+  if (!cl.data) { showToast('Nothing to export', 'Choose a customer first (F).', true); return; }
+  clExportMenu(true);
+}
+const clFileStem = () => `Customer-Ledger-${(cl.data.customer.code || cl.data.customer.name).replace(/[^\w-]+/g, '-')}-${cl.data.from || 'start'}-to-${cl.data.to || cl.data.asOf}`;
+
+// Excel: the customer and the summary on top, then the opening balance, the rows listed and the closing balance.
+function clExportXlsx() {
+  clExportMenu(false);
+  if (!cl.data) return;
+  const { customer: c, openingBalance, totalDebit, totalCredit, closingBalance, from, to } = cl.data;
+  const rows = clFiltered();
+  const head = ['Date', 'Voucher No', 'Transaction Type', 'Reference', 'Debit', 'Credit', 'Balance', 'Dr / Cr'];
+  const side = value => (pbNum(value) > 0.0005 ? 'Dr' : pbNum(value) < -0.0005 ? 'Cr' : '');
+  const abs = value => pbMoney(Math.abs(pbNum(value)));
+  const body = [
+    ['Customer', `${c.name} (${c.code})`, '', '', '', '', '', ''],
+    ['Period', clPeriodText(from, to), '', CL_TYPE_FILTER[cl.query?.type || ''], '', '', '', ''],
+    ['Currency', c.currency, 'Credit Days', clTerms(c), '', '', '', ''],
+    ['', '', '', '', '', '', '', ''],
+    [from || c.openedOn || '', '', 'Opening balance', '', '', '', abs(openingBalance), side(openingBalance)],
+    ...rows.map(row => [row.date, row.number, CL_TYPES[row.type], row.reference,
+      pbNum(row.debit) > 0.0005 ? pbMoney(pbNum(row.debit)) : '', pbNum(row.credit) > 0.0005 ? pbMoney(pbNum(row.credit)) : '', abs(row.balance), side(row.balance)]),
+    ['', '', 'Total', '', pbMoney(pbNum(totalDebit)), pbMoney(pbNum(totalCredit)), '', ''],
+    [to || cl.data.asOf, '', 'Closing balance', '', '', '', abs(closingBalance), side(closingBalance)],
+  ];
+  downloadXlsx(`${clFileStem()}.xlsx`, 'Customer Ledger', head, body);
+  showToast('Export ready', `${rows.length} transaction${rows.length === 1 ? '' : 's'} saved as an Excel sheet.`);
+}
+
+// PDF: the project's document design (fillPurchaseSheet, spec cl) on the company letterhead, in the preview.
+function clExportPdf() {
+  clExportMenu(false);
+  if (!cl.data) return;
+  const { customer: c, openingBalance, totalDebit, totalCredit, closingBalance, from, to, asOf } = cl.data;
+  const rows = clFiltered();
+  const q = clEl('search').value.trim();
+  const type = cl.query?.type || '';
+  const closing = pbNum(closingBalance);
+  const doc = {
+    code: c.code || c.name, asOf, currency: c.currency,
+    periodText: from && to ? `${vchDate(from)} to ${vchDate(to)}` : from ? `From ${vchDate(from)}` : to ? `Up to ${vchDate(to)}` : 'All dates',
+    typeText: CL_TYPE_FILTER[type], searchText: q ? `Search “${q}”` : '',
+    scopeName: c.name,
+    scopeLines: [['Code', c.code], c.address, ['Contact Number', c.contact], ['E-mail', c.email], ['Credit Days', clTerms(c)]],
+    items: [
+      { itemName: vchDate(from || c.openedOn), number: '', typeText: 'Opening balance', reference: '', debit: '', credit: '', balanceText: clBalance(openingBalance) },
+      ...rows.map(row => ({ itemName: vchDate(row.date), number: row.number, typeText: CL_TYPES[row.type], reference: row.reference,
+        debit: pbNum(row.debit) > 0.0005 ? pbAmount(row.debit) : '', credit: pbNum(row.credit) > 0.0005 ? pbAmount(row.credit) : '', balanceText: clBalance(row.balance) })),
+    ],
+    entryCount: rows.length,
+    clOpening: clBalance(openingBalance), clDebit: totalDebit, clCredit: totalCredit, clClosing: clBalance(closingBalance),
+    clWords: `${vchWords(Math.abs(closing), c.currency)}${closing > 0.0005 ? ' (Dr, to be received)' : closing < -0.0005 ? ' (Cr, owed to the customer)' : ''}`,
+    remarks: '', includeSignatory: false, signatories: [], attachSeal: false,
+  };
+  printPurchaseDocument({ key: 'cl', kind: 'cl', api: '', doc }, 0);
+}
+
+// View: the document behind a row in a popup (not its PDF): its details, items and totals, and for an invoice the
+// receipts and credit notes against it, for a receipt what it was set against. The document comes from its own API.
+const CL_KICKER = { se: 'Sales Entry', ti: 'Tax Invoice', sr: 'Credit Note · Sales Return', cn: 'Credit Note', rv: 'Receipt Voucher' };
+const clLongOr = iso => (iso ? coutLongDate(iso) : '—');
+function clViewSection(title) { return el('h3', 'cl-dv-title', title); }
+function clViewGrid(pairs) {
+  const grid = el('dl', 'cl-dv-grid');
+  for (const [label, value] of pairs) {
+    const box = el('div');
+    box.append(el('dt', '', label), el('dd', '', String(value ?? '').trim() || '—'));
+    grid.append(box);
+  }
+  return grid;
+}
+// A table: head [label, class], rows of cells (text, or [text, class]), an optional foot row.
+function clViewTable(head, rows, foot = null, empty = 'Nothing yet.') {
+  const wrap = el('div', 'ml-table-wrap cl-dv-table');
+  const table = el('table', 'ml-table');
+  const thead = el('thead');
+  const tr = el('tr');
+  tr.append(...head.map(([label, cls]) => el('th', cls || '', label)));
+  thead.append(tr);
+  const tbody = el('tbody');
+  if (!rows.length) {
+    const r = el('tr');
+    const td = el('td', 'cl-dv-empty', empty);
+    td.colSpan = head.length;
+    r.append(td);
+    tbody.append(r);
+  }
+  for (const cells of rows) {
+    const r = el('tr');
+    r.append(...cells.map((cell, i) => {
+      if (cell instanceof Node) { const td = el('td', head[i][1] || ''); td.append(cell); return td; }
+      return Array.isArray(cell) ? el('td', cell[1], cell[0]) : el('td', head[i][1] || '', String(cell ?? ''));
+    }));
+    tbody.append(r);
+  }
+  table.append(thead, tbody);
+  if (foot) {
+    const tfoot = el('tfoot');
+    const r = el('tr');
+    const label = el('td', '', foot[0]);
+    label.colSpan = head.length - 1;
+    r.append(label, el('td', 'num', foot[1]));
+    tfoot.append(r);
+    table.append(tfoot);
+  }
+  wrap.append(table);
+  return wrap;
+}
+// The totals on the right: [label, value, kind] (kind: 'grand' green-blue bold, 'line' a rule above).
+function clViewTotals(rows) {
+  const dl = el('dl', 'cl-dv-totals');
+  for (const [label, value, kind] of rows) {
+    const box = el('div', kind ? `is-${kind}` : '');
+    box.append(el('dt', '', label), el('dd', '', value));
+    dl.append(box);
+  }
+  return dl;
+}
+function clItemCell(line) {
+  const frag = document.createDocumentFragment();
+  frag.append(el('strong', '', line.itemName || '—'));
+  if (line.itemCode) frag.append(el('small', '', `SKU: ${line.itemCode}`));
+  return frag;
+}
+const clQty = (line) => `${pbQty(pbNum(line.quantity))} ${line.unit || ''}`.trim();
+const clMoney = value => pbShow(pbNum(value));
+
+async function clView(key) {
+  const row = cl.rows.find(r => r.key === key);
+  const spec = row && CL_DOCS[row.doc];
+  if (!spec) return;
+  cl.viewKey = key;
+  let doc;
+  try { doc = await apiRequest(`${spec.api}?id=${row.id}`); } catch (error) { showToast('The document could not be opened', error.message, true); return; }
+  const c = cl.data.customer;
+  const body = clEl('view-body');
+  const parts = [];
+  clEl('view-kicker').textContent = CL_KICKER[row.doc];
+  clEl('view-title').textContent = doc.code;
+  clEl('view-meta').textContent = `${c.name} · ${clLongOr(doc.date || row.date)}`;
+  const vatText = doc.vatMode === 'exclude' ? 'Rates exclude VAT' : 'Rates include VAT';
+  if (row.doc === 'se' || row.doc === 'ti') {
+    parts.push(clViewGrid(row.doc === 'se'
+      ? [['Sales Entry No', doc.code], ['Sales Date', clLongOr(doc.salesDate)], ['Customer PO / Ref No', doc.customerRefNo],
+        ['Tax Invoice Ref', doc.taxInvoiceCode], ['Delivery Note Ref', doc.deliveryNoteCode], ['Currency', doc.currency], ['VAT', vatText],
+        ['Credit Days', clTerms(c)], ['Created By', doc.createdBy]]
+      : [['Invoice No', doc.code], ['Invoice Date', clLongOr(doc.invoiceDate)], ['Customer PO No', doc.customerPo],
+        ['Reference No', doc.referenceNo], ['Sales Order Ref', doc.salesOrderCode], ['Delivery Note Ref', doc.deliveryNoteCode],
+        ['Currency', doc.currency], ['VAT', vatText], ['Payment Mode', doc.paymentMode]]));
+  } else if (row.doc === 'sr') {
+    parts.push(clViewGrid([['Return No', doc.code], ['Return Date', clLongOr(doc.returnDate)], ['Sales Entry Ref', doc.salesEntryCode],
+      ['Delivery Note Ref', doc.deliveryNoteCode], ['Customer PO No', doc.customerPo], ['Return Reason', doc.returnReason],
+      ['Refund Mode', doc.refundMode], ['Return To', doc.warehouseName], ['Currency', doc.currency]]));
+  } else if (row.doc === 'cn') {
+    parts.push(clViewGrid([['Credit Note No', doc.code], ['Credit Note Date', clLongOr(doc.creditNoteDate)], ['Invoice Ref', doc.invoiceCode],
+      ['Invoice Date', clLongOr(doc.invoiceDate)], ['Credit Note Type', doc.creditNoteType], ['Return Ref', doc.salesReturnCode],
+      ['Customer PO No', doc.customerPo], ['Stock Point', doc.warehouseName], ['Settlement', doc.settlement]]));
+  } else {
+    parts.push(clViewGrid([['Voucher No', doc.code], ['Voucher Date', clLongOr(doc.voucherDate)], ['Transaction Date', clLongOr(doc.date)],
+      ['Receipt Type', doc.type], ['Mode', doc.mode], ['Status', doc.status],
+      ['Received In', doc.sourceName], [doc.mode === 'Cheque' ? 'Cheque No' : 'Reference No', doc.instrumentNo], ['Currency', doc.currency]]));
+  }
+
+  if (row.doc !== 'rv') {
+    const items = doc.items || [];
+    const returned = row.doc === 'sr';
+    const totalQty = items.reduce((t, l) => t + pbNum(l.quantity), 0);
+    parts.push(clViewSection(`${returned ? 'Items Returned' : row.doc === 'cn' ? 'Items Credited' : 'Items Sold'} (${items.length})`));
+    parts.push(clViewTable(
+      [['S.No'], ['Item', 'cl-dv-item'], ['Brand'], ...(returned ? [['Sold', 'num'], ['Condition']] : []), [returned ? 'Returned' : 'Quantity', 'num'],
+        ['Price', 'num'], ['VAT', 'num'], ['Total', 'num']],
+      items.map((l, i) => [String(i + 1), clItemCell(l), l.brandName || '—', ...(returned ? [[pbQty(pbNum(l.soldQty)), 'num'], l.condition || '—'] : []),
+        [clQty(l), 'num'], [l.foc ? 'FOC' : clMoney(l.price), 'num mono'], [`${pbNum(l.vatRate).toFixed(0)}%`, 'num'], [clMoney(l.lineTotal), 'num mono']]),
+      [`Total · ${pbQty(totalQty)} qty`, clMoney(items.reduce((t, l) => t + pbNum(l.lineTotal), 0))], 'No items.'));
+    const totals = [['Subtotal', clMoney(doc.subtotal)], ['VAT', clMoney(doc.vatAmount)]];
+    if (pbNum(doc.discountAmount)) totals.push(['Discount', `-${clMoney(doc.discountAmount)}`]);
+    if (pbNum(doc.shipping)) totals.push(['Shipping', clMoney(doc.shipping)]);
+    if (row.doc === 'cn') {
+      if (pbNum(doc.lineDiscount)) totals.push(['Total Discount', `-${clMoney(doc.lineDiscount)}`]);
+      if (pbNum(doc.deductionAmount)) totals.push(['Deduction', `-${clMoney(doc.deductionAmount)}`]);
+      totals.push(['Total Credit Amount', clMoney(doc.grandTotal), 'grand'], ['Adjusted Against Invoice', clMoney(doc.adjustedAmount)],
+        ['Customer Credit', clMoney(doc.creditAmount), 'balance']);
+    } else if (returned) {
+      if (pbNum(doc.restockingFee)) totals.push(['Restocking Fee', `-${clMoney(doc.restockingFee)}`]);
+      totals.push(['Credit Note Total', clMoney(doc.grandTotal), 'grand']);
+    } else {
+      const received = (row.receipts || []).reduce((t, r) => t + pbNum(r.amount), 0);
+      // A credit note counts for what it adjusted on the invoice (the rest is the customer's credit); a sales return for all of it.
+      const credited = (row.credits || []).reduce((t, r) => t + pbNum(r.adjusted ?? r.amount), 0);
+      totals.push(['Grand Total', clMoney(doc.grandTotal), 'grand'], ['Received', clMoney(received)]);
+      if (credited > 0.0005) totals.push(['Credit Notes', clMoney(credited)]);
+      const left = Math.round((pbNum(doc.grandTotal) - received - credited) * 1000) / 1000;
+      totals.push(['Balance', left < 0 ? `${clMoney(-left)} Cr` : clMoney(left), 'balance']);   // below 0: in the customer's favour
+    }
+    parts.push(clViewTotals(totals));
+    if (!returned && row.doc !== 'cn') {
+      parts.push(clViewSection('Payments Received'));
+      parts.push(clViewTable([['Voucher No'], ['Date'], ['Mode'], ['Status'], ['Amount', 'num']],
+        (row.receipts || []).map(r => [[r.code, 'mono'], clLongOr(r.date), r.mode, r.status, [clMoney(r.amount), 'num mono']]), null,
+        'Nothing received against this invoice yet.'));
+      if ((row.credits || []).length) {
+        parts.push(clViewSection('Credit Notes'));
+        parts.push(clViewTable([['Credit Note / Return No'], ['Date'], ['Amount', 'num'], ['Adjusted', 'num'], ['Customer Credit', 'num']],
+          row.credits.map(r => [[r.code, 'mono'], clLongOr(r.date), [clMoney(r.amount), 'num mono'], [clMoney(r.adjusted ?? r.amount), 'num mono'],
+            [clMoney(r.credit ?? 0), 'num mono']])));
+      }
+    }
+  } else {
+    const kindText = { against: 'Agst Ref', opening: 'Opening Balance', advance: 'Advance', on_account: 'On Account', account: 'Account' };
+    const lines = doc.lines || [];
+    parts.push(clViewSection(`Received Against (${lines.length})`));
+    parts.push(clViewTable([['S.No'], ['Type'], ['Invoice No'], ['Invoice Date'], ['Invoice Amount', 'num'], ['Amount', 'num']],
+      lines.map((l, i) => [String(i + 1), kindText[l.ref === 'opening' ? 'opening' : l.kind] || l.kind, [l.number || l.description || '—', 'mono'],
+        clLongOr(l.date), [pbNum(l.refAmount) ? clMoney(l.refAmount) : '—', 'num mono'], [clMoney(l.amount), 'num mono']]), null, 'No lines.'));
+    const totals = [['Amount Received', clMoney(doc.partyAmount)]];
+    if (pbNum(doc.bankCharges)) totals.push(['Less: Bank Charges', `-${clMoney(doc.bankCharges)}`]);
+    totals.push(['Net Received', clMoney(doc.total), 'grand']);
+    parts.push(clViewTotals(totals));
+    if (String(doc.narration || '').trim()) {
+      parts.push(clViewSection('Narration'));
+      parts.push(el('p', 'cl-dv-note', doc.narration));
+    }
+  }
+  body.replaceChildren(...parts);
+  const dialog = clEl('view');
+  if (!dialog.open) dialog.showModal();
+  body.scrollTop = 0;
+  dialog.querySelector('.stk-hist-foot [data-cl="view-close"]').focus();
+}
+
+
+function clKeys(event) {
+  const dialog = clEl('open');
+  if (dialog.open) {
+    if (event.key === 'Escape') { event.preventDefault(); dialog.close(); return true; }
+    // Enter on the customer opens Select Customer again; on the dates it moves along (the type's Enter is Next).
+    if (event.key === 'Enter' && !event.shiftKey && event.target.id === 'cl-open-customer') { event.preventDefault(); if (!event.repeat) clSelectCustomer(); return true; }
+    if (event.key === 'Enter' && !event.shiftKey && ['cl-open-from', 'cl-open-to'].includes(event.target.id)) {
+      event.preventDefault();
+      clEl(event.target.id === 'cl-open-from' ? 'open-to' : 'open-type').focus();
+      return true;
+    }
+    if (event.key === 'Enter' && event.target.id === 'cl-open-type') { event.preventDefault(); clOpenSubmit(); return true; }
+    return false;
+  }
+  const view = clEl('view');
+  if (view.open) {
+    if (event.key === 'Escape') { event.preventDefault(); view.close(); return true; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      clEl('view-body').scrollBy(0, event.key === 'ArrowDown' ? 60 : -60);
+      return true;
+    }
+    return false;
+  }
+  const menu = clEl('export-dlg');
+  if (menu.open) {
+    const key = event.key.toLowerCase();
+    if (event.key === 'Escape') { event.preventDefault(); clExportMenu(false); return true; }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && (key === 'x' || key === 'p')) {
+      event.preventDefault();
+      if (!event.repeat) { if (key === 'x') clExportXlsx(); else clExportPdf(); }
+      return true;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const items = [...menu.querySelectorAll('.cout-export-choice')];
+      items[(items.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+      return true;
+    }
+    return false;
+  }
+  const target = event.target;
+  const search = clEl('search');
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (target === search && search.value) { search.value = ''; cl.page = 1; clRender(); return true; }
+    leavePageToMenu();
+    return true;
+  }
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  const typing = isTextEntry(target) || target.tagName === 'SELECT';
+  const key = event.key.toLowerCase();
+  if (!typing && event.key === '/') { event.preventDefault(); search.focus(); search.select(); return true; }
+  if (!typing && !event.shiftKey && key === 'f') { event.preventDefault(); if (!event.repeat) clOpenPopup(); return true; }
+  if (!typing && !event.shiftKey && key === 'e') { event.preventDefault(); if (!event.repeat) clExportToggle(); return true; }
+  const rows = [...clEl('body').rows].filter(tr => tr.dataset.key);
+  const tr = target.closest?.('#cl-body tr');
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (tr || target === search || target === document.body)) {
+    event.preventDefault();
+    const index = tr ? rows.indexOf(tr) + (event.key === 'ArrowDown' ? 1 : -1) : event.key === 'ArrowDown' ? 0 : -1;
+    if (index < 0 && tr) search.focus();
+    else rows[index]?.focus();
+    return true;
+  }
+  if (event.key === 'Enter' && tr && target === tr) {
+    event.preventDefault();
+    if (!event.repeat) clView(tr.dataset.key);
+    return true;
+  }
+  return false;
+}
+
+function clInit() {
+  const page = byId('cl-page');
+  const dialog = clEl('open');
+  // Every visit starts afresh on the popup (the customers are asked for again, so a new one is listed).
+  FORM_PAGES['trade/customer-ledger'] = { page: 'cl', alwaysReset: true, isEditing: () => false,
+    reset: () => {
+      cl.query = null; cl.pick = null; cl.page = 1; clEl('search').value = ''; clClear();
+      clEl('cust-field').value = ''; clEl('cust-id').value = '';
+      delete lookupCache.customer;                          // the list asked for again, so a new customer is listed
+      setTimeout(() => { if (currentPage === 'cl') clSelectCustomer(); }, 0);
+    },
+    firstField: () => clEl('search') };
+  FORM_KEY_HANDLERS.cl = clKeys;
+  page.addEventListener('click', event => {
+    const viewButton = event.target.closest('[data-cl-view]');
+    if (viewButton) { clView(viewButton.dataset.clView); return; }
+    const action = event.target.closest('[data-cl]')?.dataset.cl;
+    if (action === 'back') leavePageToMenu();
+    else if (action === 'filter') clOpenPopup();
+    else if (action === 'export') clExportToggle();
+    else if (action === 'export-xlsx') clExportXlsx();
+    else if (action === 'export-pdf') clExportPdf();
+    else if (action === 'export-close' || event.target === clEl('export-dlg')) clExportMenu(false);
+    else if (action === 'view-close' || event.target === clEl('view')) clEl('view').close();
+    else if (action === 'change-customer') clSelectCustomer();
+    else if (action === 'open-close' || event.target === dialog) dialog.close();
+  });
+  // View closed: back on the row's View button.
+  clEl('view').addEventListener('close', () => clEl('body').querySelector(`[data-cl-view="${CSS.escape(cl.viewKey || '')}"]`)?.focus());
+  // Export closed (not for the PDF preview): back on the Export button.
+  clEl('export-dlg').addEventListener('close', () => { if (currentPage === 'cl' && !byId('pb-preview').open) clEl('export').focus(); });
+  clEl('open-form').addEventListener('submit', event => { event.preventDefault(); clOpenSubmit(); });
+  // The hidden field the Select Customer popup fills: a pick opens step 2. Its moving on (Enter) stays here.
+  clEl('cust-form').enterNext = () => {};
+  clEl('cust-field').addEventListener('input', clCustomerPicked);
+  clEl('open-customer').addEventListener('click', clSelectCustomer);
+  // Select Customer closed: with no customer the page waits (F opens it again).
+  byId('lookup').addEventListener('close', () => {
+    if (!cl.choosing || currentPage !== 'cl') return;
+    setTimeout(() => {
+      if (!cl.choosing) return;
+      cl.choosing = false;
+      // The same customer picked again (no change to fill in), or Change cancelled: step 2 with that customer.
+      if (clEl('cust-id').value) clCustomerPicked();
+      else if (!byId('lookup').open) document.activeElement?.blur();
+    }, 0);
+  });
+  // Closed without a customer: the page waits (F opens the popup again); with one, back on the page.
+  dialog.addEventListener('close', () => { if (currentPage === 'cl' && !cl.choosing) document.activeElement?.blur(); });
+  clEl('body').addEventListener('dblclick', event => {
+    const tr = event.target.closest('tr[data-key]');
+    if (tr && !event.target.closest('button')) clView(tr.dataset.key);
+  });
+  clEl('search').addEventListener('input', () => { cl.page = 1; clRender(); });
+}
+
+/* ---------- Customer Aging (Trade Management › Receivable, #/trade/customer-aging) ----------
+   The invoices Customer Outstanding lists (sales entries, tax invoices no sales entry records yet and opening
+   balances, less receipts and credit notes), by days past their due date: due = invoice date + the customer's credit
+   days (none: due on the invoice date). api/customer-aging.php, src/customer_aging.php.
+   One row per customer: Not Due, 1–30, 31–60, 61–90, Above 90 and the total. The cards and the bucket strip add up the
+   customers listed (the search applied). Search (/), View (Enter: the customer's unpaid invoices by age, with a
+   Customer Aging PDF), Export (E: Excel X or PDF P), Esc back to the menu. */
+const CA_PER_PAGE = 15;
+const CA_BUCKETS = [['notDue', 'Not Due', 'is-notdue'], ['d1_30', '1–30 Days', 'is-b1'], ['d31_60', '31–60 Days', 'is-b2'],
+  ['d61_90', '61–90 Days', 'is-b3'], ['over90', 'Above 90 Days', 'is-b4']];
+const CA_TONE = Object.fromEntries(CA_BUCKETS.map(([key, , tone]) => [key, tone]));
+const ca = { data: null, rows: [], page: 1, loading: null, id: null };
+const caEl = suffix => byId(`ca-${suffix}`);
+const caMils = value => Math.round(pbNum(value) * 1000);
+// "20 days overdue" / "Due in 17 days" / "Due today".
+const caAgeText = days => (days > 0 ? `${coutDayWord(days)} overdue` : days < 0 ? `Due in ${coutDayWord(-days)}` : 'Due today');
+
+function caFiltered() {
+  const words = caEl('search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return ca.rows.filter(row => !words.length || words.every(word => row.search.includes(word)));
+}
+
+async function caLoad() {
+  if (ca.loading) return ca.loading;
+  if (!ca.data) { caEl('empty').hidden = false; caEl('empty').textContent = 'Loading…'; }
+  ca.loading = (async () => {
+    try {
+      const data = await apiRequest('api/customer-aging.php');
+      ca.data = data;
+      ca.rows = data.customers.map(c => ({ ...c,
+        invoices: data.invoices.filter(inv => inv.customerId === c.id).sort((a, b) => b.daysPast - a.daysPast || a.number.localeCompare(b.number)),
+        search: stkText(c.code, c.name, c.organization, c.contact, c.salesman, coutTerms(c)) }));
+      caRender();
+      return true;
+    } catch (error) {
+      caEl('empty').hidden = false;
+      caEl('empty').textContent = 'The customer aging could not be loaded.';
+      showToast('Customer Aging could not be loaded', error.message, true);
+      return false;
+    } finally {
+      ca.loading = null;
+    }
+  })();
+  return ca.loading;
+}
+
+// The buckets, the total and the overdue / not due counts of the customers given (in thousandths, so they tally).
+function caTotals(rows) {
+  const t = { notDue: 0, d1_30: 0, d31_60: 0, d61_90: 0, over90: 0, total: 0, overdueCount: 0, notDueCount: 0 };
+  for (const row of rows) {
+    for (const [key] of CA_BUCKETS) t[key] += caMils(row[key]);
+    t.total += caMils(row.total);
+    t.overdueCount += row.overdueCount;
+    t.notDueCount += row.notDueCount;
+  }
+  for (const key of ['notDue', 'd1_30', 'd31_60', 'd61_90', 'over90', 'total']) t[key] /= 1000;
+  t.overdue = t.d1_30 + t.d31_60 + t.d61_90 + t.over90;
+  return t;
+}
+
+function caRender() {
+  if (!ca.data) return;
+  const rows = caFiltered();
+  const { asOf, currency } = ca.data;
+  const t = caTotals(rows);
+  const invoiceWord = n => `${n} invoice${n === 1 ? '' : 's'}`;
+  caEl('asof').textContent = `as of ${coutLongDate(asOf)}, by days past due date`;
+  caEl('overdue').replaceChildren(coutAmountNode(t.overdue, currency));  // 12,787.563 OMR
+  caEl('overdue-note').textContent = invoiceWord(t.overdueCount);
+  caEl('notdue').replaceChildren(coutAmountNode(t.notDue, currency));
+  caEl('notdue-note').textContent = invoiceWord(t.notDueCount);
+  for (const strong of caEl('buckets').querySelectorAll('[data-ca-total]')) strong.textContent = coutMoney(t[strong.dataset.caTotal]);
+
+  const pages = Math.max(1, Math.ceil(rows.length / CA_PER_PAGE));
+  ca.page = Math.min(Math.max(1, ca.page), pages);
+  const start = (ca.page - 1) * CA_PER_PAGE;
+  const shown = rows.slice(start, start + CA_PER_PAGE);
+  const amount = (value, tone) => el('td', `num ${tone}${caMils(value) ? '' : ' is-zero'}`, coutMoney(value));
+  caEl('body').replaceChildren(...shown.map(row => {
+    const tr = el('tr');
+    tr.tabIndex = -1;
+    tr.dataset.id = String(row.id);
+    const name = el('td', 'cout-name', row.name);
+    name.title = [coutTerms(row), row.contact && `Contact: ${row.contact}`].filter(Boolean).join(' · ');
+    tr.append(el('td', 'ca-code', row.code || '—'), name, ...CA_BUCKETS.map(([key, , tone]) => amount(row[key], tone)),
+      el('td', 'num ca-total', coutMoney(row.total)));
+    return tr;
+  }));
+  // Under the headings (above the customers): the customers listed, added up.
+  const totalRow = caEl('total-row');
+  totalRow.replaceChildren(el('td', ''), el('td', '', `Total (${rows.length} customer${rows.length === 1 ? '' : 's'})`),
+    ...CA_BUCKETS.map(([key]) => el('td', 'num', coutMoney(t[key]))), el('td', 'num', coutMoney(t.total)));
+  totalRow.hidden = !rows.length;
+  const empty = caEl('empty');
+  empty.hidden = rows.length > 0;
+  empty.textContent = ca.rows.length ? 'No customers match the search.' : 'No customer owes anything: every invoice is paid in full.';
+  caEl('count').textContent = rows.length
+    ? `Showing ${start + 1}–${start + shown.length} of ${rows.length} customer${rows.length === 1 ? '' : 's'}. All amounts in ${currency}.`
+    : `Showing 0 of 0 customers. All amounts in ${currency}.`;
+  const button = (label, target, disabled) => {
+    const current = label === String(ca.page);
+    const b = el('button', `ml-page${current ? ' ml-page-current' : ''}`, label);
+    b.type = 'button';
+    b.disabled = disabled;
+    if (current) b.setAttribute('aria-current', 'page');
+    b.addEventListener('click', () => { ca.page = target; caRender(); caEl('pager').querySelector('[aria-current]')?.focus(); });
+    return b;
+  };
+  const numbers = auditPageNumbers(pages, ca.page);
+  caEl('pager').replaceChildren(button('Previous', ca.page - 1, ca.page <= 1),
+    ...numbers.flatMap((n, i) => [...(i && n - numbers[i - 1] > 1 ? [el('span', 'stk-gap', '…')] : []), button(String(n), n, false)]),
+    button('Next', ca.page + 1, ca.page >= pages));
+}
+
+// View: the customer's buckets and every unpaid invoice with its due date and days past due (oldest first).
+function caOpenView(id) {
+  const row = ca.rows.find(r => r.id === Number(id));
+  if (!row) return;
+  ca.id = row.id;
+  const currency = ca.data.currency;
+  caEl('view-title').textContent = row.name;
+  caEl('view-meta').textContent = [row.code, coutTerms(row), row.contact && `Contact: ${row.contact}`, row.salesman && `Salesman: ${row.salesman}`,
+    `As of ${coutLongDate(ca.data.asOf)}`].filter(Boolean).join('  ·  ');
+  const box = (label, value, tone) => { const d = el('div', tone); d.append(el('span', '', label), el('strong', '', coutMoney(value))); return d; };
+  caEl('view-buckets').replaceChildren(...CA_BUCKETS.map(([key, label, tone]) => box(label, row[key], tone)), box('Total Outstanding', row.total, 'is-total'));
+  const advance = pbNum(row.advance);
+  caEl('view-sub').textContent = `Unpaid invoices · ${row.invoices.length} · ${coutMoney(row.total)} ${currency}${advance > 0.0005 ? ` · Advance / credit on account ${coutMoney(advance)} ${currency}` : ''}`;
+  caEl('view-invoices').replaceChildren(...row.invoices.map(inv => {
+    const tr = el('tr');
+    const age = el('td');
+    age.append(el('span', `ca-age ${CA_TONE[inv.bucket]}`, caAgeText(inv.daysPast)));
+    tr.append(el('td', 'stk-mono', inv.number), el('td', '', inv.type), el('td', '', coutLongDate(inv.date)), el('td', '', coutLongDate(inv.dueDate)), age,
+      el('td', 'num', coutMoney(inv.amount)), el('td', 'num', coutMoney(inv.received)), el('td', 'num', coutMoney(inv.balance)));
+    return tr;
+  }));
+  const dialog = caEl('view');
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector('.stk-hist-body').scrollTop = 0;
+  dialog.querySelector('[data-ca="close"].stk-btn-plain').focus();
+}
+
+// Export › Excel: one row per customer listed, with a total row.
+function caExportXlsx() {
+  const rows = caFiltered();
+  if (!rows.length) { showToast('Nothing to export', 'No customers are listed.', true); return; }
+  const t = caTotals(rows);
+  const head = ['Code', 'Customer Name', 'Contact', 'Terms', 'Not Due', '1–30 Days', '31–60 Days', '61–90 Days', 'Above 90 Days', 'Total'];
+  const body = rows.map(row => [row.code, row.name, row.contact, coutTerms(row), ...CA_BUCKETS.map(([key]) => pbMoney(pbNum(row[key]))), pbMoney(pbNum(row.total))]);
+  body.push(['', 'Total', '', '', ...CA_BUCKETS.map(([key]) => pbMoney(t[key])), pbMoney(t.total)]);
+  downloadXlsx(`Customer-Aging-${ca.data.asOf}.xlsx`, 'Customer Aging', head, body);
+  showToast('Export ready', `${rows.length} customer${rows.length === 1 ? '' : 's'} saved as an Excel sheet.`);
+}
+
+// Export › PDF: the project's document design (fillPurchaseSheet, spec ca) on the company letterhead. All customers
+// (one row each), or one customer from View (one row per invoice, with its due date and days past due).
+function caPdf(rows, customer = null) {
+  if (!rows.length) { showToast('Nothing to export', 'No customers are listed.', true); return; }
+  const { asOf, currency } = ca.data;
+  const t = caTotals(rows);
+  const q = caEl('search').value.trim();
+  const bucketCells = src => Object.fromEntries(CA_BUCKETS.map(([key]) => [key, pbNum(src[key])]));
+  const items = customer
+    ? customer.invoices.map(inv => ({ itemName: inv.number, code: inv.type, dateText: vchDate(inv.date), dueText: vchDate(inv.dueDate),
+      ...Object.fromEntries(CA_BUCKETS.map(([key]) => [key, inv.bucket === key ? pbNum(inv.balance) : 0])), total: pbNum(inv.balance) }))
+    : rows.map(row => ({ itemName: row.name, code: row.code, ...bucketCells(row), total: pbNum(row.total) }));
+  const doc = {
+    code: vchDate(asOf), asOf, currency, caCustomer: Boolean(customer),
+    scopeName: customer ? customer.name : 'All Customers',
+    scopeLines: customer ? [['Code', customer.code], customer.address, ['Contact Number', customer.contact], ['E-mail', customer.email], ['Terms', coutTerms(customer)]]
+      : [['Customers', String(rows.length)]],
+    customerCount: rows.length, invoiceCount: t.overdueCount + t.notDueCount, filterText: customer ? '' : q && `Search “${q}”`,
+    items, caTotals: t, caWords: vchWords(t.total, currency),
+    remarks: '', includeSignatory: false, signatories: [], attachSeal: false,
+  };
+  printPurchaseDocument({ key: 'ca', kind: 'ca', api: '', doc }, 0);
+}
+
+function caExportOpen() {
+  if (!ca.data) return;
+  const rows = caFiltered();
+  if (!rows.length) { showToast('Nothing to export', 'No customers are listed.', true); return; }
+  caEl('export-sub').textContent = `${rows.length} customer${rows.length === 1 ? '' : 's'} listed · ${coutMoney(caTotals(rows).total)} ${ca.data.currency} outstanding`;
+  caEl('export').showModal();
+  caEl('export').querySelector('[data-ca="export-xlsx"]').focus();
+}
+
+function caKeys(event) {
+  const view = caEl('view');
+  const exp = caEl('export');
+  if (exp.open) {
+    const key = event.key.toLowerCase();
+    if (event.key === 'Escape') { event.preventDefault(); exp.close(); return true; }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && (key === 'x' || key === 'p')) {
+      event.preventDefault();
+      exp.close();
+      if (!event.repeat) { if (key === 'x') caExportXlsx(); else caPdf(caFiltered()); }
+      return true;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const choices = [...exp.querySelectorAll('.cout-export-choice')];
+      choices[(choices.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length].focus();
+      return true;
+    }
+    return false;
+  }
+  if (view.open) {
+    if (event.key === 'Escape') { event.preventDefault(); view.close(); return true; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      view.querySelector('.stk-hist-body').scrollBy(0, event.key === 'ArrowDown' ? 60 : -60);
+      return true;
+    }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      if (!event.repeat) view.querySelector('[data-ca="view-pdf"]').click();
+      return true;
+    }
+    return false;
+  }
+  const target = event.target;
+  const search = caEl('search');
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (target === search && search.value) { search.value = ''; ca.page = 1; caRender(); return true; }
+    leavePageToMenu();
+    return true;
+  }
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  const typing = isTextEntry(target) || target.tagName === 'SELECT';
+  const key = event.key.toLowerCase();
+  if (!typing && event.key === '/') { event.preventDefault(); search.focus(); search.select(); return true; }
+  if (!typing && !event.shiftKey && key === 'e') { event.preventDefault(); if (!event.repeat) caExportOpen(); return true; }
+  const rows = [...caEl('body').rows];
+  const tr = target.closest?.('#ca-body tr');
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (tr || target === search || !typing)) {
+    event.preventDefault();
+    const index = tr ? rows.indexOf(tr) + (event.key === 'ArrowDown' ? 1 : -1) : event.key === 'ArrowDown' ? 0 : -1;
+    if (index < 0 && tr) search.focus();
+    else rows[index]?.focus();
+    return true;
+  }
+  if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && (tr || !typing)) {
+    const pages = Math.max(1, Math.ceil(caFiltered().length / CA_PER_PAGE));
+    const next = ca.page + (event.key === 'ArrowRight' ? 1 : -1);
+    if (next < 1 || next > pages) return false;
+    event.preventDefault();
+    ca.page = next;
+    caRender();
+    caEl('body').rows[0]?.focus();
+    return true;
+  }
+  if (event.key === 'Enter' && tr && target === tr) {
+    event.preventDefault();
+    if (!event.repeat) caOpenView(tr.dataset.id);
+    return true;
+  }
+  return false;
+}
+
+function caInit() {
+  const page = byId('ca-page');
+  const view = caEl('view');
+  const exp = caEl('export');
+  FORM_PAGES['trade/customer-aging'] = { page: 'ca', alwaysReset: true, isEditing: () => false,
+    reset: () => { ca.page = 1; caEl('search').value = ''; caLoad(); }, firstField: () => caEl('search') };
+  FORM_KEY_HANDLERS.ca = caKeys;
+  page.addEventListener('click', event => {
+    const action = event.target.closest('[data-ca]')?.dataset.ca;
+    if (action === 'back') leavePageToMenu();
+    else if (action === 'export') caExportOpen();
+    else if (action === 'export-close' || event.target === exp) exp.close();
+    else if (action === 'export-xlsx') { exp.close(); caExportXlsx(); }
+    else if (action === 'export-pdf') { exp.close(); caPdf(caFiltered()); }
+    else if (action === 'view-pdf') {
+      const row = ca.rows.find(r => r.id === ca.id);
+      if (row) { view.close(); caPdf([row], row); }
+    } else if (action === 'close' || event.target === view) view.close();
+  });
+  caEl('body').addEventListener('dblclick', event => {
+    const tr = event.target.closest('tr');
+    if (tr && !event.target.closest('button')) caOpenView(tr.dataset.id);
+  });
+  // Closed: back on the customer's row.
+  view.addEventListener('close', () => { if (!byId('pb-preview').open) caEl('body').querySelector(`tr[data-id="${ca.id}"]`)?.focus(); });
+  exp.addEventListener('close', () => { if (currentPage === 'ca' && !byId('pb-preview').open) page.querySelector('[data-ca="export"]').focus(); });
+  caEl('search').addEventListener('input', () => { ca.page = 1; caRender(); });
+}
+
 /* ---------- Accounting Voucher (Transaction Entry › Accounting › Payment Voucher, Receipt Voucher) ----------
    One page (#vch-page) for both kinds: #/entry/payment-voucher (PV-2026-0001) and #/entry/receipt-voucher (RV-2026-0001).
    Header: date, financial year (the date's year), type, currency, project, the bank or cash account paid from / received
@@ -24451,6 +25707,249 @@ const srForm = createPurchaseForm({
   },
 });
 
+/* ---------- Credit Note (Accounting, CN-0001) ----------
+   Money the company owes back to a customer, always against one of the customer's tax invoices (Invoice Number). The invoice is never deleted; the credit note settles it:
+     - the invoice not paid (in full or in part): the credit is adjusted against what is left of it, so it tallies;
+     - the invoice already paid: the credit stays with the customer, a discount on their next purchase.
+   The summary shows how it settles (Invoice Balance, Adjusted Against Invoice, Customer Credit) as backend/src/
+   credit_note.php works it out. Type Sales Return may name the sales return the goods came back on (Return ID, optional):
+   its items and stock point are copied in. Picking an invoice copies its items in (unless a return is picked). Lines: quantity × rate −
+   discount, VAT % added on top; Total Credit Amount = Subtotal − Total Discount + VAT − Deduction. Shift+X adds a row. */
+const CN_SALES_RETURN = 'Sales Return';
+const cn = { invoices: new Map(), returns: new Map(), invoice: null };
+const cnIsReturn = () => byId('cn-type').value === CN_SALES_RETURN;
+const cnExcept = () => { const id = cnForm?.page.editingId?.(); return id ? `&exceptId=${id}` : ''; };
+
+// The selected customer's invoices / sales returns for the popups (none before a customer is picked).
+async function cnLoadInvoices() {
+  const id = byId('cn-customer-id').value;
+  if (!id) { showToast('Select the customer first', 'The invoices listed are the customer\'s.', true); return []; }
+  const rows = (await apiRequest(`api/credit-notes.php?invoices=1&customerId=${encodeURIComponent(id)}${cnExcept()}`)).map(row => ({
+    ...row, dateText: pbDate(row.date), amountText: `Amount ${pbShow(pbNum(row.amount))}`, balanceText: `Balance ${pbShow(pbNum(row.balance))}` }));
+  cn.invoices = new Map(rows.map(row => [row.id, row]));
+  return rows;
+}
+async function cnLoadReturns() {
+  const id = byId('cn-customer-id').value;
+  if (!id) { showToast('Select the customer first', 'The sales returns listed are the customer\'s.', true); return []; }
+  const seId = cn.invoices.get(byId('cn-invoice-id').value)?.salesEntryId;
+  const invoice = seId ? `se:${seId}` : '';
+  let rows = (await apiRequest(`api/credit-notes.php?returns=1&customerId=${encodeURIComponent(id)}${cnExcept()}`)).map(row => ({
+    ...row, dateText: pbDate(row.date), totalText: pbAmount(row.total) }));
+  // An invoice picked: its own returns first (a return with no sales entry may be for any invoice).
+  if (invoice.startsWith('se:')) rows = [...rows.filter(row => `se:${row.salesEntryId}` === invoice), ...rows.filter(row => `se:${row.salesEntryId}` !== invoice)];
+  cn.returns = new Map(rows.map(row => [String(row.id), row]));
+  return rows;
+}
+
+// Return ID is for a Sales Return only: for any other type it is cleared and left out.
+function cnShowType() {
+  const on = cnIsReturn();
+  const field = byId('cn-return');
+  field.disabled = !on;
+  field.placeholder = on ? 'Select sales return...' : 'Only for a Sales Return';
+  if (!on && byId('cn-return-id').value) fillLookup(field, null);
+}
+
+function cnSetInvoice(row) {
+  cn.invoice = row || null;
+  fillLookup(byId('cn-invoice'), row ? { id: row.id, code: row.code } : null);
+  byId('cn-invoice-date').value = row?.date || '';
+}
+
+// How the credit settles: against what is left of the invoice; the rest is the customer's credit.
+function cnShowSettlement(grand) {
+  const box = byId('cn-settle');
+  const invoice = cn.invoice;
+  box.hidden = !invoice;
+  if (!invoice) return;
+  const balance = pbNum(invoice.balance);
+  const adjusted = Math.min(Math.max(grand, 0), balance);
+  const credit = Math.max(grand, 0) - adjusted;
+  byId('cn-settle-balance').textContent = pbShow(balance);
+  byId('cn-settle-adjusted').textContent = pbShow(adjusted);
+  byId('cn-settle-credit').textContent = pbShow(credit);
+  const note = byId('cn-settle-note');
+  const over = grand > pbNum(invoice.creditable) + 0.0005;
+  note.classList.toggle('is-error', over);
+  note.textContent = over ? `More than can be credited on ${invoice.code}: at most ${pbShow(pbNum(invoice.creditable))} (invoice ${pbShow(pbNum(invoice.amount))}, earlier credit notes ${pbShow(pbNum(invoice.credited))}).`
+    : grand <= 0 ? `${invoice.code} is ${invoice.status.toLowerCase()}: add the items to credit.`
+    : balance <= 0.0005 ? `${invoice.code} is already paid: the credit stays with the customer as a discount on their next purchase.`
+    : credit > 0.0005 ? `${pbShow(adjusted)} settles the rest of ${invoice.code}; ${pbShow(credit)} stays with the customer for their next purchase.`
+    : `${invoice.code} is not fully paid: the credit is adjusted against it, leaving ${pbShow(balance - adjusted)} to pay.`;
+}
+
+// A document's lines as credit note rows, each at its net unit price (after its line discount), no discount of its own.
+function cnRow(line, quantity = line.quantity) {
+  const qty = pbNum(line.quantity);
+  const net = line.foc ? 0 : Math.max(0, qty * pbNum(line.price) - pbNum(line.discountAmount));
+  return { ...purchaseLineRow(line), quantity: pbQty(pbNum(quantity)), price: pbMoney(qty > 0 ? net / qty : 0),
+    vatRate: pbNum(line.vatRate).toFixed(2), discountPct: '0.00', discountAmount: '0.000', foc: 'No' };
+}
+async function cnTakeLines(form, items, from) {
+  await loadPurchaseLines(form, items, line => cnRow(line));
+  form.page.absorb();
+  form.refresh();
+  showToast('Items fetched', `${items.length} item${items.length === 1 ? '' : 's'} from ${from}.`);
+}
+
+const cnForm = createPurchaseForm({
+  key: 'cn', route: 'entry/credit-note/new', noun: 'Credit Note', api: 'api/credit-notes.php', listRoute: 'entry/credit-note',
+  kind: 'po', template: 'pb-line-cn', lookups: [], vatDefault: 'exclude',
+  firstField: () => byId('cn-date'),
+  onShow: () => openLookup(byId('cn-customer')),          // a new credit note starts by picking the customer
+  fieldNodes: { creditNoteDate: 'cn-date', customerId: 'cn-customer', invoiceRef: 'cn-invoice', salesReturnId: 'cn-return',
+    customerPo: 'cn-customer-po', creditNoteType: 'cn-type', warehouseId: 'cn-warehouse', deductionAmount: 'cn-deduction',
+    remarks: 'cn-remarks-editor' },
+  header: () => ({
+    creditNoteDate: byId('cn-date').value, customerId: byId('cn-customer-id').value || null,
+    invoiceRef: byId('cn-invoice-id').value, creditNoteType: byId('cn-type').value,
+    salesReturnId: cnIsReturn() ? byId('cn-return-id').value || null : null,
+    customerPo: byId('cn-customer-po').value.trim(), warehouseId: byId('cn-warehouse-id').value || null,
+    currency: byId('cn-currency-id').value || BASE_CURRENCY, deductionAmount: byId('cn-deduction').value.trim() || '0',
+  }),
+  check(form, errors) {
+    if (!byId('cn-date').value) errors.push({ node: byId('cn-date'), message: 'Enter the credit note date.' });
+    if (!byId('cn-customer-id').value) errors.push({ node: byId('cn-customer'), message: 'Select the customer.' });
+    if (!byId('cn-invoice-id').value) errors.push({ node: byId('cn-invoice'), message: 'Select the invoice the credit note is against.' });
+    else if (cn.invoice && byId('cn-date').value && byId('cn-date').value < cn.invoice.date) {
+      errors.push({ node: byId('cn-date'), message: `The credit note date cannot be before the invoice date (${pbDate(cn.invoice.date)}).` });
+    }
+    const deduction = byId('cn-deduction').value.trim();
+    if (deduction !== '' && !/^\d{1,11}(\.\d{1,3})?$/.test(deduction)) errors.push({ node: byId('cn-deduction'), message: 'Enter an amount with up to 3 decimals.' });
+  },
+  // Subtotal before the line discounts, Total Discount, VAT, less the Deduction; how it settles; Total Items.
+  afterRefresh(totals) {
+    const rows = cnForm.page.rowsOf('items');
+    let gross = 0;
+    let discount = 0;
+    rows.forEach((row, i) => {
+      gross += pbNum(pbCell(row, 'quantity').value) * pbNum(pbCell(row, 'price').value);
+      discount += pbNum(pbCell(row, 'discountAmount').value);
+      row.querySelector('[data-total]').textContent = pbShow(totals.lineTotals[i]);
+    });
+    const before = totals.subtotal + totals.vat;
+    const deduction = Math.min(pbNum(byId('cn-deduction').value), Math.max(0, before));
+    const grand = Math.max(0, before - deduction);
+    byId('cn-subtotal').textContent = pbShow(gross);
+    byId('cn-total-discount').textContent = pbShow(discount);
+    byId('cn-grand').textContent = pbShow(grand);
+    byId('cn-item-count').textContent = String(rows.filter(row => pbCell(row, 'itemId').value || pbCell(row, 'itemName').value.trim()).length);
+    byId('cn-save-label').textContent = cnForm.page.isEditing() ? 'Update Credit Note' : 'Save Credit Note';
+    cnShowSettlement(grand);
+  },
+  fill(form, doc) {
+    byId('cn-date').value = doc.creditNoteDate;
+    fillLookup(byId('cn-customer'), doc.customerId ? { id: doc.customerId, name: doc.customerName } : null);
+    cnSetInvoice(doc.invoiceRef ? { id: doc.invoiceRef, code: doc.invoiceCode, date: doc.invoiceDate, amount: doc.invoiceAmount,
+      balance: '0', creditable: doc.invoiceAmount, credited: '0', status: '' } : null);
+    byId('cn-customer-po').value = doc.customerPo || '';
+    byId('cn-type').value = doc.creditNoteType || CN_SALES_RETURN;
+    cnShowType();
+    fillLookup(byId('cn-return'), doc.salesReturnId ? { id: doc.salesReturnId, code: doc.salesReturnCode } : null);
+    fillLookup(byId('cn-warehouse'), doc.warehouseId ? { id: doc.warehouseId, code: doc.warehouseCode, name: doc.warehouseName } : null);
+    byId('cn-currency-id').value = doc.currency || BASE_CURRENCY;
+    byId('cn-deduction').value = pbMoney(pbNum(doc.deductionAmount));
+  },
+  // A saved credit note: its invoice's balance read again (without this credit note), for the settlement.
+  async afterFill(form, doc) {
+    if (!doc.invoiceRef) return;
+    await cnLoadInvoices().catch(() => []);
+    const row = cn.invoices.get(doc.invoiceRef);
+    if (row && byId('cn-invoice-id').value === doc.invoiceRef) cn.invoice = row;
+  },
+  afterRestore() {
+    cnShowType();
+    const ref = byId('cn-invoice-id').value;
+    cn.invoice = ref ? cn.invoices.get(ref) || cn.invoice : null;
+    if (!ref) byId('cn-invoice-date').value = '';
+    cnForm.refresh();
+  },
+  onReset() {
+    byId('cn-date').value = todayInputValue();
+    byId('cn-currency-id').value = BASE_CURRENCY;
+    byId('cn-deduction').value = '0.000';
+    byId('cn-invoice-date').value = '';
+    byId('cn-type').value = CN_SALES_RETURN;
+    Object.assign(cn, { invoices: new Map(), returns: new Map(), invoice: null });
+    cnShowType();
+  },
+  init(form) {
+    // + New: Quick Add Customer; the new customer is filled into Customer.
+    byId('cn-customer-new').addEventListener('click', () => openQuickSupplier(byId('cn-customer'), '', 'customer'));
+    // A customer picked: another customer's invoice and return go; their currency; on to the Invoice Number popup.
+    byId('cn-customer').addEventListener('input', async () => {
+      cnSetInvoice(null);
+      if (byId('cn-return-id').value) fillLookup(byId('cn-return'), null);
+      const id = byId('cn-customer-id').value;
+      form.page.absorb();
+      form.refresh();
+      if (!id) return;
+      const customer = await pbCustomer(id).catch(() => null);
+      if (customer?.currency && byId('cn-customer-id').value === id) byId('cn-currency-id').value = String(customer.currency).toUpperCase();
+      setTimeout(() => {
+        if (byId('lookup').open || byId('cn-customer-id').value !== id || currentPage !== 'cn') return;
+        byId('cn-invoice').focus();
+        openLookup(byId('cn-invoice'), { byKeyboard: true });
+      }, 0);
+    });
+    // An invoice picked: its date, the customer's PO number and currency; its items (a Sales Return takes the return's
+    // items instead: its Return ID popup opens).
+    byId('cn-invoice').addEventListener('input', async () => {
+      const ref = byId('cn-invoice-id').value;
+      const row = cn.invoices.get(ref) || null;
+      cnSetInvoice(row);
+      form.refresh();
+      if (!row) return;
+      if (row.customerPo) byId('cn-customer-po').value = row.customerPo;
+      if (row.currency) byId('cn-currency-id').value = row.currency;
+      // The picked return is for another sales entry: it goes.
+      const picked = cn.returns.get(byId('cn-return-id').value);
+      if (picked?.salesEntryId && picked.salesEntryId !== row.salesEntryId) fillLookup(byId('cn-return'), null);
+      form.page.absorb();
+      if (byId('cn-return-id').value) return;                       // the picked return's items stay
+      try {
+        const doc = await apiRequest(`api/tax-invoices.php?id=${ref.split(':')[1]}`);
+        if (byId('cn-invoice-id').value !== ref) return;          // another invoice was picked meanwhile
+        await cnTakeLines(form, doc.items || [], doc.code);
+      } catch (error) { showToast('The invoice could not be loaded', error.message, true); }
+    });
+    // Credit Note Type: Return ID (optional) only for a Sales Return. An invoice picked and no items yet: the invoice's items.
+    byId('cn-type').addEventListener('change', async () => {
+      cnShowType();
+      form.page.record();
+      const ref = byId('cn-invoice-id').value;
+      const filled = form.page.rowsOf('items').some(row => pbCell(row, 'itemId').value || pbCell(row, 'itemName').value.trim());
+      if (!ref || filled) return;
+      try {
+        const doc = await apiRequest(`api/tax-invoices.php?id=${ref.split(':')[1]}`);
+        if (byId('cn-invoice-id').value === ref) await cnTakeLines(form, doc.items || [], doc.code);
+      } catch (error) { showToast('The invoice could not be loaded', error.message, true); }
+    });
+    // Return ID picked: the return's items (the quantity returned at its unit price) and stock point; its sales entry
+    // becomes the Invoice Number when none is picked.
+    byId('cn-return').addEventListener('input', async () => {
+      const value = byId('cn-return-id').value;
+      if (!value) return;
+      try {
+        const doc = await apiRequest(`api/sales-returns.php?id=${value}`);
+        if (byId('cn-return-id').value !== value) return;          // another return was picked meanwhile
+        if (doc.warehouseId) fillLookup(byId('cn-warehouse'), { id: doc.warehouseId, code: doc.warehouseCode, name: doc.warehouseName });
+        if (doc.customerPo && !byId('cn-customer-po').value) byId('cn-customer-po').value = doc.customerPo;
+        if (doc.salesEntryId && !byId('cn-invoice-id').value) {
+          if (!cn.invoices.size) await cnLoadInvoices().catch(() => []);
+          const row = [...cn.invoices.values()].find(entry => entry.salesEntryId === doc.salesEntryId);
+          if (row) cnSetInvoice(row);
+        }
+        await cnTakeLines(form, doc.items || [], doc.code);
+      } catch (error) { showToast('The sales return could not be loaded', error.message, true); }
+    });
+    byId('cn-form').addEventListener('input', event => {
+      if (event.target.id === 'cn-deduction') form.refresh();
+    });
+  },
+});
+
 /* ---------- Purchase Return (Return & Replacement) ----------
    Goods sent back to a supplier. Ref ID picks the purchase order or GRN they came in on: its supplier, contact,
    currency, stock point, VAT and lines are copied in, each line's quantity (a GRN's received quantity) as Received Qty
@@ -25064,7 +26563,7 @@ const rpForm = createPurchaseForm({
   },
 });
 
-const PURCHASE_FORMS = [prForm, rfqForm, poForm, grnForm, qtForm, soForm, dnForm, piForm, tiForm, posForm, souqForm, peForm, seForm, srForm, rpForm, prtForm, prpForm, saForm, stForm, rsvForm];
+const PURCHASE_FORMS = [prForm, rfqForm, poForm, grnForm, qtForm, soForm, dnForm, piForm, tiForm, posForm, souqForm, peForm, seForm, srForm, rpForm, prtForm, prpForm, saForm, stForm, rsvForm, cnForm];
 
 /* ---------- GRN line: rejection reason and Stock Transfer ----------
    Rejected is Received - Accepted; while it is more than 0 the line shows a Rejection Reason box under the item name.
@@ -25575,6 +27074,14 @@ const PB_DOC_FILTERS = {
     details: row => [row.supplierName || 'No supplier', [pbfItems(row), row.supplierInvoiceNo && `Inv ${row.supplierInvoiceNo}`, row.reference,
       row.createdBy && `Created by ${row.createdBy}`].filter(Boolean).join(' · ')],
     employee: { key: 'createdBy', label: 'Created By' },
+  },
+  // Accounting › Credit Note: the Sales Entry's filter. Employee: who made it.
+  cn: {
+    tabs: ['all', 'date', 'party', 'value', 'qty', 'emp'], short: 'Credit Note', searchHint: 'customer, invoice, type or creator',
+    parties: pbfCustomerOf, partyTab: 'Debtors', partyNoun: 'Customer', partyKinds: true, oneKind: true, countryPick: true,
+    details: row => [row.customerName || 'No customer', [pbfItems(row), row.invoiceCode && `Inv ${row.invoiceCode}`, row.creditNoteType, row.settlement,
+      row.employeeName && `Created by ${row.employeeName}`].filter(Boolean).join(' · ')],
+    employee: { key: 'employeeName', label: 'Created By' },
   },
   // Transaction Entry › Sales Entry: the Purchase Entry's filter. Employee: the Created By of its tax invoice (or delivery note).
   se: {
@@ -26625,7 +28132,7 @@ function clearListFilter(list) {
    priced documents, returns and replacements (Total Refund / Price Difference are their grandTotal), and the stock
    adjustments and transfers (their value at unit cost; an adjustment's is the net difference, so it can be below 0).
    A stock reservation has no prices, so its list has no totals. */
-const LIST_TOTAL_KEYS = new Set(['po', 'grn', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'pe', 'se', 'sr', 'rp', 'prt', 'prp', 'sa', 'st']);
+const LIST_TOTAL_KEYS = new Set(['po', 'grn', 'qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'pe', 'se', 'sr', 'rp', 'prt', 'prp', 'sa', 'st', 'cn']);
 const omrText = n => `${(Number.isFinite(n) ? n : 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} ${BASE_CURRENCY}`;
 
 /* Under every list: Export (the rows the list shows, every page of them, as CSV; hidden when it shows none); with a filter on,
@@ -27025,6 +28532,35 @@ const srList = purchaseList({
   importLine: line => ({ quantity: line.quantity || '1', price: line.price || '0', vatRate: line.vatRate || '5', discountPct: '0' }),
 });
 
+const cnList = purchaseList({
+  key: 'cn', route: 'entry/credit-note', noun: 'Credit Note', nouns: 'Credit Notes', api: 'api/credit-notes.php',
+  kind: 'po', form: cnForm, lookups: [], dateOf: record => record.creditNoteDate,
+  columns: [
+    { key: 'code', label: 'CN Number', type: 'code', group: 'Credit Note' },
+    { key: 'date', label: 'Date', type: 'mono', group: 'Credit Note' },
+    { key: 'name', label: 'Customer', type: 'name', group: 'Customer' },
+    { key: 'invoiceCode', label: 'Invoice No', type: 'mono', group: 'Credit Note' },
+    { key: 'creditNoteType', label: 'Type', type: 'pill', group: 'Credit Note' },
+    // How it settled, as a coloured badge: adjusted against the invoice (green), kept as the customer's credit (blue), both (amber).
+    { key: 'settlement', label: 'Settlement', type: 'pill', group: 'Credit Note',
+      tone: text => ({ 'Adjusted Against Invoice': 'cn-pill-adjusted', 'Customer Credit': 'cn-pill-credit', 'Partly Adjusted': 'cn-pill-partly' }[text] || '') },
+    { key: 'grandTotal', label: 'Total Credit', type: 'qty-ok', group: 'Credit Note' },
+    detail({ key: 'invoiceDate', label: 'Invoice Date', type: 'mono', group: 'Credit Note' }),
+    detail({ key: 'salesReturnCode', label: 'Return ID', type: 'mono', group: 'Credit Note' }),
+    detail({ key: 'adjustedAmount', label: 'Adjusted Against Invoice', type: 'mono', group: 'Credit Note' }),
+    detail({ key: 'creditAmount', label: 'Customer Credit', type: 'mono', group: 'Credit Note' }),
+    detail({ key: 'customerPo', label: 'Customer PO Number', group: 'Customer' }),
+    detail({ key: 'warehouseName', label: 'Stock Point', group: 'Credit Note' }),
+    detail({ key: 'currency', label: 'Currency', type: 'pill', group: 'Customer' }),
+    detail({ key: 'deductionAmount', label: 'Deduction', type: 'mono', group: 'Credit Note' }),
+  ],
+  fromApi: r => ({ ...r, date: r.creditNoteDate, grandTotal: pbAmount(r.grandTotal), adjustedAmount: pbAmount(r.adjustedAmount),
+    creditAmount: pbAmount(r.creditAmount), deductionAmount: pbAmount(r.deductionAmount), invoiceDate: r.invoiceDate ? pbDate(r.invoiceDate) : '' }),
+  // No import: a credit note is always made against a saved invoice.
+  importColumns: [], importSamples: [],
+  importHeader: async () => ({}), importLine: () => ({}),
+});
+
 const prtList = purchaseList({
   listHooks: RR_LIST_HOOKS,
   key: 'prt', route: 'returns/purchase-return', noun: 'Purchase Return', nouns: 'Purchase Returns', api: 'api/purchase-returns.php',
@@ -27155,7 +28691,7 @@ const rpList = purchaseList({
     vatRate: line.vatRate || '5', discountPct: '0' }),
 });
 
-const PURCHASE_LISTS = [prList, rfqList, poList, grnList, qtList, soList, dnList, piList, tiList, posList, souqList, peList, seList, srList, rpList, prtList, prpList, saList, stList, rsvList];
+const PURCHASE_LISTS = [prList, rfqList, poList, grnList, qtList, soList, dnList, piList, tiList, posList, souqList, peList, seList, srList, rpList, prtList, prpList, saList, stList, rsvList, cnList];
 
 /* ---------- The company letterhead behind every printed page ----------
    The letterhead given on Create a Company (uploaded as a PNG / JPG / PDF, or generated) is printed as the whole
@@ -27303,8 +28839,9 @@ function letterheadBands(source, width, height) {
 const PB_TITLES = { pr: 'Purchase Request', rfq: 'Request for Quotation', po: 'Purchase Order', grn: 'Goods Received Note',
   qt: 'Quotation', so: 'Sales Order', dn: 'Delivery Note', pi: 'Proforma Invoice', ti: 'Tax Invoice', pos: 'POS Invoice', souq: 'Souq Invoice', pe: 'Purchase Invoice', se: 'Sales Invoice', sr: 'Sales Return',
   rp: 'Sales Replacement', prt: 'Purchase Return', prp: 'Purchase Replacement',
-  sa: 'Stock Adjustment', st: 'Stock Transfer', rsv: 'Stock Reservation', pv: 'Payment Voucher', rv: 'Receipt Voucher' };
-const SALES_KEYS = ['qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'se', 'sr', 'rp'];       // documents to a customer (Trade Management, Sales Entry)
+  sa: 'Stock Adjustment', st: 'Stock Transfer', rsv: 'Stock Reservation', pv: 'Payment Voucher', rv: 'Receipt Voucher',
+  co: 'Customer Outstanding Statement', cl: 'Customer Ledger Statement', cn: 'Credit Note', ca: 'Customer Aging Statement' };
+const SALES_KEYS = ['qt', 'so', 'dn', 'pi', 'ti', 'pos', 'souq', 'se', 'sr', 'rp', 'cn'];       // documents to a customer (Trade Management, Sales Entry)
 const SUPPLY_KEYS = ['sa', 'st', 'rsv'];                  // Supply Management documents (company and stock points, no supplier)
 let companyProfilePromise = null;
 function companyProfile() {
@@ -27637,6 +29174,13 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
       meta: [['SR No', doc.code], ['Return Date', pbDate(doc.returnDate)], ['Delivery Note Ref', doc.deliveryNoteCode], ['Sales Entry Ref', doc.salesEntryCode], ['Customer PO No', doc.customerPo],
         ['Return Reason', doc.returnReason], ['Return To', doc.warehouseName], ['Refund Mode', doc.refundMode], ['Currency', doc.currency]],
     }),
+    // A credit note: the customer as Buyer; CN No · Date · the invoice it is against, then its type, return and how it settles.
+    cn: () => ({
+      party: buyer(),
+      meta: [['Credit Note No', doc.code], ['Credit Note Date', pbDate(doc.creditNoteDate)], ['Invoice Ref', doc.invoiceCode],
+        ['Invoice Date', doc.invoiceDate ? pbDate(doc.invoiceDate) : ''], ['Customer PO No', doc.customerPo], ['Credit Note Type', doc.creditNoteType],
+        ['Return Ref', doc.salesReturnCode], ['Stock Point', doc.warehouseName], ['Settlement', doc.settlement], ['Currency', doc.currency]],
+    }),
     // A purchase return: the supplier with its details; PRT No · Return Date · PO / GRN Ref · Supplier Inv No, then why,
     // where from and how it is settled.
     prt: () => ({
@@ -27657,6 +29201,30 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     // Payment / Receipt Voucher: this company (Paid By / Received By) beside the payee / payer, then the voucher's details.
     pv: () => vchSheetLayout(doc, { supplierLines: supplierLines(supplier), customer }),
     rv: () => vchSheetLayout(doc, { supplierLines: supplierLines(supplier), customer }),
+    // Customer Outstanding (coutPdf): this company beside the customer (or All Customers), then the statement's details.
+    co: () => ({
+      buyerLabel: 'Company',
+      party: { label: 'Customer', name: doc.scopeName, lines: doc.scopeLines || [] },
+      cols: 4,
+      meta: [['Statement Date', vchDate(doc.asOf)], ['Customers', String(doc.customerCount)], ['Pending Invoices', String(doc.items.length)],
+        ['Currency', doc.currency], ['Filter', doc.filterText, 'full']],
+    }),
+    // Customer Ledger (clExportPdf): this company beside the customer, then the statement's dates and summary.
+    cl: () => ({
+      buyerLabel: 'Company',
+      party: { label: 'Customer', name: doc.scopeName, lines: doc.scopeLines || [] },
+      cols: 4,
+      meta: [['Period', doc.periodText], ['Statement Date', vchDate(doc.asOf)], ['Currency', doc.currency], ['Transactions', String(doc.entryCount)],
+        ['Transaction Type', doc.typeText], ['Opening Balance', doc.clOpening], ['Closing Balance', doc.clClosing], ['Filter', doc.searchText]],
+    }),
+    // Customer Aging (caPdf): this company beside the customer (or All Customers), then the statement's details.
+    ca: () => ({
+      buyerLabel: 'Company',
+      party: { label: 'Customer', name: doc.scopeName, lines: doc.scopeLines || [] },
+      cols: 4,
+      meta: [['Statement Date', vchDate(doc.asOf)], ['Aged By', 'Days past due date'], [doc.caCustomer ? 'Invoices' : 'Customers', String(doc.caCustomer ? doc.items.length : doc.customerCount)],
+        ['Currency', doc.currency], ['Filter', doc.filterText, 'full']],
+    }),
     rp: () => ({
       party: buyer(),
       meta: [['SRP No', doc.code], ['Replacement Date', pbDate(doc.replacementDate)], ['Delivery Note Ref', doc.deliveryNoteCode], ['Sales Entry Ref', doc.salesEntryCode],
@@ -27672,9 +29240,9 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     : pbNum(l.quantity) * pbNum(l.price) > 0 ? pbNum(l.discountAmount) / (pbNum(l.quantity) * pbNum(l.price)) * 100 : 0);
   const grnMoney = value => pbNum(value).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });   // 12,946.500
   const columns = [
-    [['grn', 'pe', 'se', 'sr', 'prt', 'pv', 'rv'].includes(spec.key) ? '#' : 'SL.NO', 'sno', (l, i) => i + 1],
+    [['grn', 'pe', 'se', 'sr', 'prt', 'pv', 'rv', 'co', 'cl', 'cn', 'ca'].includes(spec.key) ? '#' : 'SL.NO', 'sno', (l, i) => i + 1],
     ...(spec.key === 'pr' ? [['Item Code', 'code', l => l.itemCode]] : []),
-    [voucher ? (doc.vchBook ? 'Invoice Number' : 'Ledger Account / Particulars') : 'Item Name', 'name', l => l.itemName],
+    [voucher ? (doc.vchBook ? 'Invoice Number' : 'Ledger Account / Particulars') : spec.key === 'co' ? 'Customer' : spec.key === 'ca' ? (doc.caCustomer ? 'Invoice No' : 'Customer Name') : spec.key === 'cl' ? 'Date' : 'Item Name', 'name', l => l.itemName],
     // A multi-supplier sales order's All Suppliers copy: each line's supplier, after the item.
     ...(doc.showLineSupplier ? [['Supplier', 'supplier', l => l.supplierName]] : []),
     ...{
@@ -27696,6 +29264,9 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     sr: [['Return Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit], ['Condition', 'center', l => l.condition],
       [`Unit Price (${BASE_CURRENCY})`, 'num', l => pbAmount(l.price)],
       ['VAT (%)', 'num', l => pbNum(l.vatRate).toFixed(2)], ['Total Price', 'num total', l => pbAmount(l.lineTotal)]],
+    // A credit note: quantity × rate less the line's discount, VAT added on top.
+    cn: [['Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit], [`Rate (${BASE_CURRENCY})`, 'num', l => pbAmount(l.price)],
+      ['Discount', 'num', l => pbAmount(l.discountAmount)], ['VAT (%)', 'num', l => pbNum(l.vatRate).toFixed(2)], ['Line Total', 'num total', l => pbAmount(l.lineTotal)]],
     // A purchase return: the quantity received and returned, and the condition of the goods.
     prt: [['Received Qty', 'num', l => qty(l.receivedQty)], ['Return Qty', 'num', l => qty(l.quantity)], ['Unit', 'num', l => l.unit],
       ['Condition', 'center', l => l.condition], [`Unit Price (${BASE_CURRENCY})`, 'num', l => pbAmount(l.price)],
@@ -27721,7 +29292,18 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
     pv: [['Type of Ref', 'center', l => l.refType],
       ...(doc.vchBook ? [['Invoice Date', 'center', l => l.dateText], [`Invoice Amount (${doc.currency})`, 'num', l => l.refAmountText]] : []),
       [`Amount (${doc.currency})`, 'num total', l => pbAmount(l.amount)]],
-    }[SUPPLY_KEYS.includes(spec.key) ? spec.key : ['so', 'pi', 'ti', 'pos', 'souq'].includes(spec.key) ? 'so' : spec.key === 'pe' || spec.key === 'se' ? 'pe' : ['sr', 'rp', 'prt', 'prp'].includes(spec.key) ? spec.key : spec.kind],
+    // Customer Outstanding: each pending invoice with its terms, age, bill, what was received and the balance.
+    co: [['Terms', 'center', l => l.terms], ['Invoice No', 'code', l => l.number], ['Invoice Date', 'center', l => l.dateText],
+      ['Days Since Invoice', 'center', l => l.daysText], [`Bill Amount (${doc.currency})`, 'num', l => pbAmount(l.amount)],
+      ['Received', 'num', l => pbAmount(l.received)], ['Balance', 'num total', l => pbAmount(l.balance)]],
+    // Customer Ledger: each entry with its voucher, type, reference, debit, credit and the balance after it.
+    cl: [['Voucher No', 'code', l => l.number], ['Transaction Type', 'center', l => l.typeText], ['Reference', 'center', l => l.reference],
+      [`Debit (${doc.currency})`, 'num', l => l.debit], [`Credit (${doc.currency})`, 'num', l => l.credit], ['Balance', 'num total', l => l.balanceText]],
+    // Customer Aging: each customer (or each invoice of one customer) by days past the due date.
+    ca: [...(doc.caCustomer ? [['Type', 'center', l => l.code], ['Invoice Date', 'center', l => l.dateText], ['Due Date', 'center', l => l.dueText]] : [['Code', 'code', l => l.code]]),
+      ['Not Due', 'num', l => pbAmount(l.notDue)], ['1–30', 'num', l => pbAmount(l.d1_30)], ['31–60', 'num', l => pbAmount(l.d31_60)],
+      ['61–90', 'num', l => pbAmount(l.d61_90)], ['Above 90', 'num', l => pbAmount(l.over90)], [`Total (${doc.currency})`, 'num total', l => pbAmount(l.total)]],
+    }[SUPPLY_KEYS.includes(spec.key) ? spec.key : ['so', 'pi', 'ti', 'pos', 'souq'].includes(spec.key) ? 'so' : spec.key === 'pe' || spec.key === 'se' ? 'pe' : ['sr', 'rp', 'prt', 'prp', 'cn'].includes(spec.key) ? spec.key : spec.kind],
   ];
   const cellClass = kind => kind.split(' ').map(part => `ps-c-${part}`).join(' ');
 
@@ -27833,8 +29415,8 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   parts.push(box);
 
   parts.push(el('div', 'ps-section-title', { pr: 'Requested Items', rfq: 'Requested Items', po: 'Ordered Items', grn: 'Received & Accepted Items',
-    qt: 'Quoted Items', so: 'Ordered Items', dn: 'Delivered Items', pi: 'Invoiced Items', ti: 'Invoiced Items', pe: 'Ordered Items', se: 'Sold Items', sr: 'Returned Items', prt: 'Returned Items', prp: 'Replacement Items',
-    sa: 'Adjusted Items', st: 'Transferred Items', rsv: 'Reserved Items', pv: 'Payment Details', rv: 'Receipt Details' }[spec.key]));
+    qt: 'Quoted Items', so: 'Ordered Items', dn: 'Delivered Items', pi: 'Invoiced Items', ti: 'Invoiced Items', pe: 'Ordered Items', se: 'Sold Items', sr: 'Returned Items', cn: 'Credited Items', prt: 'Returned Items', prp: 'Replacement Items',
+    sa: 'Adjusted Items', st: 'Transferred Items', rsv: 'Reserved Items', pv: 'Payment Details', rv: 'Receipt Details', co: 'Outstanding Invoices', cl: 'Transactions', ca: doc.caCustomer ? 'Unpaid Invoices by Age' : 'Customers by Age' }[spec.key]));
   const table = el('table', `ps-table ps-table-${spec.kind}${noPrices ? ' ps-table-noprices' : ''}${spec.key === 'po' ? ' ps-table-pdoc' : ''}`);
   const thead = el('thead');
   const headRow = el('tr');
@@ -27876,8 +29458,8 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
   // Remarks & Notes and the PO's Certification Required on the left, the totals on the right.
   const bottom = el('div', noPrices ? 'ps-bottom ps-bottom-count' : 'ps-bottom');   // Inspection Mode: the count box runs the full width
   const side = el('div', 'ps-side');
-  if (voucher) {
-    for (const [label, value] of [['Amount in Words', doc.vchWords], ['Narration', doc.narration]]) {
+  if (voucher || spec.key === 'co' || spec.key === 'cl' || spec.key === 'ca') {
+    for (const [label, value] of spec.key === 'co' ? [['Outstanding in Words', doc.coWords]] : spec.key === 'ca' ? [['Outstanding in Words', doc.caWords]] : spec.key === 'cl' ? [['Closing Balance in Words', doc.clWords]] : [['Amount in Words', doc.vchWords], ['Narration', doc.narration]]) {
       if (!String(value ?? '').trim()) continue;
       const box = el('div', 'ps-remarks');
       box.append(el('div', 'ps-label', label), el('div', 'ps-remarks-text', value));
@@ -27952,6 +29534,37 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
       totals.append(row);
     }
     bottom.append(totals);
+  } else if (spec.key === 'co') {
+    // Customer Outstanding: the bills, what was received and what is still to be received.
+    const totals = el('dl', 'ps-totals');
+    for (const [label, value, grand] of [['Total Bill Amount', doc.coBill], ['Total Received', doc.coReceived], ['Total Outstanding', doc.coTotal, true]]) {
+      const row = el('div', grand ? 'ps-total-grand' : '');
+      row.append(el('dt', '', `${label}:`), el('dd', '', `${pbAmount(value)} ${doc.currency}`));
+      totals.append(row);
+    }
+    bottom.append(totals);
+  } else if (spec.key === 'ca') {
+    // Customer Aging: each bucket (a zero one left out), the overdue part and the total outstanding.
+    const totals = el('dl', 'ps-totals');
+    const t = doc.caTotals;
+    for (const [label, value, grand] of [['Not Due', t.notDue], ['1–30 Days', t.d1_30], ['31–60 Days', t.d31_60], ['61–90 Days', t.d61_90], ['Above 90 Days', t.over90],
+      ['Total Overdue', t.overdue], ['Total Outstanding', t.total, true]]) {
+      if (!grand && label !== 'Total Overdue' && Math.abs(value) < 0.0005) continue;
+      const row = el('div', grand ? 'ps-total-grand' : '');
+      row.append(el('dt', '', `${label}:`), el('dd', '', `${pbAmount(value)} ${doc.currency}`));
+      totals.append(row);
+    }
+    bottom.append(totals);
+  } else if (spec.key === 'cl') {
+    // Customer Ledger: Opening Balance + Total Debit − Total Credit = Closing Balance.
+    const totals = el('dl', 'ps-totals');
+    for (const [label, value, grand] of [['Opening Balance', doc.clOpening], ['Total Debit', `${pbAmount(doc.clDebit)}`], ['Total Credit', `${pbAmount(doc.clCredit)}`],
+      ['Closing Balance', doc.clClosing, true]]) {
+      const row = el('div', grand ? 'ps-total-grand' : '');
+      row.append(el('dt', '', `${label}:`), el('dd', '', `${value} ${doc.currency}`));
+      totals.append(row);
+    }
+    bottom.append(totals);
   } else if (spec.key === 'rp' || spec.key === 'prp') {
     // A sales / purchase replacement: the returned and replacement values, the VAT on the difference, then the Price
     // Difference (below 0: owed to the buyer, or owed by the supplier). A zero discount or charge is left out.
@@ -27963,6 +29576,18 @@ async function fillPurchaseSheet(sheet, spec, doc, { screen = false, supplier: c
       if (!kind?.startsWith('grand') && (label === 'Discount' || label.startsWith('Handling')) && !pbNum(value)) continue;
       const row = el('div', kind === 'grand' ? 'ps-total-grand' : kind === 'discount' ? 'ps-total-discount' : '');
       row.append(el('dt', '', `${label}:`), el('dd', '', `${kind === 'discount' ? '-' : ''}${pbAmount(value)}${currency}`));
+      totals.append(row);
+    }
+    bottom.append(totals);
+  } else if (spec.key === 'cn') {
+    // A credit note: Subtotal, Total Discount, VAT, Deduction and Total Credit Amount (how it settles is not printed).
+    const totals = el('dl', 'ps-totals');
+    const currency = ` ${BASE_CURRENCY}`;
+    for (const [label, value, kind] of [['Subtotal (Excl. VAT)', doc.subtotal], ['Total Discount', doc.lineDiscount, 'minus'],
+      ['VAT Amount', doc.vatAmount], ['Deduction Amount', doc.deductionAmount, 'minus'], ['Total Credit Amount', doc.grandTotal, 'grand']]) {
+      if (kind === 'minus' && !pbNum(value)) continue;
+      const row = el('div', kind === 'grand' ? 'ps-total-grand' : kind === 'minus' ? 'ps-total-discount' : '');
+      row.append(el('dt', '', `${label}:`), el('dd', '', `${kind === 'minus' ? '-' : ''}${pbAmount(value)}${currency}`));
       totals.append(row);
     }
     bottom.append(totals);
@@ -28296,7 +29921,8 @@ async function printPurchaseDocument(spec, id, row = null) {
   companyLetterhead();
   warmPreviewParty(spec, row);
   let doc;
-  try { doc = await previewData(spec, id); } catch (error) { showToast('The document could not be opened', error.message, true); return; }
+  // spec.doc: a page's own document, not one saved behind an API (the Customer Outstanding statement).
+  try { doc = spec.doc ? structuredClone(spec.doc) : await previewData(spec, id); } catch (error) { showToast('The document could not be opened', error.message, true); return; }
   const dialog = byId('pb-preview');
   // A Quotation Request: the Supplier switch shows All Suppliers (one copy naming them all, the first choice) or
   // the copy for one supplier, with that supplier's details. With a single supplier it is addressed to it.
@@ -28311,7 +29937,7 @@ async function printPurchaseDocument(spec, id, row = null) {
   previewDoc.hidePrices = false;
   syncPriceToggle();
   byId('pv-title').textContent = `${PB_TITLES[spec.key]} • ${doc.code}`;
-  dialog.querySelector('.pv-kicker').textContent = ['pv', 'rv'].includes(spec.key) ? 'Accounting Document' : 'Procurement Document';
+  dialog.querySelector('.pv-kicker').textContent = ['pv', 'rv', 'co', 'cl', 'cn', 'ca'].includes(spec.key) ? 'Accounting Document' : 'Procurement Document';
   if (!dialog.open) dialog.showModal();
   dialog.querySelector('[data-pv="print"]').focus();
   await showPreviewSheet();
@@ -28465,6 +30091,9 @@ function initPurchaseBook() {
   stkInit();                                  // Supply Management › Stock Ledger
   itrInit();                                  // Supply Management › Item Report
   mrgInit();                                  // Transaction Entry › Margin Report
+  coutInit();                                 // Trade Management › Receivable › Customer Outstanding
+  clInit();                                   // Trade Management › Receivable › Customer Ledger
+  caInit();                                   // Trade Management › Receivable › Customer Aging
   vchInit();                                  // Transaction Entry › Accounting › Payment Voucher, Receipt Voucher
   vchlInit();                                 // … and their lists (#/entry/payment-voucher, #/entry/receipt-voucher)
   initSealButtons();

@@ -75,6 +75,9 @@ const PERMISSION_MODULES = [
         ['key' => 'quotation', 'name' => 'Quotation'],
         ['key' => 'sales-order', 'name' => 'Sales Order'],
         ['key' => 'delivery-note', 'name' => 'Delivery Note'],
+        ['key' => 'customer-outstanding', 'name' => 'Customer Outstanding'],   // view only: what each customer still owes
+        ['key' => 'customer-ledger', 'name' => 'Customer Ledger'],             // view only: one customer's account between two dates
+        ['key' => 'customer-aging', 'name' => 'Customer Aging'],               // view only: unpaid invoices by days past due
     ]],
     ['key' => 'entry', 'name' => 'Transaction Entry', 'subs' => [
         ['key' => 'proforma-invoice', 'name' => 'Proforma Invoice'],
@@ -86,6 +89,7 @@ const PERMISSION_MODULES = [
         ['key' => 'margin-report', 'name' => 'Margin Report'],   // view only: the profit of each sale
         ['key' => 'payment-voucher', 'name' => 'Payment Voucher'],
         ['key' => 'receipt-voucher', 'name' => 'Receipt Voucher'],
+        ['key' => 'credit-note', 'name' => 'Credit Note'],
     ]],
     ['key' => 'returns', 'name' => 'Return & Replacement', 'subs' => [
         ['key' => 'sales-return', 'name' => 'Sales Return'],
@@ -138,6 +142,9 @@ const PERMISSION_ENDPOINTS = [
     'quotations'            => 'trade/quotation',
     'sales-orders'          => 'trade/sales-order',
     'delivery-notes'        => 'trade/delivery-note',
+    'customer-outstanding'  => 'trade/customer-outstanding',
+    'customer-ledger'       => 'trade/customer-ledger',
+    'customer-aging'        => 'trade/customer-aging',
     'proforma-invoices'     => 'entry/proforma-invoice',
     'tax-invoices'          => 'entry/tax-invoice',
     'pos-invoices'          => 'entry/pos',
@@ -147,6 +154,7 @@ const PERMISSION_ENDPOINTS = [
     'margin-report'         => 'entry/margin-report',
     'payment-vouchers'      => 'entry/payment-voucher',
     'receipt-vouchers'      => 'entry/receipt-voucher',
+    'credit-notes'          => 'entry/credit-note',
     'sales-returns'         => 'returns/sales-return',
     'sales-replacements'    => 'returns/sales-replacement',
     'purchase-returns'      => 'returns/purchase-return',
@@ -174,7 +182,7 @@ const PERMISSION_ADMIN_WRITES = ['company-icon', 'company-seal', 'company-profil
 const PERMISSION_ADMIN_ONLY = ['users'];
 
 /* Endpoints whose reads need the view permission too (personal records and profits no other form reads). */
-const PERMISSION_GUARDED_READS = ['employees', 'employee-files', 'documents', 'leave-approvals', 'margin-report'];
+const PERMISSION_GUARDED_READS = ['employees', 'employee-files', 'documents', 'leave-approvals', 'margin-report', 'customer-outstanding', 'customer-ledger', 'customer-aging'];
 
 const PERMISSION_DENIED = "You don't have permission to do this. Please contact your manager or admin.";
 

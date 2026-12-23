@@ -6247,6 +6247,223 @@
   </form>
 </section>
 
+<!-- CREDIT NOTE list  (#/entry/credit-note · Quick Menu › Transaction Entry › Accounting › Credit Note) -->
+<section id="cn-list-page" class="form-page form-page-auto fp-theme-purchase fp-theme-entry" aria-labelledby="cn-list-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M9 3v2h6V3"></path><path d="M12 10v6M9 13h6"></path></svg></div>
+      <h1 id="cn-list-title" class="fp-title pb-list-title">Credit Note</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>F</kbd> Filter</span>
+        <span class="fp-key"><kbd>Shift+N</kbd> New Credit Note</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" id="cn-list-back" class="fp-undo">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="fp-card ml-card">
+    <div class="ml-toolbar">
+      <h2 class="ml-heading">All Credit Notes</h2>
+      <div class="ml-tools">
+        <label class="ml-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="cn-list-search" type="search" placeholder="Search CN number, customer, customer PO..." autocomplete="off" aria-label="Search credit notes" aria-keyshortcuts="/">
+        </label>
+        <button type="button" id="cn-list-filter" class="ml-btn ml-btn-soft" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="cn-list-filter-label">Filter</span>
+        </button>
+        <a class="ml-btn ml-btn-primary" href="#/entry/credit-note/new" aria-keyshortcuts="Shift+N">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          <span>New Credit Note</span>
+        </a>
+        <button type="button" id="cn-list-import" class="ml-btn ml-btn-outline-green" aria-haspopup="dialog" aria-keyshortcuts="I" hidden>
+          <span>Import</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="ml-table-wrap">
+      <table class="ml-table pb-list-table">
+        <thead><tr id="cn-list-head"></tr></thead>
+        <tbody id="cn-list-body"></tbody>
+      </table>
+      <div id="cn-list-empty" class="table-state" hidden>No credit notes match your search.</div>
+    </div>
+
+    <div class="ml-foot">
+      <span id="cn-list-count"></span>
+      <div class="ml-pager">
+        <button type="button" class="ml-page" disabled>Previous</button>
+        <button type="button" class="ml-page ml-page-current" aria-current="page">1</button>
+        <button type="button" class="ml-page" disabled>Next</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CREDIT NOTE  (#/entry/credit-note/new). Always against one of the customer's invoices (never deleted): an unpaid
+     invoice is adjusted by it (the invoice tallies); a paid one leaves the credit with the customer for their next
+     purchase. Type Sales Return names the sales return the goods came back on (Return ID). -->
+<section id="cn-page" class="form-page form-page-auto fp-theme-purchase fp-theme-entry" aria-labelledby="cn-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M9 3v2h6V3"></path><path d="M12 10v6M9 13h6"></path></svg></div>
+      <h1 id="cn-title" class="fp-title">Credit Note</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>Enter</kbd> Next Field</span><span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Shift+X</kbd> Add Row</span><span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Ctrl+S</kbd> Save</span><span class="fp-key-sep" aria-hidden="true">·</span>
+        <span class="fp-key"><kbd>Esc</kbd> Dashboard</span>
+      </div>
+      <button type="button" id="cn-undo" class="fp-undo" title="Clear all fields" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg>
+        <span>Clear All</span>
+      </button>
+    </div>
+  </header>
+
+  <form id="cn-form" class="fp-form" novalidate>
+    <section class="fp-card">
+      <h2 class="fp-section-title">1. Credit Note Details</h2>
+      <div class="pb-grid pb-grid-4">
+        <div class="fp-field">
+          <label class="fp-label" for="cn-code">Credit Note Number</label>
+          <input id="cn-code" class="fp-input fp-input-code" type="text" readonly tabindex="-1" title="Assigned automatically when the credit note is saved">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="cn-date">Credit Note Date <span class="fp-req" aria-hidden="true">*</span></label>
+          <input id="cn-date" class="fp-input" type="date" required>
+        </div>
+        <div class="fp-field">
+          <div class="pb-label-row">
+            <label class="fp-label" for="cn-customer">Customer <span class="fp-req" aria-hidden="true">*</span></label>
+            <button type="button" id="cn-customer-new" class="pe-new" tabindex="-1" title="Create a new customer in the Customer master">+ New</button>
+          </div>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="cn-customer" class="fp-input fp-lookup" type="text" data-lookup="customer" data-lookup-cards autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Click to select customer..."><input id="cn-customer-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span></div>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="cn-invoice">Invoice Number <span class="fp-req" aria-hidden="true">*</span></label>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="cn-invoice" class="fp-input fp-lookup" type="text" data-lookup="cninvoice" data-lookup-party="cn-customer-id" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select invoice..."><input id="cn-invoice-id" type="hidden"><span class="fp-lookup-icon sr-chevron" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></div>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="cn-invoice-date">Invoice Date</label>
+          <input id="cn-invoice-date" class="fp-input sr-input-auto" type="date" readonly tabindex="-1" title="The date of the invoice picked in Invoice Number">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="cn-customer-po">Customer PO Number</label>
+          <input id="cn-customer-po" class="fp-input" type="text" maxlength="60" autocomplete="off" data-upper placeholder="E.g. PO-1001">
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="cn-type">Credit Note Type <span class="fp-req" aria-hidden="true">*</span></label>
+          <select id="cn-type" class="fp-input fp-select" data-enter-opens="true">
+            <option selected>Sales Return</option><option>Price Adjustment</option><option>Discount / Rebate</option><option>Damaged Goods</option><option>Quality Issue</option><option>Other</option>
+          </select>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="cn-return">Return ID</label>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="cn-return" class="fp-input fp-lookup" type="text" data-lookup="cnreturn" data-lookup-party="cn-customer-id" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select sales return..."><input id="cn-return-id" type="hidden"><span class="fp-lookup-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h14v20l-3-2-2 2-2-2-2 2-2-2-3 2z"></path><path d="M9 7h6M9 11h6M9 15h4"></path></svg></span></div>
+        </div>
+        <div class="fp-field">
+          <label class="fp-label" for="cn-warehouse">Stock Point</label>
+          <div class="fp-input-wrap fp-lookup-wrap"><input id="cn-warehouse" class="fp-input fp-lookup" type="text" data-lookup="warehouse" autocomplete="off" spellcheck="false" inputmode="none" aria-haspopup="dialog" placeholder="Select stock point..."><input id="cn-warehouse-id" type="hidden"><span class="fp-lookup-icon sr-chevron" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></div>
+        </div>
+        <input id="cn-currency-id" type="hidden" value="OMR">
+      </div>
+    </section>
+
+    <section class="fp-card pb-card-items">
+      <div class="fp-section-head">
+        <h2 class="fp-section-title">2. Line Items</h2>
+        <div class="pb-head-actions">
+          <input id="cn-vat-mode" type="hidden" value="exclude">
+          <button type="button" class="pb-btn pb-btn-outline" data-create-item title="Create a new item in the Item master (Alt+I)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Master Item</button>
+          <button type="button" class="pb-btn pb-btn-solid" data-add-row="items" title="Add an item row (Shift+X)" aria-keyshortcuts="Shift+X"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add Row</button>
+        </div>
+      </div>
+      <div class="fp-table-wrap pb-table-wrap">
+        <table class="fp-table pb-table pb-table-priced pb-table-po pb-table-cn">
+          <thead><tr><th class="pb-col-sno">#</th><th class="pb-col-code">Item Code</th><th class="pb-col-name">Item Name</th><th class="pb-col-unit">Unit</th><th class="pb-col-num">Quantity</th><th class="pb-col-num">Rate</th><th class="pb-col-num">Discount</th><th class="pb-col-pct">VAT %</th><th class="pb-col-total">Line Total</th><th class="pb-col-act">Action</th></tr></thead>
+          <tbody id="cn-items"></tbody>
+        </table>
+      </div>
+      <div class="pe-items-foot"><span>Tip: press <kbd>Shift+X</kbd> to add a new row.</span><span>Total Items: <strong id="cn-item-count">1</strong></span></div>
+    </section>
+
+    <div class="pb-pair-summary pb-pair-po">
+      <section class="fp-card">
+        <h2 class="fp-section-title">3. Remarks &amp; Notes &amp; PDF Print Configuration</h2>
+        <div class="fp-field">
+          <div class="pb-label-row">
+            <label class="fp-label" id="cn-remarks-label" for="cn-remarks-editor">Remarks</label>
+            <span class="pb-editor-hint"><span aria-hidden="true">●</span> Select text to make Bold or change Color</span>
+          </div>
+          <input id="cn-remarks" type="hidden">
+          <div class="pb-editor">
+            <div class="pb-editor-bar" role="toolbar" aria-label="Remarks &amp; Notes formatting" aria-controls="cn-remarks-editor">
+              <button type="button" class="pb-tool" data-cmd="bold" title="Bold (Ctrl+B)" tabindex="-1"><b>B</b> Bold</button>
+              <button type="button" class="pb-tool pb-tool-sq" data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic" tabindex="-1"><i>I</i></button>
+              <button type="button" class="pb-tool pb-tool-sq" data-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline" tabindex="-1"><u>U</u></button>
+              <span class="pb-tool-sep" aria-hidden="true"></span>
+              <span class="pb-tool-label">Color:</span>
+              <button type="button" class="pb-swatch" data-colour="#0f172a" style="--swatch: #0f172a" title="Black" aria-label="Black text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#2563eb" style="--swatch: #2563eb" title="Blue" aria-label="Blue text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#0284c7" style="--swatch: #0284c7" title="Sky" aria-label="Sky blue text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#dc2626" style="--swatch: #dc2626" title="Red" aria-label="Red text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#16a34a" style="--swatch: #16a34a" title="Green" aria-label="Green text" tabindex="-1"></button>
+              <button type="button" class="pb-swatch" data-colour="#9333ea" style="--swatch: #9333ea" title="Purple" aria-label="Purple text" tabindex="-1"></button>
+              <label class="pb-tool" title="Pick any colour">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1.5"></circle><circle cx="17.5" cy="10.5" r="1.5"></circle><circle cx="8.5" cy="7.5" r="1.5"></circle><circle cx="6.5" cy="12.5" r="1.5"></circle><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a6 6 0 0 0 6-6c0-4.9-4.5-8.6-10-8.6z"></path></svg>
+                Custom<input type="color" class="pb-colour-input" data-custom-colour data-enter-skip data-transient="true" value="#dc2626" tabindex="-1" aria-label="Custom text colour">
+              </label>
+              <span class="pb-tool-sep" aria-hidden="true"></span>
+              <button type="button" class="pb-tool" data-cmd="insertUnorderedList" title="Bulleted list" tabindex="-1"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg>List</button>
+              <button type="button" class="pb-tool" data-cmd="removeFormat" title="Clear formatting of the selected text" tabindex="-1"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7V4h16v3M9 20h6M12 4v16M3 21 21 3"></path></svg>Clear</button>
+            </div>
+            <div id="cn-remarks-editor" class="pb-editor-area" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="cn-remarks-label" tabindex="0" spellcheck="true" data-placeholder="e.g. Goods received back in warehouse."></div>
+          </div>
+        </div>
+        <div class="pb-print" data-print="cn"></div>
+      </section>
+      <section class="fp-card pb-summary pb-summary-po cn-summary" aria-live="polite">
+        <h2 class="fp-section-title">4. Credit Note Summary</h2>
+        <dl class="pb-sum pb-sum-po cn-sum">
+          <div><dt>Subtotal (Excl. VAT)</dt><dd id="cn-subtotal">0.000</dd></div>
+          <div><dt>Total Discount</dt><dd id="cn-total-discount">0.000</dd></div>
+          <div><dt>VAT Amount</dt><dd id="cn-vat">0.000</dd></div>
+          <div><dt><label for="cn-deduction">Deduction Amount</label></dt><dd><input id="cn-deduction" class="fp-input pb-sum-input" type="text" inputmode="decimal" autocomplete="off" value="0.000" title="Taken off the credit, e.g. a restocking or handling charge"></dd></div>
+          <div class="pb-sum-grand"><dt>Total Credit Amount <span id="cn-grand-currency" hidden>OMR</span></dt><dd id="cn-grand">0.000</dd></div>
+          <!-- No document discount or shipping: kept at 0 for the shared totals. -->
+          <input id="cn-discount" type="hidden" value="0.000"><input id="cn-shipping" type="hidden" value="0.000"><span id="cn-vat-label" hidden></span>
+        </dl>
+        <!-- How the credit settles: against what is left of the invoice, the rest kept as the customer's credit. -->
+        <dl id="cn-settle" class="cn-settle" hidden>
+          <div><dt>Invoice Balance</dt><dd id="cn-settle-balance">0.000</dd></div>
+          <div><dt>Adjusted Against Invoice</dt><dd id="cn-settle-adjusted">0.000</dd></div>
+          <div class="cn-settle-credit"><dt>Customer Credit (next purchase)</dt><dd id="cn-settle-credit">0.000</dd></div>
+          <p id="cn-settle-note" class="cn-settle-note"></p>
+        </dl>
+      </section>
+    </div>
+
+    <div class="fp-footer">
+      <div class="fp-actions">
+        <button type="button" id="cn-back" class="fp-btn fp-btn-secondary">Cancel</button>
+        <button type="button" id="cn-save" class="fp-btn fp-btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8M7 3v5h8"></path></svg><span id="cn-save-label">Save Credit Note</span></button>
+      </div>
+    </div>
+  </form>
+</section>
+
 <!-- SALES REPLACEMENT list  (#/returns/sales-replacement) -->
 <section id="rp-list-page" class="form-page form-page-auto fp-theme-purchase fp-theme-return" aria-labelledby="rp-list-title" hidden>
   <header class="fp-header">
@@ -7571,6 +7788,384 @@
   </dialog>
 </section>
 
+<!-- CUSTOMER OUTSTANDING  (#/trade/customer-outstanding · Quick Menu › Trade Management › Receivable). Every invoice a
+     customer has not paid in full: sales entries, tax invoices no sales entry records yet and opening balances, less
+     what receipt vouchers set against them (api/customer-outstanding.php). The cards, search, Filter (#pb-filter), View
+     (the invoice and its receipts), Import (the Customer import: customers with their opening balances) and Export
+     (Excel or PDF). dashboard.js "Customer Outstanding". -->
+<section id="cout-page" class="form-page form-page-auto fp-theme-sales cout" aria-labelledby="cout-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path></svg></div>
+      <h1 id="cout-title" class="fp-title">Customer Outstanding</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" class="fp-undo" data-cout="back">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="cout-kpis">
+    <div class="cout-kpi"><span class="cout-kpi-label">Total Customers</span><strong id="cout-kpi-customers">0</strong><span class="cout-kpi-note" id="cout-kpi-customers-note">&nbsp;</span></div>
+    <div class="cout-kpi"><span class="cout-kpi-label">Total Outstanding</span><strong id="cout-kpi-total">0.000</strong><span class="cout-kpi-note" id="cout-kpi-total-note">&nbsp;</span></div>
+    <div class="cout-kpi"><span class="cout-kpi-label">This Year Outstanding</span><strong id="cout-kpi-year">0.000</strong><span class="cout-kpi-note" id="cout-kpi-year-note">&nbsp;</span></div>
+    <div class="cout-kpi"><span class="cout-kpi-label">This Month Outstanding</span><strong id="cout-kpi-month">0.000</strong><span class="cout-kpi-note" id="cout-kpi-month-note">&nbsp;</span></div>
+  </div>
+
+  <div class="fp-card ml-card cout-card">
+    <div class="ml-toolbar">
+      <h2 class="ml-heading">Outstanding Customers <small class="cout-asof" id="cout-asof"></small></h2>
+      <div class="ml-tools">
+        <label class="ml-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="cout-search" type="search" placeholder="Search customer, invoice..." autocomplete="off" spellcheck="false" aria-label="Search customers and invoices" aria-keyshortcuts="/">
+        </label>
+        <button type="button" id="cout-filter" class="ml-btn ml-btn-soft" data-cout="filter" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span id="cout-filter-label">Filter</span>
+        </button>
+        <button type="button" class="ml-btn ml-btn-primary" data-cout="import" aria-haspopup="dialog" aria-keyshortcuts="I" title="Import customers with their opening balances">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m17 8-5-5-5 5"></path><path d="M12 3v12"></path></svg>
+          <span>Import</span>
+        </button>
+      </div>
+    </div>
+    <div class="ml-table-wrap">
+      <table class="ml-table cout-table">
+        <thead><tr>
+          <th>Customer</th><th>Terms</th><th>Pending Invoice</th><th>Invoice Date</th><th>Days Since Invoice</th>
+          <th class="num">Bill Amount</th><th class="num">Received</th><th class="num">Balance</th><th class="center">Actions</th>
+        </tr></thead>
+        <tbody id="cout-body"></tbody>
+      </table>
+      <div id="cout-empty" class="table-state" hidden>Loading…</div>
+    </div>
+    <div class="ml-foot"><span id="cout-count">Showing 0 of 0 invoices.</span><div class="ml-pager" id="cout-pager"></div></div>
+  </div>
+
+  <div class="cout-bottom">
+    <div><span class="cout-bottom-label">Total amount to be received</span><strong id="cout-bottom-total">0.000</strong></div>
+    <button type="button" class="ml-btn ml-btn-green" data-cout="export" aria-haspopup="dialog" aria-keyshortcuts="E"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"></path></svg>Export</button>
+  </div>
+
+  <!-- View: the invoice, its receipts and the customer's other pending invoices. -->
+  <dialog id="cout-view" class="stk-hist cout-view" aria-labelledby="cout-view-title">
+    <div class="stk-hist-head">
+      <div>
+        <span class="stk-hist-kicker">Customer Outstanding</span>
+        <h2 id="cout-view-title"></h2>
+        <p class="stk-hist-meta" id="cout-view-meta"></p>
+      </div>
+      <button type="button" class="lk-close" data-cout="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="stk-hist-body" tabindex="-1">
+      <div class="stk-hist-kpis" id="cout-view-kpis"></div>
+      <h3 class="cout-view-sub">Receipts against this invoice</h3>
+      <div class="ml-table-wrap stk-hist-table">
+        <table class="ml-table cout-mini">
+          <thead><tr><th>Receipt Voucher</th><th>Date</th><th>Mode</th><th>Status</th><th class="num">Amount</th></tr></thead>
+          <tbody id="cout-view-receipts"></tbody>
+        </table>
+      </div>
+      <h3 class="cout-view-sub" id="cout-view-others-title">All pending invoices of this customer</h3>
+      <div class="ml-table-wrap stk-hist-table">
+        <table class="ml-table cout-mini">
+          <thead><tr><th>Invoice</th><th>Type</th><th>Date</th><th>Days</th><th class="num">Bill Amount</th><th class="num">Received</th><th class="num">Balance</th></tr></thead>
+          <tbody id="cout-view-others"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="stk-hist-foot">
+      <button type="button" class="ml-btn ml-btn-soft" data-cout="view-pdf">Customer Statement PDF</button>
+      <button type="button" class="ml-btn stk-btn-plain" data-cout="close">Close</button>
+    </div>
+  </dialog>
+
+  <!-- Export: an Excel sheet or a PDF of the invoices listed (the search and Filter applied). -->
+  <dialog id="cout-export" class="cout-export" aria-labelledby="cout-export-title">
+    <div class="cout-export-head">
+      <div><h2 id="cout-export-title">Export Customer Outstanding</h2><p id="cout-export-sub">The invoices listed</p></div>
+      <button type="button" class="lk-close" data-cout="export-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="cout-export-choices">
+      <button type="button" class="cout-export-choice is-xlsx" data-cout="export-xlsx">
+        <span class="cout-export-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18M3 15h18M9 3v18"></path></svg></span>
+        <span><strong>Excel Sheet</strong><small>.xlsx, one row per invoice</small></span><kbd>X</kbd>
+      </button>
+      <button type="button" class="cout-export-choice is-pdf" data-cout="export-pdf">
+        <span class="cout-export-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M9 13h6M9 17h4"></path></svg></span>
+        <span><strong>PDF</strong><small>On the company letterhead</small></span><kbd>P</kbd>
+      </button>
+    </div>
+  </dialog>
+</section>
+
+<!-- CUSTOMER LEDGER  (#/trade/customer-ledger · Quick Menu › Trade Management › Receivable). One customer's account
+     between two dates (api/customer-ledger.php): the customer's details, Opening Balance + Total Debit − Total Credit =
+     Closing Balance, and every entry (sales invoices, receipts, credit notes) with the balance after it. Opens on the
+     Open Customer Ledger popup (customer, dates, transaction type); Filter (F) opens it again. View opens the
+     document's PDF; Export: an Excel sheet or a PDF. dashboard.js "Customer Ledger". -->
+<section id="cl-page" class="form-page form-page-auto fp-theme-sales cl" aria-labelledby="cl-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M9 8h6M9 12h6M9 16h4"></path></svg></div>
+      <h1 id="cl-title" class="fp-title">Customer Ledger</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>F</kbd> Filter</span>
+        <span class="fp-key"><kbd>E</kbd> Export</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" class="fp-undo" data-cl="back">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="cl-top">
+    <dl class="cl-info">
+      <div><dt>Customer Code</dt><dd class="cl-mono" id="cl-code">—</dd></div>
+      <div><dt>Customer Name</dt><dd id="cl-name">—</dd></div>
+      <div><dt>Currency</dt><dd class="cl-mono" id="cl-currency">—</dd></div>
+      <div><dt>Credit Days</dt><dd class="cl-mono" id="cl-terms">—</dd></div>
+    </dl>
+    <dl class="cl-sum">
+      <div><dt>Opening Balance</dt><dd id="cl-opening">—</dd></div>
+      <div><dt>Total Debit</dt><dd id="cl-debit">—</dd></div>
+      <div><dt>Total Credit</dt><dd id="cl-credit">—</dd></div>
+      <div><dt>Closing Balance</dt><dd id="cl-closing">—</dd></div>
+    </dl>
+  </div>
+
+  <div class="fp-card ml-card cl-card">
+    <div class="ml-toolbar">
+      <h2 class="ml-heading cl-heading">Transactions <small class="cl-period" id="cl-period"></small></h2>
+      <div class="ml-tools">
+        <label class="ml-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="cl-search" type="search" placeholder="Search voucher, reference..." autocomplete="off" spellcheck="false" aria-label="Search transactions" aria-keyshortcuts="/">
+        </label>
+        <button type="button" id="cl-filter" class="ml-btn ml-btn-soft" data-cl="filter" aria-haspopup="dialog" aria-keyshortcuts="F">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"></path></svg>
+          <span>Filter</span>
+        </button>
+        <button type="button" id="cl-export" class="ml-btn ml-btn-green" data-cl="export" aria-haspopup="dialog" aria-keyshortcuts="E">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"></path></svg>
+          <span>Export</span>
+        </button>
+      </div>
+    </div>
+    <div class="ml-table-wrap">
+      <table class="ml-table cl-table">
+        <thead><tr>
+          <th>Date</th><th>Voucher No.</th><th>Transaction Type</th><th>Reference</th>
+          <th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th><th class="center">Actions</th>
+        </tr></thead>
+        <tbody id="cl-body"></tbody>
+      </table>
+      <div id="cl-empty" class="table-state" hidden></div>
+    </div>
+    <div class="ml-foot"><span id="cl-count"></span><div class="ml-pager" id="cl-pager"></div></div>
+  </div>
+
+  <!-- View: the document behind a row: its details, items and totals, and what was received or allocated (dashboard.js clView). -->
+  <dialog id="cl-view" class="stk-hist cl-view" aria-labelledby="cl-view-title">
+    <div class="stk-hist-head">
+      <div>
+        <span class="stk-hist-kicker cl-view-kicker" id="cl-view-kicker"></span>
+        <h2 id="cl-view-title"></h2>
+        <p class="stk-hist-meta" id="cl-view-meta"></p>
+      </div>
+      <button type="button" class="lk-close" data-cl="view-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="stk-hist-body" tabindex="-1" id="cl-view-body"></div>
+    <div class="stk-hist-foot">
+      <button type="button" class="ml-btn stk-btn-plain" data-cl="view-close">Close</button>
+    </div>
+  </dialog>
+
+  <!-- Export: an Excel sheet or a PDF statement of the transactions listed (the search and transaction type applied). -->
+  <dialog id="cl-export-dlg" class="cout-export" aria-labelledby="cl-export-title">
+    <div class="cout-export-head">
+      <div><h2 id="cl-export-title">Export Customer Ledger</h2><p id="cl-export-sub">The transactions listed</p></div>
+      <button type="button" class="lk-close" data-cl="export-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="cout-export-choices">
+      <button type="button" class="cout-export-choice is-xlsx" data-cl="export-xlsx">
+        <span class="cout-export-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18M3 15h18M9 3v18"></path></svg></span>
+        <span><strong>Excel Sheet</strong><small>.xlsx, one row per transaction</small></span><kbd>X</kbd>
+      </button>
+      <button type="button" class="cout-export-choice is-pdf" data-cl="export-pdf">
+        <span class="cout-export-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M9 13h6M9 17h4"></path></svg></span>
+        <span><strong>PDF</strong><small>On the company letterhead</small></span><kbd>P</kbd>
+      </button>
+    </div>
+  </dialog>
+
+  <!-- The shared Select Customer popup (#lookup) fills this hidden field; picking a customer opens the popup below. -->
+  <form id="cl-cust-form" class="cl-cust-form" hidden><span><input id="cl-cust-field" type="text" data-lookup="customer" tabindex="-1" aria-hidden="true"><input id="cl-cust-id" type="hidden"></span></form>
+
+  <!-- Open Customer Ledger: the customer picked (Change opens Select Customer again), the dates and the transaction type. -->
+  <dialog id="cl-open" class="cl-open" aria-labelledby="cl-open-title">
+    <form method="dialog" id="cl-open-form" novalidate>
+      <div class="cl-open-head">
+        <h2 id="cl-open-title">Open Customer Ledger</h2>
+        <button type="button" class="lk-close" data-cl="open-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+      </div>
+      <div class="cl-open-body">
+        <label class="cl-field cl-field-full">
+          <span>Customer</span>
+          <span class="cl-cust">
+            <input id="cl-open-customer" class="fp-input" type="text" readonly placeholder="Choose a customer" title="Change the customer (Enter)" aria-haspopup="dialog">
+            <button type="button" class="ml-btn ml-btn-soft cl-cust-change" data-cl="change-customer" tabindex="-1">Change</button>
+          </span>
+          <small class="cl-field-error" id="cl-open-customer-error" hidden></small>
+        </label>
+        <label class="cl-field"><span>From date</span><input id="cl-open-from" class="fp-input" type="date"></label>
+        <label class="cl-field"><span>To date</span><input id="cl-open-to" class="fp-input" type="date"></label>
+        <small class="cl-field-error cl-field-full" id="cl-open-date-error" hidden></small>
+        <label class="cl-field cl-field-full">
+          <span>Transaction type</span>
+          <select id="cl-open-type" class="fp-input">
+            <option value="">All transactions</option>
+            <option value="invoice">Sales invoices</option>
+            <option value="receipt">Receipts</option>
+            <option value="credit">Credit notes</option>
+          </select>
+        </label>
+      </div>
+      <div class="cl-open-foot">
+        <button type="button" class="ml-btn stk-btn-plain" data-cl="open-close">Cancel</button>
+        <button type="submit" class="ml-btn ml-btn-primary" id="cl-open-next">Next</button>
+      </div>
+    </form>
+  </dialog>
+</section>
+
+<!-- CUSTOMER AGING  (#/trade/customer-aging · Quick Menu › Trade Management › Receivable › A). The invoices Customer
+     Outstanding lists, by days past their due date (invoice date + the customer's credit days): Not Due, 1–30, 31–60,
+     61–90 and Above 90 days, one row per customer (api/customer-aging.php). The cards, the bucket strip, search (/),
+     View (Enter: the customer's invoices by age) and Export (E: Excel or PDF). dashboard.js "Customer Aging". -->
+<section id="ca-page" class="form-page form-page-auto fp-theme-sales ca" aria-labelledby="ca-title" hidden>
+  <header class="fp-header">
+    <div class="fp-brand">
+      <div class="fp-brand-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></div>
+      <h1 id="ca-title" class="fp-title">Customer Aging</h1>
+    </div>
+    <div class="fp-header-side">
+      <div class="fp-keys" aria-label="Keyboard shortcuts">
+        <span class="fp-key"><kbd>/</kbd> Search</span>
+        <span class="fp-key"><kbd>E</kbd> Export</span>
+        <span class="fp-key"><kbd>Esc</kbd> Back</span>
+      </div>
+      <button type="button" class="fp-undo" data-ca="back">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"></path></svg>
+        <span>Back</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="ca-cards">
+    <div class="ca-card is-overdue">
+      <span class="ca-card-label">Total Overdue</span>
+      <div class="ca-card-row"><span class="ca-card-count" id="ca-overdue-note">0 invoices</span><strong id="ca-overdue">0.000</strong></div>
+    </div>
+    <div class="ca-card is-notdue">
+      <span class="ca-card-label">Total Not Due</span>
+      <div class="ca-card-row"><span class="ca-card-count" id="ca-notdue-note">0 invoices</span><strong id="ca-notdue">0.000</strong></div>
+    </div>
+  </div>
+
+  <div class="ca-buckets" id="ca-buckets">
+    <div class="ca-bucket is-notdue"><span>Not Due</span><strong data-ca-total="notDue">0.000</strong></div>
+    <div class="ca-bucket is-b1"><span>1–30 Days</span><strong data-ca-total="d1_30">0.000</strong></div>
+    <div class="ca-bucket is-b2"><span>31–60 Days</span><strong data-ca-total="d31_60">0.000</strong></div>
+    <div class="ca-bucket is-b3"><span>61–90 Days</span><strong data-ca-total="d61_90">0.000</strong></div>
+    <div class="ca-bucket is-b4"><span>Above 90 Days</span><strong data-ca-total="over90">0.000</strong></div>
+    <div class="ca-bucket is-total"><span>Total Outstanding</span><strong data-ca-total="total">0.000</strong></div>
+  </div>
+
+  <div class="fp-card ml-card ca-table-card">
+    <div class="ml-toolbar">
+      <h2 class="ml-heading">All Customers <small class="cout-asof" id="ca-asof"></small></h2>
+      <div class="ml-tools">
+        <label class="ml-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="ca-search" type="search" placeholder="Search customer or code..." autocomplete="off" spellcheck="false" aria-label="Search customers" aria-keyshortcuts="/">
+        </label>
+        <button type="button" class="ml-btn ml-btn-green" data-ca="export" aria-haspopup="dialog" aria-keyshortcuts="E">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"></path></svg>
+          <span>Export</span>
+        </button>
+      </div>
+    </div>
+    <div class="ml-table-wrap">
+      <table class="ml-table cout-table ca-table">
+        <thead><tr>
+          <th>Code</th><th>Customer Name</th><th class="num">Not Due</th><th class="num">1–30</th><th class="num">31–60</th>
+          <th class="num">61–90</th><th class="num">Above 90</th><th class="num">Total</th>
+        </tr><tr id="ca-total-row" class="ca-total-row" hidden></tr></thead>
+        <tbody id="ca-body"></tbody>
+      </table>
+      <div id="ca-empty" class="table-state" hidden>Loading…</div>
+    </div>
+    <div class="ml-foot"><span id="ca-count">Showing 0 of 0 customers.</span><div class="ml-pager" id="ca-pager"></div></div>
+  </div>
+
+  <!-- View: one customer's unpaid invoices by age. -->
+  <dialog id="ca-view" class="stk-hist cout-view ca-view" aria-labelledby="ca-view-title">
+    <div class="stk-hist-head">
+      <div>
+        <span class="stk-hist-kicker">Customer Aging</span>
+        <h2 id="ca-view-title"></h2>
+        <p class="stk-hist-meta" id="ca-view-meta"></p>
+      </div>
+      <button type="button" class="lk-close" data-ca="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="stk-hist-body" tabindex="-1">
+      <div class="ca-view-buckets" id="ca-view-buckets"></div>
+      <h3 class="cout-view-sub" id="ca-view-sub">Unpaid invoices</h3>
+      <div class="ml-table-wrap stk-hist-table">
+        <table class="ml-table cout-mini">
+          <thead><tr><th>Invoice</th><th>Type</th><th>Invoice Date</th><th>Due Date</th><th>Days Past Due</th><th class="num">Bill Amount</th><th class="num">Received</th><th class="num">Balance</th></tr></thead>
+          <tbody id="ca-view-invoices"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="stk-hist-foot">
+      <button type="button" class="ml-btn ml-btn-soft" data-ca="view-pdf">Customer Aging PDF</button>
+      <button type="button" class="ml-btn stk-btn-plain" data-ca="close">Close</button>
+    </div>
+  </dialog>
+
+  <!-- Export: an Excel sheet or a PDF of the customers listed (the search applied). -->
+  <dialog id="ca-export" class="cout-export" aria-labelledby="ca-export-title">
+    <div class="cout-export-head">
+      <div><h2 id="ca-export-title">Export Customer Aging</h2><p id="ca-export-sub">The customers listed</p></div>
+      <button type="button" class="lk-close" data-ca="export-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
+    <div class="cout-export-choices">
+      <button type="button" class="cout-export-choice is-xlsx" data-ca="export-xlsx">
+        <span class="cout-export-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18M3 15h18M9 3v18"></path></svg></span>
+        <span><strong>Excel Sheet</strong><small>.xlsx, one row per customer</small></span><kbd>X</kbd>
+      </button>
+      <button type="button" class="cout-export-choice is-pdf" data-ca="export-pdf">
+        <span class="cout-export-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M9 13h6M9 17h4"></path></svg></span>
+        <span><strong>PDF</strong><small>On the company letterhead</small></span><kbd>P</kbd>
+      </button>
+    </div>
+  </dialog>
+</section>
+
 <!-- PAYMENT / RECEIPT VOUCHERS LIST  (#/entry/payment-voucher and #/entry/receipt-voucher · Quick Menu › Transaction Entry ›
      Accounting). The saved vouchers with their totals (all, cleared, pending), search and filters, View / PDF, Edit
      (#/…/edit) and Delete, pages of 10 and Export; New Payment / New Receipt opens the voucher (#/…/new).
@@ -8235,6 +8830,16 @@
   <td><input class="fp-cell fp-cell-num" data-field="price" type="text" inputmode="decimal" autocomplete="off" value="0.000" aria-label="Unit price"></td>
   <td><input class="fp-cell fp-cell-num" data-field="vatRate" type="text" inputmode="decimal" autocomplete="off" value="5" aria-label="VAT %"></td>
   <td><output class="pb-line-total" data-total>0.000</output><input type="hidden" data-field="foc" value="No"><input type="hidden" data-field="discountPct" value="0.00"><input type="hidden" data-field="discountAmount" value="0.000"></td>
+</tr></template>
+
+<!-- Credit Note line: Unit, Quantity, Rate, Discount (amount), VAT % (added on top), Line Total -->
+<template id="pb-line-cn"><tr class="fp-row" data-pb-row="cn">
+  <td data-unit-cell></td>
+  <td><input class="fp-cell fp-cell-num" data-field="quantity" type="text" inputmode="decimal" autocomplete="off" value="1" aria-label="Quantity"></td>
+  <td><input class="fp-cell fp-cell-num pb-cell-strong" data-field="price" type="text" inputmode="decimal" autocomplete="off" value="0.000" aria-label="Rate"></td>
+  <td><input class="fp-cell fp-cell-num" data-field="discountAmount" type="text" inputmode="decimal" autocomplete="off" value="0.000" aria-label="Discount amount"></td>
+  <td><input class="fp-cell fp-cell-num" data-field="vatRate" type="text" inputmode="decimal" autocomplete="off" value="5.00" aria-label="VAT %"></td>
+  <td><output class="pb-line-total" data-total>0.000</output><input type="hidden" data-field="foc" value="No"><input type="hidden" data-field="discountPct" value="0.00"></td>
 </tr></template>
 
 <!-- Purchase Return line: Brand (shown from the item), Received Qty (from the PO / GRN), Return Qty, Unit, Condition, Unit Price, VAT %, Total -->
@@ -9617,7 +10222,7 @@
         <kbd class="qm-kbd">D</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <!-- Receivable: names only, the pages are not built yet ("Not built yet"). -->
+      <!-- Receivable: Customer Outstanding (#cout-page), Customer Ledger (#cl-page) and Customer Aging (#ca-page) are built; the others are names only ("Not built yet"). -->
       <h3 class="qm-section">Receivable</h3>
       <a class="qm-item qm-item-sm" href="#/trade/customer-outstanding" data-key="o" aria-keyshortcuts="O">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
@@ -9729,7 +10334,7 @@
         <kbd class="qm-kbd">M</kbd>
         <svg class="qm-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
       </a>
-      <!-- Accounting: Payment Voucher and Receipt Voucher open the Accounting Voucher page (#vch-page); General Ledger, Credit Note and Debit Note are names only, not built yet ("Not built yet"). -->
+      <!-- Accounting: Payment Voucher and Receipt Voucher open the Accounting Voucher page (#vch-page); Credit Note opens its list (#cn-list-page); General Ledger and Debit Note are names only, not built yet ("Not built yet"). -->
       <h3 class="qm-section">Accounting</h3>
       <a class="qm-item qm-item-sm" href="#/entry/payment-voucher" data-key="v" aria-keyshortcuts="V">
         <span class="qm-icon qm-icon-sm" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20M6 15h4"></path><path d="m16 13 2 2-2 2"></path></svg></span>
