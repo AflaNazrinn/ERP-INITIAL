@@ -6115,8 +6115,7 @@ body:is([data-page="vch"], [data-page="vchl"]) {
 .sout-kpi strong { font: 800 24px/1.15 var(--font-mono); color: var(--vch-ink); overflow-wrap: anywhere; }
 .sout-kpi strong small { font-size: 14px; }
 .sout-kpi-note { font-size: 11.5px; color: var(--vch-mute); }
-.sout-kpi.is-main { border-color: var(--vch); background: var(--vch); }
-.sout-kpi.is-main .sout-kpi-label, .sout-kpi.is-main strong, .sout-kpi.is-main .sout-kpi-note { color: #fff; }
+/* Total Outstanding: not highlighted, as the other cards. */
 .sout-toolbar { flex-wrap: wrap; }
 .sout-heading { flex: 1 1 auto; display: flex; align-items: baseline; gap: 12px; margin: 0; padding-left: 10px; border-left: 4px solid var(--vch);
   font-size: 15px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--vch-ink); }
@@ -6208,9 +6207,7 @@ body[data-page="sout"] {
 .sled-sums dt { color: #3b6542; }
 .sled-sums dd { font: 800 21px/1.25 var(--font-mono); font-variant-numeric: tabular-nums; }
 .sled-sums dd small { font-size: 0.85em; }
-.sled-sums .is-main { background: var(--vch-dark); }
-.sled-sums .is-main dt { color: #dcebdd; }
-.sled-sums .is-main dd { color: #fff; }
+/* Closing Balance: not highlighted, as the other figures. */
 .sled-toolbar { flex-wrap: wrap; padding: 14px 18px; }
 .sled-heading { flex: 1 1 auto; display: flex; align-items: baseline; gap: 14px; margin: 0; padding-left: 12px; border-left: 4px solid var(--vch);
   font-size: 16px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--vch-ink); }
@@ -6310,8 +6307,7 @@ body[data-page="sled"] {
 .sage-bucket strong { font: 800 20px/1.15 var(--font-mono); color: var(--vch-ink); overflow-wrap: anywhere; }
 .sage-bucket strong.is-ok, .sage-table .is-ok { color: var(--sage-green); }
 .sage-bucket strong.is-over, .sage-table .is-over { color: var(--sage-red); }
-.sage-bucket.is-main { border-left-color: var(--vch); background: var(--vch); }
-.sage-bucket.is-main span, .sage-bucket.is-main strong { color: #fff; }
+/* Total Outstanding: not highlighted, as the other buckets. */
 .sage-table td { padding-top: 12px; padding-bottom: 12px; }
 .sage-table th.num, .sage-table td.num { text-align: right; white-space: nowrap; }
 .sage-table td.num { font: 700 14px var(--font-mono); }

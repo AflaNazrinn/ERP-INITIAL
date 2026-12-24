@@ -22581,7 +22581,7 @@ function mrgInit() {
    Days Since Invoice: from the invoice date to today; with the customer's credit days, how many are left or how many
    it is over ("85 days, 25 over"). The cards and the total at the foot add up the invoices listed (search and Filter).
    Filter (F): the Filter popup (#pb-filter): All (tick invoices), Date, Customer, Value (the balance).
-   View (Enter): the invoice, its receipts and the customer's other pending invoices; Customer Statement PDF.
+   View (Enter): the invoice, its receipts and the customer's other pending invoices.
    Import (I): the Customer import (customers with their opening balances). Export (E): an Excel sheet or a PDF (the
    project's document design, on the company letterhead) of the invoices listed. */
 const COUT_PER_PAGE = 15;
@@ -22813,7 +22813,7 @@ function coutExportXlsx() {
   showToast('Export ready', `${rows.length} invoice${rows.length === 1 ? '' : 's'} saved as an Excel sheet.`);
 }
 
-// Export › PDF (and View › Customer Statement PDF): the project's document design (fillPurchaseSheet, spec co) on the
+// Export › PDF: the project's document design (fillPurchaseSheet, spec co) on the
 // company letterhead, in the preview (#pb-preview) to print or save as PDF.
 function coutPdf(rows, customer = null) {
   if (!rows.length) { showToast('Nothing to export', 'No outstanding invoices are listed.', true); return; }
@@ -22935,10 +22935,7 @@ function coutInit() {
     else if (action === 'export-close' || event.target === exp) exp.close();
     else if (action === 'export-xlsx') { exp.close(); coutExportXlsx(); }
     else if (action === 'export-pdf') { exp.close(); coutPdf(coutFiltered()); }
-    else if (action === 'view-pdf') {
-      const row = cout.rows.find(r => r.key === cout.key);
-      if (row) { view.close(); coutPdf(cout.rows.filter(r => r.customerId === row.customerId), row.customer); }
-    } else if (action === 'close' || event.target === view) view.close();
+    else if (action === 'close' || event.target === view) view.close();
   });
   coutEl('body').addEventListener('dblclick', event => {
     const tr = event.target.closest('tr');
