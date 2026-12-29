@@ -141,3 +141,10 @@ body {
   .login-link { margin-right: 0; }
 }
 
+
+/* Keyboard focus: a solid 3px blue ring with a white gap on every button, link and card (the faint rings above
+   were hard to see). Fields keep their blue border and glow. */
+:is(button, a[href], summary, [role="button"], [role="tab"], input[type="checkbox"], input[type="radio"], [tabindex="0"]):focus-visible {
+  outline: 3px solid var(--blue) !important;
+  outline-offset: 2px !important;
+}

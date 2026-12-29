@@ -22050,7 +22050,7 @@ function stkInit() {
   byId('stkr-history').addEventListener('click', event => { if (event.target === byId('stkr-history')) byId('stkr-history').close(); });
 }
 
-/* ---------- Item Report (Supply Management › Item Report, #/supply/item-report) ----------
+/* ---------- Item Report (Quick Menu › Reports › Item Report, #/supply/item-report) ----------
    Every item of the Item master in one row, also one with no stock or movement yet, over all its stock points.
    The data (api/stock-report.php, kept in stk.data) and every cost are the Stock Ledger's own (stkRates, stkSetCosts,
    stkSelling), so the two pages never differ; this page only adds them up per item, over all dates.
@@ -22271,7 +22271,7 @@ function itrInit() {
     if (event.key === 'Escape') {
       event.preventDefault();
       if (dialog.open) dialog.close();
-      else if (!event.repeat) location.hash = '#/home';
+      else if (!event.repeat) leavePageToMenu();   // back to Quick Menu › Reports
       return true;
     }
     // Tab goes to the popup's buttons only; ↑ ↓ scroll it on a short screen.
@@ -22292,7 +22292,7 @@ function itrInit() {
     if (view) { itrOpenView(view.dataset.itrView); return; }
     const action = event.target.closest('[data-itr]')?.dataset.itr;
     if (action === 'refresh') itrRefresh();
-    else if (action === 'back') location.hash = '#/home';
+    else if (action === 'back') leavePageToMenu();
     else if (action === 'export') itrExport();
     else if (action === 'print') itrPrint();
     else if (action === 'close' || event.target === dialog) dialog.close();      // the buttons, or a click beside the popup
