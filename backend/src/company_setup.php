@@ -7,8 +7,8 @@ require_once __DIR__ . '/migrations.php';
 /*
  * Create a Company (frontend/company.html → api/companies.php). One request does it all, or nothing:
  *   1. checks every field and file, and refuses a duplicate: a company already on this server with the same
- *      code, name (ignoring case, spaces and punctuation), CR number or VAT reg. number, and a username or
- *      password that any company's user already has
+ *      code, name (ignoring case, spaces and punctuation), CR number or VAT reg. number, or a username that
+ *      companyconfig.php already lists (read from that file only: no other company's database is opened)
  *   2. gets the company its own database, named after the company (Bluesun International → <prefix>ge_bluesun_international):
  *      CREATE DATABASE with the server login from companyconfig.php, or, where the host does not allow that
  *      (Hostinger shared hosting), the first empty database listed under 'spare_databases'
@@ -37,8 +37,8 @@ const COMPANY_FILES = [
 ];
 
 const COMPANY_CREATIONS_PER_HOUR = 3;   // per browser session
-// "This username / password is already used" answers per IP address an hour: the page is open to anyone, so
-// without a limit it could be used to try out passwords against every account on the server.
+// "This username is already used" answers per IP address an hour: the page is open to anyone, so without a
+// limit it could be used to list the usernames on the server.
 const COMPANY_LOGIN_REFUSALS_PER_HOUR = 10;
 const COMPANY_CODE_FALLBACK_PREFIX = 'CO';   // a name without two Latin letters (e.g. only Arabic): CO0001 …
 
@@ -142,7 +142,15 @@ function company_create(array $post, array $files): array
             $folder = 'companies/' . $code;
             $directory = rtrim(config()['storage'], '/') . '/' . $folder;
             if (is_dir($directory)) {
-                throw new RuntimeException("The storage folder for $code already exists; remove it or choose another code (see companyconfig.php).");
+                // Another company on the list keeps its files there (a code changed by hand): never touch it.
+                foreach ($config['companies'] as $company) {
+                    if (trim((string) ($company['storage'] ?? ''), '/') === $folder) {
+                        throw new RuntimeException("The storage folder for $code belongs to another company; choose another code (see companyconfig.php).");
+                    }
+                }
+                // Left behind by a company that was removed from companyconfig.php: moved aside, not deleted, so
+                // its files can still be looked at (storage/companies/_removed/<CODE>-<date>), and put back if this fails.
+                company_move_aside($directory, $undo);
             }
             if (!mkdir("$directory/company", 0750, true)) {
                 throw new RuntimeException("Cannot create the storage folder $folder: the storage folder must be writable.");
@@ -327,9 +335,9 @@ function company_duplicates(array $config, array $profile): array
 }
 
 /*
- * Every user on this server has a username and a password no other user has, in any company. Throws
- * ValidationError (username / password) when the new account's are already used. The other account and its
- * company are not named. Runs under the companyconfig.php lock, as creation does.
+ * The new company's first username may be no company's username in companyconfig.php (sign-in finds the company
+ * from the username). Throws ValidationError (username) when it is; the other company is not named. Passwords are
+ * not compared across companies. Runs under the companyconfig.php lock, as creation does.
  */
 function company_check_login_unique(array $config, array $account): void
 {
@@ -341,40 +349,23 @@ function company_check_login_unique(array $config, array $account): void
         $log
     ));
     if (count($log[$ip] ?? []) >= COMPANY_LOGIN_REFUSALS_PER_HOUR) {
-        throw new Conflict('Too many usernames or passwords were refused. Try again in an hour.');
+        throw new Conflict('Too many usernames were refused. Try again in an hour.');
     }
 
+    // Only companyconfig.php is read: no company's database is opened, so a company whose database cannot be
+    // opened (deleted in hPanel, a changed password) never stops a new company from being created.
     $username = mb_strtolower($account['username']);
-    $errors = [];
     foreach ($config['companies'] as $company) {
-        try {
-            $users = db_connect($company['database'])->query('SELECT username, password_hash FROM users')->fetchAll();
-        } catch (PDOException $e) {
-            // Fail closed: a company that cannot be checked could already have this username or password.
-            error_log('Create a Company: cannot read the users of company ' . ($company['database']['name'] ?? '?') . ': ' . $e->getMessage());
-            throw new RuntimeException('the users of an existing company could not be checked (see the server log). Try again later.');
+        if (mb_strtolower(trim((string) ($company['username'] ?? ''))) !== $username) {
+            continue;
         }
-        foreach ($users as $user) {
-            if (!isset($errors['username']) && mb_strtolower((string) $user['username']) === $username) {
-                $errors['username'] = 'This username is already used. Choose another.';
-            }
-            if (!isset($errors['password']) && password_verify($account['password'], (string) $user['password_hash'])) {
-                $errors['password'] = 'This password is already used by another account. Choose a different one.';
-            }
+        $log[$ip] = [...($log[$ip] ?? []), time()];
+        if (!is_dir(dirname($file))) {
+            @mkdir(dirname($file), 0750, true);
         }
-        if (count($errors) === 2) {
-            break;
-        }
+        @file_put_contents($file, json_encode($log));
+        throw new ValidationError(['username' => 'This username is already used. Choose another.']);
     }
-    if (!$errors) {
-        return;
-    }
-    $log[$ip] = [...($log[$ip] ?? []), time()];
-    if (!is_dir(dirname($file))) {
-        @mkdir(dirname($file), 0750, true);
-    }
-    @file_put_contents($file, json_encode($log));
-    throw new ValidationError($errors);
 }
 
 /* The company name as a database name: letters and digits, words joined by _ ("Bluesun Int'l L.L.C." → bluesun_int_l_l_l_c). */
@@ -652,6 +643,28 @@ function company_empty_database(PDO $pdo): void
         $pdo->exec('DROP TABLE IF EXISTS `' . str_replace('`', '``', $table) . '`');
     }
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+}
+
+/*
+ * Moves a company folder nobody on companyconfig.php uses (left behind when a company was deleted by hand) to
+ * companies/_removed/<CODE>-<date and time>, so a new company can take the code. A code is letters and digits
+ * only, so _removed is never a company's folder. Undo puts it back where it was.
+ */
+function company_move_aside(string $directory, array &$undo): void
+{
+    $removed = dirname($directory) . '/_removed';
+    if (!is_dir($removed) && !mkdir($removed, 0750, true) && !is_dir($removed)) {
+        throw new RuntimeException('Cannot create the storage folder companies/_removed: the storage folder must be writable.');
+    }
+    $target = $removed . '/' . basename($directory) . '-' . date('Y-m-d-His');
+    for ($n = 2; file_exists($target); $n++) {
+        $target = $removed . '/' . basename($directory) . '-' . date('Y-m-d-His') . "-$n";
+    }
+    if (!rename($directory, $target)) {
+        throw new RuntimeException('Cannot move the old storage folder of ' . basename($directory) . ' aside: the storage folder must be writable.');
+    }
+    error_log('Create a Company: moved the unused storage folder ' . basename($directory) . ' to _removed/' . basename($target));
+    $undo[] = static fn () => is_dir($directory) ? null : rename($target, $directory);
 }
 
 function company_remove_folder(string $directory): void
