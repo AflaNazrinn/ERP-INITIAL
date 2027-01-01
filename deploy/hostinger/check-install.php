@@ -144,15 +144,9 @@ if (!$config['creation']['enabled']) {
     $problem("creation is turned off ('enabled' => false under 'creation')");
 }
 
-echo "\nStep 1: every existing company's users (one that cannot be read stops Create a Company)\n";
+echo "\nStep 1: usernames already taken (read from companyconfig.php only; no company's database is opened)\n";
 foreach ($config['companies'] as $companyCode => $company) {
-    $database = (string) ($company['database']['name'] ?? '?');
-    try {
-        $users = db_connect($company['database'])->query('SELECT username, password_hash FROM users')->fetchAll();
-        $ok("$companyCode ($database): " . count($users) . ' user(s)');
-    } catch (Throwable $e) {
-        $problem("company $companyCode ($database), under 'companies': " . $reason($e));
-    }
+    print("NOTE  $companyCode: username " . ((string) ($company['username'] ?? '') !== '' ? 'taken' : 'not recorded') . "\n");
 }
 if (!$config['companies']) {
     print("NOTE  no companies are listed\n");
@@ -219,8 +213,8 @@ is_dir($parent) && is_writable($parent) ? $ok('a company folder can be made in '
 $folders = array_map('basename', glob("$base/*", GLOB_ONLYDIR) ?: []);
 $listed = array_map(static fn ($c) => basename((string) ($c['storage'] ?? '')), $config['companies']);
 foreach ($folders as $folder) {
-    if (!in_array($folder, $listed, true) && !isset($config['companies'][$folder])) {
-        print("NOTE  storage/companies/$folder belongs to no company in companyconfig.php: a company may be missing from it. Keep the folder; a new company cannot take the code $folder\n");
+    if ($folder !== '_removed' && !in_array($folder, $listed, true) && !isset($config['companies'][$folder])) {
+        print("NOTE  storage/companies/$folder belongs to no company in companyconfig.php (a deleted company, or one missing from the file). A new company given the code $folder moves it to companies/_removed/\n");
     }
 }
 is_writable($root) && is_writable("$root/companyconfig.php") ? $ok('companyconfig.php can be saved')
