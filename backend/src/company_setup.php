@@ -440,7 +440,6 @@ function company_validate(array $post, bool $optionalPassword = false): array
         'vat_reg_number'       => strtoupper($in->text('vatNumber', 'VAT reg. number', 30)) ?: null,
         'legal_structure'      => $choice('legalStructure', 'legal structure', LEGAL_STRUCTURES, null),
         'base_currency'        => $choice('baseCurrency', 'currency', CURRENCIES, 'OMR'),
-        'financial_year_start' => $in->date('financialYearStart', 'Financial year start'),
         'vat_applicable'       => $vat ? 1 : 0,
         'vat_percentage'       => $percentage,
         'building'             => $in->text('building', 'Building / office no.', 100) ?: null,

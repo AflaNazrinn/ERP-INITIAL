@@ -375,6 +375,8 @@ button, select { font-family: inherit; }
 .pill-green { background: var(--tone-green-bg); border-color: var(--tone-green-line); color: var(--tone-green-ink); }
 .pill-amber { background: var(--tone-amber-bg); border-color: var(--tone-amber-line); color: var(--tone-amber-ink); }
 .pill-violet { background: var(--employee-soft); border-color: var(--employee-line); color: var(--employee-ink); }
+.pill-red { background: #fdecec; border-color: #f3c4c1; color: #a12a22; }
+.pill-grey { background: #f1f3f6; border-color: #dde2e8; color: #4b5563; }
 .table-state { padding: 24px 20px; text-align: center; font-size: 13px; color: var(--ink-500); }
 
 .audit-foot {

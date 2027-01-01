@@ -208,15 +208,24 @@ foreach ($sources as [$table, $codeColumn, $detail, $noun, $module, $byColumn]) 
         ];
     }
 }
+// The audit log (migration 2027_01_01_001): every change since it began, as it happened (deletes, uploads, approvals,
+// sign-ins and every kind of record). What came before it is still read from the records above.
+$logged = audit_activities($auditPage ? 0 : 5);
+$since = $logged['since'] !== null ? date('c', strtotime((string) $logged['since'])) : null;
+if ($since !== null) {
+    $activities = array_values(array_filter($activities, static fn ($a) => $a['at'] < $since));
+}
+$activities = [...$logged['activities'], ...$activities];
 usort($activities, static fn ($a, $b) => strcmp($b['at'], $a['at']));
 if ($auditPage) {
     json_out(['activities' => $activities]);
 }
 // How many activities there are in all (shown under the dashboard's latest 5).
-$activityTotal = 0;
+$activityTotal = $logged['total'];
 foreach ($sources as [$table]) {
     try {
-        $activityTotal += (int) $scalar("SELECT COUNT(*) FROM $table");
+        $activityTotal += (int) $scalar("SELECT COUNT(*) FROM $table" . ($since !== null ? ' WHERE GREATEST(created_at, updated_at) < ?' : ''),
+            $since !== null ? [date('Y-m-d H:i:s', strtotime((string) $logged['since']))] : []);
     } catch (PDOException) {
         // a table this company's database does not have yet
     }

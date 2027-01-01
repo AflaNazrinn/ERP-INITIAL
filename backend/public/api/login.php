@@ -17,6 +17,7 @@ require_once __DIR__ . '/../../src/api_bootstrap.php';
 $method = allow_methods('POST', 'DELETE');
 
 if ($method === 'DELETE') {
+    audit_sign('Signed Out');   // the Audit Trail, while the session still names the user
     logout();
     json_out(['csrfToken' => csrf_token()]);
 }
@@ -47,4 +48,5 @@ if ($user === null) {
 }
 
 unset($_SESSION['login_failures'], $_SESSION['login_locked_until']);
+audit_sign('Signed In');   // the Audit Trail
 json_out(['user' => $user, 'csrfToken' => csrf_token()]);

@@ -332,7 +332,7 @@ function renderQuotations(q) {
 // Module pills use the dashboard's module colours: sales blue, purchase green, masters amber, employees violet.
 const MODULE_TONE_RULES = [[/sales|quotation|trade/i, 'blue'], [/purchase|grn/i, 'green'], [/master|supplier|customer|item|party/i, 'amber'], [/employee|staff|hr/i, 'violet']];
 const moduleToneOf = name => MODULE_TONE_RULES.find(([re]) => re.test(String(name ?? '')))?.[1];
-const STATUS_TONES = { Completed: 'green', Updated: 'blue' };
+const STATUS_TONES = { Completed: 'green', Updated: 'blue', Deleted: 'red', Rejected: 'red', Cancelled: 'red', 'Signed In': 'grey', 'Signed Out': 'grey' };
 
 function avatarClass(name) {
   let hash = 0;

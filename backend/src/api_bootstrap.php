@@ -17,6 +17,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/security.php';
 require_once __DIR__ . '/master_validation.php';   // ValidationError, NotFound
 require_once __DIR__ . '/permissions.php';
+require_once __DIR__ . '/audit_log.php';          // Dashboard › Audit Trail: every change, as it happens
 require_once __DIR__ . '/company_currency.php';   // the company's base currency and VAT         // who may do what (User Setting)
 
 function json_out(mixed $data, int $status = 200): never
@@ -24,6 +25,7 @@ function json_out(mixed $data, int $status = 200): never
     if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true) && !defined('PUBLIC_ENDPOINT') && $status < 400) {
         $name = data_version_name();
         header("X-Data-Version: $name=" . bump_data_version($name));
+        audit_request($data, $status);                  // the Audit Trail: who did what, when
     }
     http_response_code($status);
     echo json_encode(['data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
@@ -511,6 +513,10 @@ if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)
 // off or removed is signed out.
 if (!defined('PUBLIC_ENDPOINT')) {
     permission_enforce(data_version_name(), $_SERVER['REQUEST_METHOD'] ?? 'GET');
+    // The Audit Trail names what a delete removed: read its code and name while it still exists.
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'DELETE') {
+        audit_snapshot();
+    }
 }
 
 // Reads never change the session: release its file lock now, so one user's requests (a list, its lookups,

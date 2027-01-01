@@ -23,7 +23,7 @@ const SAVED_URL = key => `api/company-profile.php?file=${key}`;
 const SECTIONS = {
   basic:        ['companyName', 'companyCode', 'companyType', 'businessType'],
   registration: ['crNumber', 'crExpiry', 'vatNumber', 'legalStructure'],
-  financial:    ['financialYearStart', 'vatApplicable', 'vatPercentage'],
+  financial:    ['vatApplicable', 'vatPercentage'],
   address:      ['building', 'street', 'area', 'city', 'country', 'baseCurrency', 'poBox', 'postalCode', 'phone', 'email', 'website'],
   bank:         ['bankName', 'accountHolder', 'accountNumber', 'iban', 'swiftCode'],
   terms:        ['termsConditions'],
@@ -124,6 +124,12 @@ function hasValue(key) {
   return field(key).value.trim() !== '';
 }
 
+// Fields that start with a value of their own (the automatic code, the first choice, VAT Yes / 5 %, Oman / OMR):
+// on their own they do not make a section count as filled in.
+const PRESET_KEYS = ['companyCode', 'companyType', 'businessType', 'vatApplicable', 'vatPercentage', 'country', 'baseCurrency'];
+
+/* A section counts towards "N of 8 sections" once something is filled in on it (a field other than a preset one),
+   or when every field of it has a value. */
 function updateProgress() {
   let complete = 0;
   for (const [name, keys] of Object.entries(SECTIONS)) {
@@ -131,7 +137,7 @@ function updateProgress() {
     const card = form.querySelector(`[data-section="${name}"]`);
     card.querySelector('[data-count]').textContent = `${filled} of ${keys.length}`;
     card.classList.toggle('is-complete', filled === keys.length);
-    if (filled === keys.length) complete++;
+    if (filled === keys.length || keys.some(key => !PRESET_KEYS.includes(key) && hasValue(key))) complete++;
   }
   const total = Object.keys(SECTIONS).length;
   $('cc-progress-count').textContent = `${complete} of ${total}`;
@@ -1635,7 +1641,6 @@ function fillFromProfile(p) {
     'poBox', 'postalCode', 'email', 'website', 'bankName', 'accountHolder', 'accountNumber', 'iban', 'swiftCode']) set(key, p[key]);
   set('crExpiry', p.crExpiryDate);
   set('vatNumber', p.vatRegNumber);
-  set('financialYearStart', p.financialYearStart);
   const currency = CURRENCIES.find(row => row.code === p.baseCurrency);
   if (currency) setLookupValue(field('baseCurrency'), currency);
   // "+968 2450 4278": the calling code into its dropdown, the rest into Phone.
